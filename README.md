@@ -40,6 +40,10 @@ the profiles this host can actually run, plus the evidence that they run.
 | `internal/events/` | event types, stable dedupe IDs, JetStream publish, durable consumer with the ack rules | tested + live |
 | `internal/drift/` | intended state on the Proxmox pool + drift comparison | tested + live |
 | `docs/evidence/vdc-events-agent.txt` | drift detected/published/consumed/not-replayed, and a workflow publishing its outcome | captured |
+| `internal/temporalwf/react.go` | drift remediation workflow: re-measure, repair, bounded attempts, cooldown, quarantine marker | 5 workflow tests + live |
+| `vdc react` / `vdc quarantine list\|clear` | the reaction worker and the operator's return-to-service path | live |
+| `docs/runbooks.md` | operator runbooks: fabric lifecycle, services, drift, react, quarantine | current |
+| `docs/evidence/vdc-reaction-remediation.txt` | drift repaired, remediation quarantined after bounded attempts, duplicate reaction refused | captured |
 | `recovered/`, `docs/recovery.md` | config read out of the five stopped lab VMs (no VM started) | done |
 | `bin/inspect-stopped-vm-disk.sh` | zfs snapshot + read-only clone inspection helper | done |
 

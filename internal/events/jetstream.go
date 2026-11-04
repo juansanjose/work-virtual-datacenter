@@ -112,6 +112,10 @@ func (c *Client) Publish(ev Event) (uint64, error) {
 // ConsumeOptions controls a durable pull consumer.
 type ConsumeOptions struct {
 	Durable string
+	// Subject is the filter subject. Empty means every lab subject. A reaction
+	// consumer binds to the one subject it reacts to, so a new event kind cannot
+	// silently start driving it.
+	Subject string
 	Max     int           // stop after N handled events; 0 means run until the context ends
 	Wait    time.Duration // how long to wait for the next event before checking the context
 }
@@ -129,7 +133,11 @@ func (c *Client) Consume(ctx context.Context, opts ConsumeOptions, h Handler) (i
 	if opts.Wait == 0 {
 		opts.Wait = 3 * time.Second
 	}
-	sub, err := c.js.PullSubscribe(SubjectsWildcard, opts.Durable,
+	subject := opts.Subject
+	if subject == "" {
+		subject = SubjectsWildcard
+	}
+	sub, err := c.js.PullSubscribe(subject, opts.Durable,
 		// The second positional argument is the durable name (passing
 		// nats.Durable(...) as well is an error: "option Durable set more than
 		// once"). The subscription is deliberately NOT Unsubscribed on exit --

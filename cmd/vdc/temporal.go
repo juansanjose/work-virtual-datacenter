@@ -52,6 +52,7 @@ func workerCmd(args []string) int {
 
 	w := worker.New(c, *queue, worker.Options{})
 	w.RegisterWorkflow(temporalwf.RolloutWorkflow)
+	w.RegisterWorkflow(temporalwf.RemediateDriftWorkflow)
 
 	// The durable event path. A worker that cannot reach NATS still runs: the
 	// rollout's job is to change the fabric, and PublishRolloutEvent reports that it

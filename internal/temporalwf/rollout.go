@@ -40,9 +40,13 @@ const TaskQueue = "vdc-fabric-a"
 type Activities struct {
 	Devices map[string]devices.Device
 	// Events is the durable event path. It may be nil: a rollout must not fail
-	// because the event bus is unreachable, and PublishRolloutEvent reports what it
-	// did either way.
+	// because the event bus is unreachable, and PublishEvent reports what it did
+	// either way.
 	Events *events.Client
+	// Intended is where captured intended state lives (empty means drift.DefaultDir).
+	Intended string
+	// Quarantine is where quarantine markers live (empty means drift.DefaultQuarantineDir).
+	Quarantine string
 }
 
 func (a *Activities) device(name string) (devices.Device, error) {
@@ -108,13 +112,13 @@ func (a *Activities) RIB(ctx context.Context, name string) ([]string, error) {
 	return r.RIB(ctx)
 }
 
-// PublishRolloutEvent stores a finished rollout's outcome on the durable event path.
+// PublishEvent stores an event on the durable event path.
 //
 // It is an activity because a workflow must not perform I/O. With no event client
-// configured it reports that it did nothing instead of failing: the rollout's job
-// is to change the fabric, and an unreachable event bus must not turn a successful
-// change into a failed workflow.
-func (a *Activities) PublishRolloutEvent(ctx context.Context, ev events.Event) (uint64, error) {
+// configured it reports that it did nothing instead of failing: the work's job is to
+// change the fabric, and an unreachable event bus must not turn a successful change
+// into a failed workflow.
+func (a *Activities) PublishEvent(ctx context.Context, ev events.Event) (uint64, error) {
 	if a.Events == nil {
 		activity.GetLogger(ctx).Warn("no event client configured: rollout event not published", "eventId", ev.ID)
 		return 0, nil
@@ -238,7 +242,7 @@ func RolloutWorkflow(ctx workflow.Context, req RolloutRequest) (RolloutResult, e
 	ev := events.NewRolloutCompleted(req.Change.ID, info.WorkflowExecution.ID, info.WorkflowExecution.RunID,
 		res.Applied, res.RolledBack, res.Failures, workflow.Now(ctx))
 	var seq uint64
-	if perr := workflow.ExecuteActivity(ctx, (*Activities).PublishRolloutEvent, ev).Get(ctx, &seq); perr != nil {
+	if perr := workflow.ExecuteActivity(ctx, (*Activities).PublishEvent, ev).Get(ctx, &seq); perr != nil {
 		out.Failures = append(out.Failures, "rollout event not published: "+perr.Error())
 	}
 

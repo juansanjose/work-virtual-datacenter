@@ -23,6 +23,10 @@ import (
 // the rest of the lab.
 const DefaultDir = "/srv/vdc/intended"
 
+// DefaultQuarantineDir is where devices that failed remediation repeatedly are
+// marked. It lives next to the intended state so both are snapshotted together.
+const DefaultQuarantineDir = "/srv/vdc/quarantine"
+
 // Differences returns the lines that differ, prefixed by which side they are on.
 // An empty result means the device matches what was declared intended.
 func Differences(intended, running string) []string {

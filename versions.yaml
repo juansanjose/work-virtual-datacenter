@@ -112,6 +112,14 @@ network:
     units: "vdc-nats / vdc-temporal / vdc-worker, installed from platform/systemd by bin/install-lab-services.sh"
     verified: true
     why: "a Temporal server and worker started from a session were gone 9 hours later while the lab was still up"
+  temporal_go_sdk:
+    module: "go.temporal.io/sdk v1.50.0"
+    verified: true
+    how: "the rollout and remediation workflows run against the file-backed dev server; docs/evidence/vdc-reaction-remediation.txt"
+    gotchas:
+      - "WorkflowIDReusePolicy REJECT_DUPLICATE did NOT return WorkflowExecutionAlreadyStarted for an already-handled workflow id: the client returned a handle bound to the FIRST execution, so a duplicate printed as 'started' while nothing ran. Call DescribeWorkflowExecution when the caller must know."
+      - "workflow.Context is not context.Context: workflow code takes workflow.Context, activities take context.Context, and one cannot be passed for the other."
+      - "client.Options uses HostPort, not Host."
   nats_go_client:
     module: "github.com/nats-io/nats.go v1.55.0"
     verified: true

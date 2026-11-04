@@ -79,6 +79,10 @@ func run(args []string) int {
 		return submitCmd(args[1:])
 	case "events":
 		return eventsTail(args[1:])
+	case "react":
+		return reactCmd(args[1:])
+	case "quarantine":
+		return quarantineCmd(args[1:])
 	case "drift":
 		return driftCmd(args[1:])
 	case "help", "-h", "--help":

@@ -47,6 +47,14 @@ netlab-up: ## deploy the netlab-owned SONiC fabric, two-stage (containers, then 
 	cd network/netlab && $(NETLAB) initial
 	./bin/verify-netlab-sonic-bgp.sh netlab
 
+fabric-redeploy: netlab-down netlab-up ## the ONLY supported way to restart a SONiC node
+# Why this exists instead of a stop/start target: measured on 2026-11-04, a stopped and
+# restarted SONiC container comes back with PID 1 = bash and no daemons at all (SONiC's
+# services are started by containerlab's exec path, not by the image's CMD), and the
+# containerlab veth endpoints are destroyed with the container, so the wire between the
+# switches is gone. Reviving it by hand brings back vtysh but not the fabric link: the
+# container has no eth1 and the host has no peer veth. Redeploy the lab.
+
 netlab-down: ## remove the netlab-owned fabric
 	cd network/netlab && $(NETLAB) down
 
@@ -99,6 +107,12 @@ temporal-history: ## show the recorded workflow history (the durable evidence)
 
 events-tail: build ## consume the durable event stream (acks what it prints)
 	./bin/vdc events tail --idle-timeout 20s
+
+react: build ## react to drift events: bounded remediation, ack only after handoff
+	./bin/vdc react --idle-timeout 90s --cooldown 5s
+
+quarantine-list: build ## devices taken out of automatic remediation
+	./bin/vdc quarantine list
 
 drift-capture: build ## record the current running config as the intended baseline
 	./bin/vdc drift capture

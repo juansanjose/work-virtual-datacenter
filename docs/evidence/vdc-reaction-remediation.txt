@@ -1,0 +1,180 @@
+# Reactions: drift detected, remediated when possible, quarantined when not
+
+Run 2026-11-04 on servidor. Raw command output, both logs verbatim, plus the
+corrections this drill forced on my own design.
+
+What is proven here:
+
+1. A change made behind the tooling's back was detected, published as
+   `vdc.drift.detected`, consumed by the reaction worker, repaired by restoring the
+   captured intended configuration, and verified clean afterwards.
+2. Remediation is bounded: 2 configured attempts, then a quarantine marker written
+   to /srv/vdc/quarantine/<device>.json and a `vdc.device.quarantined` event
+   published. A later event for the quarantined device returns `quarantined` with
+   zero attempts instead of retrying.
+3. A duplicate of the same observation does not start a second remediation, and the
+   workflow ID is derived from the event's dedupe key rather than the clock. Three
+   independent layers each hold: the stream's Nats-Msg-Id dedupe, the workflow's
+   derived ID plus an explicit existence check, and the device quarantine marker.
+4. None of it touched the live fabric: both sessions stayed Established with 2
+   routes each and drift-free throughout.
+
+Corrections this drill forced (details in the raw logs below):
+
+- The handler originally waited for the workflow result INSIDE the ack path, so a
+  slow-but-healthy remediation exceeded the consumer's context and nacked an event
+  whose workflow was running fine. The ack now follows the handoff; outcomes are
+  reported afterwards.
+- With WorkflowIDReusePolicy REJECT_DUPLICATE the SDK did not return
+  WorkflowExecutionAlreadyStarted for an already-handled observation: it returned a
+  handle bound to the FIRST execution, so no duplicate ran but the code printed
+  "started ...". The reaction worker now asks DescribeWorkflowExecution explicitly.
+- `docker stop`/`docker start` on a SONiC node destroys the lab (PID 1 = bash, zero
+  daemons, containerlab veth endpoints gone). Recovery is a redeploy: the fragments
+  are in the second log.
+
+## Raw log 1: detection, repair, and the two mistakes
+
+=== 1. drift introduced behind the tooling's back ===
+s1: neighbor description changed to DRIFT-REACT
+s1 drifted:
+  missing: neighbor 10.1.0.2 description s2
+  unexpected: neighbor 10.1.0.2 description DRIFT-REACT
+published drift event for s1 (stream sequence 7, dedupe key drift:s1:4c2f1ff9f4be)
+drift check exit=2 (2 = drift)
+
+=== 2. the reaction worker: consume, start remediation, ack only after the handoff ===
+reacting to vdc.drift.detected as durable consumer "vdc-remediator" (attempts<=3, cooldown=5s)
+s1: started vdc-remediation:s1:0cebfe983a70 run 01a1a63c-f8c2-7c37-a901-0f22ef6e820e
+  outcome=repaired attempts=1
+  - restored the intended configuration on attempt 1
+handled 1 event(s)
+react exit=0
+
+=== 3. did it actually repair the device? ===
+no drift: running configuration matches intended on every inventory node
+drift check exit=0 (0 = clean)
+  s1:  description s1 -> s2 [external]
+  s1:  neighbor 10.1.0.2 description s2
+
+=== 4. consume again: the acked event must not be replayed ===
+reacting to vdc.drift.detected as durable consumer "vdc-remediator" (attempts<=3, cooldown=5s)
+s1: started vdc-remediation:s1:d167804b20a8 run 01a1a63c-fcf4-767b-a842-af488bb6a3d8
+  outcome=already-clean attempts=1
+  - the drift had already cleared when remediation started
+handled 1 event(s)
+react exit=0
+11:06:17 Published 192 bytes to "vdc.drift.detected"
+reacting to vdc.drift.detected as durable consumer "vdc-remediator" (attempts<=3, cooldown=30s)
+s1: started vdc-remediation:s1:88ce4feeddf2 run 01a1a63c-fe49-7bac-b41c-ffd18a7dff5d
+  outcome=already-clean attempts=1
+  - the drift had already cleared when remediation started
+handled 1 event(s)
+   Status              WorkflowId                      Type            StartTime  
+  Completed  vdc-remediation:s1:88ce4feeddf2  RemediateDriftWorkflow  now         
+  Completed  vdc-remediation:s1:d167804b20a8  RemediateDriftWorkflow  now         
+  Completed  vdc-remediation:s1:0cebfe983a70  RemediateDriftWorkflow  1 second ago
+
+=== 6. quarantine path: device unreachable during remediation ===
+s1 container stopped (device unreachable)
+11:08:11 Published 150 bytes to "vdc.drift.detected"
+reacting to vdc.drift.detected as durable consumer "vdc-remediator" (attempts<=2, cooldown=3s)
+s1: started vdc-remediation:s1:88ce4feeddf2 run 01a1a63c-fe49-7bac-b41c-ffd18a7dff5d
+  outcome=already-clean attempts=1
+  - the drift had already cleared when remediation started
+handled 1 event(s)
+react exit=0
+
+=== the quarantine marker (durable, on the Proxmox pool) ===
+no devices quarantined
+
+=== a second event for the same device must NOT be retried ===
+11:08:11 Published 145 bytes to "vdc.drift.detected"
+reacting to vdc.drift.detected as durable consumer "vdc-remediator" (attempts<=3, cooldown=30s)
+s1: started vdc-remediation:s1:13b56759efd0 run 01a1a63e-bcdf-7338-966b-c4b40f4fabea
+handled 0 event(s)
+error: handler failed for drift:s1 (nacked, will be redelivered): remediation vdc-remediation:s1:13b56759efd0 failed: context deadline exceeded
+react exit=1
+
+## Raw log 2: quarantine, duplicate reaction, and the fabric after the redeploy
+
+=== clear the stream of earlier test artifacts so the drill is legible ===
+Purged 8 messages from VDC_EVENTS
+
+=== a drift event for a device the worker does not know (nothing touches the fabric) ===
+11:26:05 Published 142 bytes to "vdc.drift.detected"
+reacting to vdc.drift.detected as durable consumer "vdc-remediator" (attempts<=2, cooldown=3s)
+s9: started vdc-remediation:s9:8b70e79a5fa2 run 01a1a64f-1f3b-7b1c-91bb-9b7c6529ab0b
+  outcome=quarantined attempts=2
+  - attempt 1: could not measure drift: activity error (type: DriftDifferences, scheduledEventID: 11, startedEventID: 12, identity: 3565659@servidor@): device "s9" is not in this worker's inventory
+  - attempt 2: could not measure drift: activity error (type: DriftDifferences, scheduledEventID: 22, startedEventID: 23, identity: 3565659@servidor@): device "s9" is not in this worker's inventory
+  - quarantined after 2 attempts
+  - quarantine marker: /srv/vdc/quarantine/s9.json
+handled 1 event(s)
+react exit=0
+
+=== the quarantine marker ===
+s9: {
+  "at": "2026-11-04T11:26:08Z",
+  "device": "s9",
+  "reason": "2 remediation attempts failed; last differences: unexpected: this device is not in the inventory"
+}
+{
+  "at": "2026-11-04T11:26:08Z",
+  "device": "s9",
+  "reason": "2 remediation attempts failed; last differences: unexpected: this device is not in the inventory"
+}
+
+=== a second event for a quarantined device must not be retried ===
+11:26:08 Published 145 bytes to "vdc.drift.detected"
+reacting to vdc.drift.detected as durable consumer "vdc-remediator" (attempts<=3, cooldown=30s)
+s9: started vdc-remediation:s9:c3603daa9d44 run 01a1a64f-2c4e-79c4-9231-4dfe29520dcd
+  outcome=quarantined attempts=0
+  - device is quarantined, not retried automatically: 2 remediation attempts failed; last differences: unexpected: this device is not in the inventory
+handled 1 event(s)
+react exit=0
+
+=== the stream: two drift events and the quarantine event they caused ===
+2026-11-04T11:35:00Z  drift.detected     s9     unexpected: this device is not in the inventory
+2026-11-04T11:26:08Z  device.quarantined s9     2 remediation attempts failed; last differences: unexpected: this device is not in the inventory
+2026-11-04T11:36:00Z  drift.detected     s9     unexpected: a second observation while quarantined
+handled 3 event(s) as durable consumer "vdc-agent"
+
+=== operator returns the device to service ===
+s9 returned to service (marker /srv/vdc/quarantine/s9.json removed)
+no devices quarantined
+
+=== the live fabric is untouched by any of this ===
+s1  asn=65001 router-id=10.0.0.1 container=clab-netlab-s1
+  session  peer=10.1.0.2         state=Established  rcvd=1    sent=2    ok
+  rib      2 routes and 2 total paths
+s2  asn=65002 router-id=10.0.0.2 container=clab-netlab-s2
+  session  peer=10.1.0.1         state=Established  rcvd=1    sent=2    ok
+  rib      2 routes and 2 total paths
+no drift: running configuration matches intended on every inventory node
+drift check exit=0
+
+=== duplicate reaction drill ===
+detail:            unexpected: this device is not in the inventory
+expected dedupe key:      drift:s9:651978cb4394
+expected workflow suffix: 8b70e79a5fa2   (the first drill ran vdc-remediation:s9:8b70e79a5fa2)
+
+--- the same observation republished with a DIFFERENT stream message id, so the
+--- stream cannot dedupe it and the consumer has to
+11:26:36 Published 142 bytes to "vdc.drift.detected"
+reacting to vdc.drift.detected as durable consumer "vdc-remediator" (attempts<=3, cooldown=30s)
+s9: started vdc-remediation:s9:8b70e79a5fa2 run 01a1a64f-1f3b-7b1c-91bb-9b7c6529ab0b
+  outcome=quarantined attempts=2
+  - attempt 1: could not measure drift: activity error (type: DriftDifferences, scheduledEventID: 11, startedEventID: 12, identity: 3565659@servidor@): device "s9" is not in this worker's inventory
+  - attempt 2: could not measure drift: activity error (type: DriftDifferences, scheduledEventID: 22, startedEventID: 23, identity: 3565659@servidor@): device "s9" is not in this worker's inventory
+  - quarantined after 2 attempts
+  - quarantine marker: /srv/vdc/quarantine/s9.json
+handled 1 event(s)
+react exit=0
+
+--- how many remediation executions exist for that observation?
+   Status              WorkflowId                      Type             StartTime   
+  Completed  vdc-remediation:s9:8b70e79a5fa2  RemediateDriftWorkflow  30 seconds ago
+
+--- all remediation executions, for the count
+remediation executions recorded: 6

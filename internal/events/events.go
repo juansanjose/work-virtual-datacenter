@@ -34,9 +34,11 @@ const (
 
 	SubjectRolloutCompleted = "vdc.rollout.completed"
 	SubjectDriftDetected    = "vdc.drift.detected"
+	SubjectDeviceQuarantine = "vdc.device.quarantined"
 
-	KindRolloutCompleted = "rollout.completed"
-	KindDriftDetected    = "drift.detected"
+	KindRolloutCompleted  = "rollout.completed"
+	KindDriftDetected     = "drift.detected"
+	KindDeviceQuarantined = "device.quarantined"
 )
 
 // Event is one observation worth keeping.
@@ -59,6 +61,8 @@ func (e Event) Subject() (string, error) {
 		return SubjectRolloutCompleted, nil
 	case KindDriftDetected:
 		return SubjectDriftDetected, nil
+	case KindDeviceQuarantined:
+		return SubjectDeviceQuarantine, nil
 	default:
 		return "", fmt.Errorf("unknown event kind %q", e.Kind)
 	}
@@ -87,6 +91,13 @@ func (e Event) MessageID() (string, error) {
 			return "", fmt.Errorf("drift event needs a device: it is the dedupe key")
 		}
 		return "drift:" + e.Device + ":" + shortHash(e.Detail), nil
+	case KindDeviceQuarantined:
+		if e.Device == "" {
+			return "", fmt.Errorf("quarantine event needs a device: it is the dedupe key")
+		}
+		// Keyed by device plus the reason, so quarantining a device twice for the
+		// same reason is one event, while a new reason is a new event.
+		return "quarantine:" + e.Device + ":" + shortHash(e.Detail), nil
 	default:
 		return "", fmt.Errorf("unknown event kind %q", e.Kind)
 	}
@@ -159,6 +170,18 @@ func NewDriftDetected(device string, differences []string, at time.Time) Event {
 		Kind:   KindDriftDetected,
 		Device: device,
 		Detail: strings.Join(sorted, " | "),
+		At:     at,
+	}
+}
+
+// NewDeviceQuarantined builds the event for a device that failed remediation
+// repeatedly and is no longer being retried automatically.
+func NewDeviceQuarantined(device, reason string, at time.Time) Event {
+	return Event{
+		ID:     "quarantine:" + device,
+		Kind:   KindDeviceQuarantined,
+		Device: device,
+		Detail: reason,
 		At:     at,
 	}
 }

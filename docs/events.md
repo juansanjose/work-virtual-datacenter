@@ -68,7 +68,10 @@ persistence worth having:
 | `internal/drift` | intended state on the Proxmox pool (`/srv/vdc/intended`), `Differences` using the *same* significance rule as the restore verification |
 | `vdc events tail` | explicit-ack durable consumer, `--durable` names the consumer |
 | `vdc drift capture` / `vdc drift check [--publish]` | record intended state; compare and optionally publish `vdc.drift.detected` per drifted device |
-| worker activity `PublishRolloutEvent` | every finished rollout publishes `vdc.rollout.completed`, keyed by its workflow ID |
+| `vdc react` | the reaction worker: consumes `vdc.drift.detected`, starts a bounded remediation workflow, and **acks only after the workflow start succeeded** |
+| `internal/temporalwf/react.go` | `RemediateDriftWorkflow`: re-measures, repairs by restoring intended state, bounded attempts with a cooldown, quarantine on exhaustion |
+| `vdc quarantine list` / `clear` | who is out of automatic remediation, and the operator's return-to-service action |
+| worker activity `PublishEvent` | finished rollouts publish `vdc.rollout.completed`, exhausted remediation publishes `vdc.device.quarantined` |
 
 Measured in `docs/evidence/vdc-events-agent.txt`: a change made behind the
 tooling's back was detected (2 differing lines), published under dedupe key
@@ -85,14 +88,55 @@ Two bugs this exposed in the consumer itself, both fixed:
 2. Hand-published CLI-format events (no `id`) are poison by the rules above: acked
    so they cannot loop, reported so they are not silent.
 
+Two more, found by running the reaction worker rather than reasoning about it:
+
+3. The handler waited for the workflow's *result* inside the ack path. A healthy but
+   slow remediation (device down, workflow sleeping between attempts) then exceeded
+   the consumer's context and the event was nacked even though the handoff had
+   succeeded. The rule is ack-on-handoff, and it cost a real redelivery to notice.
+4. With `REJECT_DUPLICATE` the SDK returned a handle to the **first** execution
+   instead of an "already started" error, so the duplicate was correctly not run but
+   the code printed "started ...". The reaction worker now asks
+   `DescribeWorkflowExecution` explicitly and says what it found.
+
+## Reactions: bounded, idempotent remediation
+
+`vdc react` is the reaction half of this contract. For each drift event it starts
+`RemediateDriftWorkflow` under an ID derived from the event's own dedupe key, and
+acknowledges only after that start succeeded: losing a reaction is worse than
+handling one twice, and handling one twice is prevented by the ID.
+
+The workflow itself carries the three properties the plan asks for:
+
+- **Bounded.** At most `--max-attempts` (default 3) repair attempts with a cooldown
+  between them. On exhaustion it writes `/srv/vdc/quarantine/<device>.json` with the
+  reason and publishes `vdc.device.quarantined`. No endless loop.
+- **Quarantined means not retried.** A later event for a quarantined device is still
+  acknowledged (the queue must not stall on it) but the workflow returns
+  `quarantined` with zero attempts and the recorded reason. `vdc quarantine clear
+  --device X` is the operator's explicit return to service.
+- **Ordering-honest.** It re-measures the drift before repairing, so a late event for
+  drift that is already gone reports `already-clean` rather than restoring over
+  something that was fine.
+
+Three independent dedupe layers, all measured
+(`docs/evidence/vdc-reaction-remediation.txt`):
+
+| Layer | What it stops |
+|---|---|
+| Stream `Nats-Msg-Id` | a republished event becoming a second stream message at all |
+| Workflow ID + explicit existence check | a second stream message for the same observation starting a second remediation |
+| Quarantine marker | repeated remediation of a device that keeps failing |
+
 ## What is still not done
 
-- **Ack-after-handoff for *inbound* events.** The drift consumer currently acks
-  after printing. The rule in this document is to ack only once the workflow that
-  owns the reaction has been started (workflow ID = the event's dedupe key), which
-  is the next piece of work rather than something to claim now.
-- **Remediation is not automatic.** Drift is detected and published, not repaired.
+- **Remediation is automatic, but its repair set is one action.** It restores the
+  captured intended configuration. Anything that needs a different fix (a reload, a
+  reboot, a rollback to an older revision) is not in the workflow.
+- **One remediation per observation, not per device.** Two *different* observations
+  of the same device can run concurrently; the quarantine marker is what bounds a
+  device that keeps failing.
 - **Auth and TLS.** The server is bound to loopback with no credentials: a lab
   service, explicitly not a production deployment.
-- **One server, no clustering.** A single NATS instance is a single point of
-  failure by construction.
+- **One server, no clustering.** A single NATS instance is a single point of failure
+  by construction, and so is the single Temporal dev server.
