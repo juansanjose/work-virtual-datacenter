@@ -52,7 +52,7 @@ network:
   sonic_vs_image:
     ref: "docker-sonic-vs:latest"
     source: "SONiC Azure pipeline build artifact: https://sonic-build.azurewebsites.net/api/sonic/artifacts?branchName=202511&platform=vs&target=target%2Fdocker-sonic-vs.gz"
-    identity: { branch: "202511", asic_type: vs, commit: "1354e0ce4", build_date: "2026-11-03", size: "1.11GB" }
+    identity: { branch: "202511", asic_type: vs, commit: "1354e0ce4", build_date: "2026-11-03", size: "1.11GB loaded from a 210MB gz artifact", image_id: "sha256:cb335717606b1ff3bb312be5ece2031acd8dc967e2c852b0d164d93433d6fa8f" }
     verified: true
     how: "curl artifact -> gunzip -> docker load; containerlab kind sonic-vs deployed; bin/verify-sonic-node.sh PASS"
     caveats:
