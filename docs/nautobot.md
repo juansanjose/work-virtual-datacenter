@@ -112,8 +112,8 @@ a management port is not a fabric port, and counting it would invent a peer for 
 
 **Verified** (`docs/evidence/vdc-inventory-agreement.txt`, 9 checks, 0 failures):
 
-1. both profiles derive an inventory (NetBox `netbox/20261104T183223+1bbe8ff98e87`, Nautobot
-   `nautobot/20261104T184417+1bbe8ff98e87`)
+1. both profiles derive an inventory (NetBox `netbox/1bbe8ff98e87`, Nautobot
+   `nautobot/1bbe8ff98e87`)
 2. the two inventories are the same statement: 0 differences, and the same sha256, because both
    readers emit the same bytes
 3. each renders to the committed artifact hashes (s1 `80f720a6c5ab…`, s2 `cb6d08b0b78c…`)

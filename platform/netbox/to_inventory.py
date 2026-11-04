@@ -213,15 +213,13 @@ def main():
     }
     text = json.dumps(inventory, indent=2, sort_keys=False) + "\n"
 
-    # The snapshot: what was read, when, and the newest change NetBox knows about. This is the "input
-    # revision" a review points at, in the same spirit as the git revision the renderer records.
-    stamps = [d["last_updated"] for d in devices]
+    # The snapshot: what was read and what it hashed to. This is the "input revision" a review points
+    # at, in the same spirit as the git revision the renderer records -- except that it is
+    # content-addressed, because this file is committed: a clock in here turns every re-read into a
+    # diff, and a write-and-revert drill into a dirty tree.
     snapshot = {
         "source": "netbox",
         "api": BASE,
-        # No fetch timestamp: this file is committed, and a snapshot that records the clock turns every
-        # re-read into a diff even when nothing changed. `newest_object_change` says when the data last
-        # moved, and the revision already identifies this content.
         "counts": {
             "devices": len(devices),
             "interfaces": len(interfaces),
@@ -229,10 +227,8 @@ def main():
             "pools": len(pools),
             "cables": len(peers_by_iface) // 2,
         },
-        "newest_object_change": max(stamps),
         "inventory_sha256": hashlib.sha256(text.encode()).hexdigest(),
-        "revision": f"netbox/{max(stamps).replace(':', '').replace('-', '')[:15]}+"
-                    f"{hashlib.sha256(text.encode()).hexdigest()[:12]}",
+        "revision": f"netbox/{hashlib.sha256(text.encode()).hexdigest()[:12]}",
     }
 
     print(json.dumps({"inventory_text": text, "sha256": snapshot["inventory_sha256"],

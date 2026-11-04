@@ -126,9 +126,11 @@ naming the device and the field. A database with a missing field produces an inv
 and then configures a device wrongly, so an incomplete source of truth is a failure, not a partial
 success. The reader also refuses when two devices' config contexts disagree.
 
-**The snapshot is the input revision** (`artifacts/netbox/snapshot.json`): counts, the newest
-`last_updated` NetBox knows about, the revision string (`netbox/20261104T183223+1bbe8ff98e87`), and
-the hash of the inventory it describes. `bin/netbox-inventory.sh` writes the inventory text verbatim
+**The snapshot is the input revision** (`artifacts/netbox/snapshot.json`): the counts, the hash of
+the inventory it describes, and a revision string derived from that hash (`netbox/1bbe8ff98e87`).
+It is content-addressed on purpose: an earlier version recorded a fetch time and the newest
+`last_updated`, which meant a re-read of unchanged data dirtied the tree and a write-and-revert drill
+left the snapshot modified. Measured since: a write-and-revert now leaves the file byte-identical. `bin/netbox-inventory.sh` writes the inventory text verbatim
 and then re-hashes the file against the reader's claim, so the snapshot cannot describe an inventory
 that was not the one written.
 

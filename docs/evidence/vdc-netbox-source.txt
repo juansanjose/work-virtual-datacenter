@@ -5,7 +5,7 @@ Commands:  make verify-netbox-source   /   make render-from-netbox
 ## 1. the drill: derived inventory, equivalence, positive control
   == 1. the source of truth yields an inventory, and the snapshot matches it ==
     PASS  the reader derived an inventory from NetBox
-          revision netbox/20261104T183223+1bbe8ff98e87
+          revision netbox/1bbe8ff98e87
   == 2. the derived inventory is the fixture ==
           0 difference(s)
     PASS  the derived inventory equals inventory/fabric-a.yaml, field for field
@@ -26,19 +26,19 @@ Commands:  make verify-netbox-source   /   make render-from-netbox
   netbox as source of truth: 8 passed, 0 failed
 
 ## 2. the snapshot the inventory came from (the input revision a review points at)
+   content-addressed: re-reading unchanged data does not change this file, and a
+   write-and-revert drill leaves it byte-identical (measured).
   {
     "api": "http://127.0.0.1:8080",
     "counts": {
-      "addresses": 4,
+      "addresses": 6,
       "cables": 1,
       "devices": 2,
-      "interfaces": 4,
+      "interfaces": 6,
       "pools": 3
     },
-    "fetched_at": "2026-11-04T18:35:11Z",
     "inventory_sha256": "1bbe8ff98e8710337bb99f2083bd838a3f83e117c05d6998edc44d0436a32476",
-    "newest_object_change": "2026-11-04T18:32:23.866977Z",
-    "revision": "netbox/20261104T183223+1bbe8ff98e87",
+    "revision": "netbox/1bbe8ff98e87",
     "source": "netbox",
     "written_path": "artifacts/netbox/inventory.json"
   }
@@ -47,8 +47,8 @@ Commands:  make verify-netbox-source   /   make render-from-netbox
   ./bin/netbox-inventory.sh
     wrote artifacts/netbox/inventory.json (1721 bytes, sha256 1bbe8ff98e871033...)
     wrote artifacts/netbox/snapshot.json
-    revision netbox/20261104T183223+1bbe8ff98e87
-    read from NetBox: devices=2, interfaces=4, addresses=4, pools=3, cables=1
+    revision netbox/1bbe8ff98e87
+    read from NetBox: devices=2, interfaces=6, addresses=6, pools=3, cables=1
   /root/.venvs/netlab/bin/python network/ansible/render.py --inventory artifacts/netbox/inventory.json \
   	--out artifacts/netbox-render --intended-dir /srv/vdc/intended --install
   s1: artifact up to date (artifacts/netbox-render/fabric-a/s1.conf)
@@ -56,4 +56,3 @@ Commands:  make verify-netbox-source   /   make render-from-netbox
   s1: intended state already matches (/srv/vdc/intended/s1.conf)
   s2: intended state already matches (/srv/vdc/intended/s2.conf)
   no drift: running configuration matches intended on every inventory node
-  drift check exit=0 (0 = the fabric matches the intended state that came from NetBox)

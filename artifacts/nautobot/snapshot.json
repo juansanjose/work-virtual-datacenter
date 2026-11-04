@@ -6,8 +6,7 @@
     "pools": 3
   },
   "inventory_sha256": "1bbe8ff98e8710337bb99f2083bd838a3f83e117c05d6998edc44d0436a32476",
-  "newest_object_change": "2026-11-04T18:50:07.060943Z",
-  "revision": "nautobot/20261104T185007+1bbe8ff98e87",
+  "revision": "nautobot/1bbe8ff98e87",
   "source": "nautobot",
   "written_path": "artifacts/nautobot/inventory.json"
 }

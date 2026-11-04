@@ -202,7 +202,6 @@ def main():
         "nodes": nodes,
     }
     text = json.dumps(inventory, indent=2, sort_keys=False) + "\n"
-    stamps = [d["last_updated"] for d in devices]
     snapshot = {
         "source": "nautobot",
         "api": BASE,
@@ -213,10 +212,8 @@ def main():
                               for d in devices),
             "pools": len(pools),
         },
-        "newest_object_change": max(stamps),
         "inventory_sha256": hashlib.sha256(text.encode()).hexdigest(),
-        "revision": f"nautobot/{max(stamps).replace(':', '').replace('-', '')[:15]}+"
-                    f"{hashlib.sha256(text.encode()).hexdigest()[:12]}",
+        "revision": f"nautobot/{hashlib.sha256(text.encode()).hexdigest()[:12]}",
     }
 
     print(json.dumps({"inventory_text": text, "sha256": snapshot["inventory_sha256"],

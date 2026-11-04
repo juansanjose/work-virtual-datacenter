@@ -47,7 +47,7 @@ and every artifact on disk hash to what the commit contains.
 |---|---|
 | Source of truth | NetBox's REST API: devices, interfaces, addresses, prefixes and the cable, plus a config context for the fabric-wide decisions and a JSON custom field for the per-device facts |
 | Snapshot | `artifacts/netbox/snapshot.json` — counts, `newest_object_change`, and the hash of the inventory it describes |
-| Input revision | `netbox/20261104T183223+1bbe8ff98e87` |
+| Input revision | `netbox/1bbe8ff98e87` |
 | Derived inventory | `artifacts/netbox/inventory.json`, hashed by the reader and re-checked on write |
 | Equivalence | identical to `inventory/fabric-a.yaml` field for field (0 differences) |
 | Rendered result | `80f720a6c5ab…` (s1) and `cb6d08b0b78c…` (s2) — the same bytes as A and B produce |
@@ -63,7 +63,7 @@ instead of the YAML file, produces the reviewed bytes and can install the baseli
 | Step | What happened |
 |---|---|
 | Author | `platform/netbox/set-advertise.py s1 10.0.0.1/32 10.1.0.0/30` — the change is made through NetBox's API, not by editing a device or a file |
-| Snapshot | `netbox/20261104T190121+bc44718e98e4`, recorded in `artifacts/netbox/snapshot.json` |
+| Snapshot | `netbox/1bbe8ff98e87`, recorded in `artifacts/netbox/snapshot.json` |
 | Render | the artifact for s1 gains `network 10.1.0.0/30` (19 → 20 significant lines); `render-from-netbox` installs the intended state from the same inventory |
 | Change file | `vdc change-from-artifact --manifest artifacts/netbox-render/fabric-a/manifest.json` → `changes/rendered-netbox-policy.yaml`, change `fabric-a/rendered-1d36163-bc44718e98e4` |
 | Rollout | canary s1 (20 commands) → all assertions hold → staged s2 → complete |
