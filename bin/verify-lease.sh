@@ -169,6 +169,11 @@ rc=$?
 grep -oE "the device rejected a command.*" "$TMP/rejected.txt" | head -1 | sed 's/^/        /'
 [ "$rc" -ne 0 ] && ok "the rejected change failed (exit $rc)" || bad "a change the device rejects reported success"
 grep -q "rejected a command" "$TMP/rejected.txt" && ok "the device's own refusal is in the report" || bad "the device's refusal is not reported"
+# The claim is not "it fails" but "it fails once": a refusal is deterministic, so a retry only delays
+# the failure and multiplies the evidence. This check exists because the first implementation claimed
+# that in a unit test only -- the sentinel did not survive the activity boundary, so the live path
+# attempted the refused command three times.
+if grep -q "apply attempt 2" "$TMP/rejected.txt"; then bad "the refusal was retried: a deterministic refusal must be attempted once"; else ok "the refusal was attempted exactly once"; fi
 [ "$(fingerprint s1)" = "$before_reject" ] && ok "s1 was rolled back to its baseline" || bad "s1 was left modified by a failed change"
 if ./bin/vdc lock list | grep -qE 'held|EXPIRED'; then bad "a failed rollout leaked a lease"; else ok "the failed rollout released the lease"; fi
 

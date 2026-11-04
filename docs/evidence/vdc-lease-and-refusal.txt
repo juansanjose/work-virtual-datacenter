@@ -48,15 +48,31 @@ and the device used a sentence that was not on it. The experiments, run directly
     exit=1
 
 The rule is now FRR's own convention -- a line starting with "% " is a refusal -- so a new FRR message
-does not need a new entry in a list. A refusal is also a sentinel (devices.ErrRejected) and is not
-retried, because the same commands will be refused again: the trail used to show three identical
-refusals and fail more slowly.
-
-After the fix, the same change produces:
+does not need a new entry in a list. After the fix, the same change produces:
 
     apply rejected on s1: apply on s1: the device rejected a command: % Refusing to remove a non-existent route
 
 and the rollout rolls back, holds its baseline assertions, releases its lease, and reports failure.
+
+### The first version of that fix was only half true, and the live path is what said so
+
+The engine was taught not to retry a refusal, recognised by the `devices.ErrRejected` sentinel, and the
+unit test passed. Against the live fabric it did not: the workflow history showed **three** Apply
+attempts, because the sentinel does not survive the activity boundary -- what comes back from Temporal
+is an `ApplicationError`, and `errors.Is(err, devices.ErrRejected)` is false there. The in-process test
+could not see this by construction.
+
+The activity now returns a non-retryable error typed `device-rejected`, and the activity-backed device
+translates that type back into the sentinel before the engine sees it, so `internal/workflow` still does
+not know that Temporal exists. Measured after the fix, on the same change:
+
+    apply attempt 1 failed: ... the device rejected a command: % Refusing to remove a non-existent route
+    the device rejected a command, so this is not retried
+    exit=2
+
+one attempt, and no `apply attempt 2` anywhere in the report. The lease drill now asserts exactly that
+("the refusal was attempted exactly once"), because a claim verified only in a unit test is a claim
+about the test.
 
 The Python adapter needs no output rule: it verifies by re-reading the configuration and comparing, so
 a refused command shows up as an intended line that is not there (measured: exit 2). That is a
@@ -74,18 +90,18 @@ different mechanism with a different requirement -- the intended file has to con
 
 === 0. build, worker, and this run's changes ===
   PASS  bin/vdc built, worker restarted
-  PASS  generated fresh changes (run 1793794538)
+  PASS  generated fresh changes (run 1793794883)
         no leases in /srv/vdc/leases
 
 === 1. an operator takes the fabric ===
-        leased s1, s2 to maintenance:drill until 2026-11-04T12:20:42Z
-        s1     held     maintenance:drill since 2026-11-04T12:15:42Z, until 2026-11-04T12:20:42Z
-        s2     held     maintenance:drill since 2026-11-04T12:15:42Z, until 2026-11-04T12:20:42Z
+        leased s1, s2 to maintenance:drill until 2026-11-04T12:26:27Z
+        s1     held     maintenance:drill since 2026-11-04T12:21:27Z, until 2026-11-04T12:26:27Z
+        s2     held     maintenance:drill since 2026-11-04T12:21:27Z, until 2026-11-04T12:26:27Z
   PASS  the lease is visible
 
 === 2-4. a deployment refuses, and does not touch a device ===
         s1 before e48248a457588f42, s2 before ad5e861f31f1a635
-        leased by maintenance:drill since 2026-11-04T12:15:42Z (until 2026-11-04T12:20:42Z)
+        leased by maintenance:drill since 2026-11-04T12:21:27Z (until 2026-11-04T12:26:27Z)
   PASS  the deployment refused (exit 2)
   PASS  the refusal names the holder
   PASS  s1's running configuration is byte-identical
@@ -108,19 +124,20 @@ different mechanism with a different requirement -- the intended file has to con
   PASS  the second deployment refused on the lease
 
 === 9. an expired lease is taken over, and the takeover is recorded ===
-        s1     held     crashy-rollout since 2026-11-04T12:15:45Z, until 2026-11-04T12:15:47Z
-        leased s1 to deploy:drill-a until 2026-11-04T12:16:48Z
-        s1     held     deploy:drill-a since 2026-11-04T12:15:48Z, until 2026-11-04T12:16:48Z (taken over from crashy-rollout)
+        s1     held     crashy-rollout since 2026-11-04T12:21:30Z, until 2026-11-04T12:21:32Z
+        leased s1 to deploy:drill-a until 2026-11-04T12:22:33Z
+        s1     held     deploy:drill-a since 2026-11-04T12:21:33Z, until 2026-11-04T12:22:33Z (taken over from crashy-rollout)
   PASS  the takeover names the previous owner
 
 === 10. a change the device rejects fails at the canary and rolls back ===
-        the device rejected a command: % Refusing to remove a non-existent route (type: wrapError, retryable: true): the device rejected a command
+        the device rejected a command: apply on s1: the device rejected a command: % Refusing to remove a non-existent route
   PASS  the rejected change failed (exit 2)
   PASS  the device's own refusal is in the report
+  PASS  the refusal was attempted exactly once
   PASS  s1 was rolled back to its baseline
   PASS  the failed rollout released the lease
 
 === 11. the drill leaves the fabric converged ===
   PASS  no drift: the next drill starts from the intended state
 
-fabric lease: 18 passed, 0 failed
+fabric lease: 19 passed, 0 failed

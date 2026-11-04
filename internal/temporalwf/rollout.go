@@ -109,13 +109,48 @@ func (a *Activities) Snapshot(ctx context.Context, name string) (string, error) 
 	return d.Snapshot(ctx)
 }
 
+// refusalType is the error type the Apply/Restore activities use for a device refusal, and the marker
+// that brings devices.ErrRejected back across the wire.
+//
+// Why a marker at all: measured on 2026-11-04, the sentinel does NOT survive the activity boundary.
+// The worker sends an error over Temporal, the client gets an ApplicationError, and `errors.Is(err,
+// devices.ErrRejected)` is false there -- so the engine's "do not retry a deterministic refusal"
+// branch never fired and a refused command was attempted three times. The unit test passed because it
+// never leaves the process, which is exactly the kind of claim that has to be verified on the live
+// path, not by the in-process test.
+const refusalType = "device-rejected"
+
+// unwrapRefusal restores the devices.ErrRejected sentinel after a trip through Temporal, so the
+// rollout engine can keep its transport-agnostic rule (and internal/workflow keeps not knowing about
+// Temporal).
+func unwrapRefusal(err error) error {
+	if err == nil {
+		return nil
+	}
+	var appErr *temporal.ApplicationError
+	if errors.As(err, &appErr) && appErr.Type() == refusalType {
+		return fmt.Errorf("%w: %s", devices.ErrRejected, appErr.Message())
+	}
+	return err
+}
+
+// refusal turns a device refusal into an error Temporal marks as non-retryable, and marks it with the
+// type that unwrapRefusal looks for. Anything else is returned untouched, so transport failures keep
+// their retries in both layers.
+func refusal(err error) error {
+	if err == nil || !errors.Is(err, devices.ErrRejected) {
+		return err
+	}
+	return temporal.NewNonRetryableApplicationError(err.Error(), refusalType, err)
+}
+
 // Apply pushes configuration commands to a device.
 func (a *Activities) Apply(ctx context.Context, name string, commands []string) error {
 	d, err := a.device(name)
 	if err != nil {
 		return err
 	}
-	return d.Apply(ctx, commands)
+	return refusal(d.Apply(ctx, commands))
 }
 
 // Restore returns a device to a previously captured snapshot.
@@ -124,7 +159,7 @@ func (a *Activities) Restore(ctx context.Context, name, snapshot string) error {
 	if err != nil {
 		return err
 	}
-	return d.Restore(ctx, snapshot)
+	return refusal(d.Restore(ctx, snapshot))
 }
 
 // Sessions reports the BGP sessions a device has.
@@ -187,11 +222,11 @@ func (d activityDevice) Snapshot(_ context.Context) (string, error) {
 }
 
 func (d activityDevice) Apply(_ context.Context, commands []string) error {
-	return workflow.ExecuteActivity(d.ctx, (*Activities).Apply, d.name, commands).Get(d.ctx, nil)
+	return unwrapRefusal(workflow.ExecuteActivity(d.ctx, (*Activities).Apply, d.name, commands).Get(d.ctx, nil))
 }
 
 func (d activityDevice) Restore(_ context.Context, snapshot string) error {
-	return workflow.ExecuteActivity(d.ctx, (*Activities).Restore, d.name, snapshot).Get(d.ctx, nil)
+	return unwrapRefusal(workflow.ExecuteActivity(d.ctx, (*Activities).Restore, d.name, snapshot).Get(d.ctx, nil))
 }
 
 func (d activityDevice) Sessions(_ context.Context) ([]devices.BGPSession, error) {
