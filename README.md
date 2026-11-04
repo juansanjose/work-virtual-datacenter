@@ -69,11 +69,21 @@ the profiles this host can actually run, plus the evidence that they run.
 | `docs/evidence/vdc-deploy-entry.txt` | every refusal path, a real deployment, an idempotent replay, and the manifest-tamper hole it found | captured |
 | `docs/demos/exoscale-network-change.md` | use case 1's walkthrough, written against these artifacts rather than invented | current |
 | `docs/evidence/vdc-reaction-remediation.txt` | drift repaired, remediation quarantined after bounded attempts, duplicate reaction refused | captured |
+| `platform/netbox/` + `bin/deploy-netbox.sh` | NetBox in the adopted cluster: the inventory as a queryable source of truth, database on the Proxmox pool | **deployed and verified** |
+| `platform/netbox/{seed.py,verify-api.py}` + `docs/netbox.md` | the fixture loaded from `inventory/fabric-a.yaml` and read back over the REST API | 7 API checks pass |
+| `docs/evidence/vdc-netbox.txt` | the deploy/seed output, image digests, and the pool directory behind the database | captured |
+| `platform/k8s/slurm/nodeset-cpu.yaml` | a CPU worker pool so `srun` can run on the adopted Slurm | 2 nodes idle, a job ran |
+| `docs/evidence/vdc-slurm-cpu-job.txt` | the NodeSet's two mistakes, and the CPU job that meets phase 1A's acceptance | captured |
+| `bin/connect-fabric-to-cluster.sh` + `platform/systemd/vdc-fabric-routes.service` | the host-as-router path between the fabric and the cluster, installed as a unit | enabled; pod reaches both loopbacks, 0% loss |
+| `docs/fabric-cluster-link.md`, `docs/evidence/vdc-fabric-cluster-link.txt` | every bridge and route, and what the link does not do yet | captured |
 | `recovered/`, `docs/recovery.md` | config read out of the five stopped lab VMs (no VM started) | done |
 | `bin/inspect-stopped-vm-disk.sh` | zfs snapshot + read-only clone inspection helper | done |
 
-Everything else in the plan is planned, not present. Nothing in this repository
-yet touches VMs 100-102, the running `k8s` cluster, or its GPU/Slurm workloads.
+Everything else in the plan is planned, not present. The adopted cluster (VMs 100-102) *is* now
+touched, deliberately and only through the Kubernetes API: a node prerequisite installed by a
+DaemonSet, storage on the Proxmox pool, a CPU Slurm NodeSet, and NetBox in a namespace of its own. No
+existing release (GPU Operator, cert-manager, Slinky, Calico) was reconfigured, and VMs 101/102 were
+never stopped or shrunk.
 
 ## Design rules this repo follows
 

@@ -166,10 +166,14 @@ drift-capture: build ## record the current running config as the intended baseli
 drift-check: build ## compare running vs intended; publish drift events if any
 	./bin/vdc drift check --publish || true
 
+netbox-up: ## deploy NetBox and load inventory/fabric-a.yaml into it, then read it back over the API
+	./bin/deploy-netbox.sh --seed
+
 gates: ## list the open compatibility/availability gates
 	@echo "Open gates (see docs/inventory.md + versions.yaml):"
-	@echo "  1. SONiC VS image not obtainable from this host -> Fabric A SONiC profile blocked"
-	@echo "  2. RAM headroom 8.5-10 GiB while VMs 101/102 hold 96 GiB -> no new lab cluster yet"
-	@echo "  3. k8s-w1 NotReady (holds T4 #1)"
-	@echo "  4. adopted cluster has no StorageClass"
-	@echo "  5. mlx5 exists only inside VM 102 -> no host-side RoCE endpoint"
+	@echo "  1. RAM: VMs 101/102 hold 96 GiB -> the large GPU stacks (Hedgehog/run:ai/NVCF) have no room; never granted permission to shrink them"
+	@echo "  2. mlx5 exists only inside VM 102 -> no host-side RoCE endpoint"
+	@echo "  3. Nautobot (the plan's second inventory profile over the same fixture) is not built"
+	@echo "  4. Fabric B / fabric C are planned, not built"
+	@echo "  closed since 2026-11-04: SONiC VS image obtained and deployed; k8s-w1 Ready (kubelet had been disabled since June);"
+	@echo "                           the cluster has a default StorageClass (proxmox-nfs on the lab-ssd pool)"

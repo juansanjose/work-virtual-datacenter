@@ -1,0 +1,227 @@
+# NetBox: the inventory source of truth, running in the adopted cluster.
+#
+# Chosen over a helm chart so every object is reviewable here, and in a namespace of its own so it
+# cannot be confused with the adopted releases. The database's state is a PersistentVolumeClaim on
+# `proxmox-nfs`, so the source of truth lives on the Proxmox pool like the rest of the lab's state
+# (docs/storage.md) and can be read from the host.
+#
+# Secrets are NOT in this file. The deployment expects a Secret named `netbox-secrets` with keys
+# `db-password`, `secret-key`, `admin-password`; bin/deploy-netbox.sh creates it from /dev/urandom if
+# it does not exist and leaves it alone if it does.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: netbox
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+  namespace: netbox
+spec:
+  selector:
+    app: netbox-postgres
+  ports:
+    - port: 5432
+      targetPort: 5432
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: postgres
+  namespace: netbox
+spec:
+  serviceName: postgres
+  replicas: 1
+  selector:
+    matchLabels:
+      app: netbox-postgres
+  template:
+    metadata:
+      labels:
+        app: netbox-postgres
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:17-alpine
+          env:
+            - name: POSTGRES_DB
+              value: netbox
+            - name: POSTGRES_USER
+              value: netbox
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: netbox-secrets
+                  key: db-password
+            # The volume's mount point is the data dir, and the image's init expects an empty one.
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+          ports:
+            - containerPort: 5432
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+          readinessProbe:
+            exec:
+              command: ["pg_isready", "-U", "netbox"]
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        storageClassName: proxmox-nfs
+        resources:
+          requests:
+            storage: 2Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: redis
+  namespace: netbox
+spec:
+  selector:
+    app: netbox-redis
+  ports:
+    - port: 6379
+      targetPort: 6379
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: redis
+  namespace: netbox
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: netbox-redis
+  template:
+    metadata:
+      labels:
+        app: netbox-redis
+    spec:
+      containers:
+        - name: redis
+          image: redis:7-alpine
+          ports:
+            - containerPort: 6379
+          readinessProbe:
+            exec:
+              command: ["redis-cli", "ping"]
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: netbox
+  namespace: netbox
+spec:
+  selector:
+    app: netbox
+  ports:
+    - name: http
+      port: 80
+      targetPort: 8080
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: netbox
+  namespace: netbox
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: netbox
+  template:
+    metadata:
+      labels:
+        app: netbox
+    spec:
+      # NetBox's entrypoint runs migrations and creates the superuser before it serves traffic, so it
+      # needs time and a database that is already accepting connections.
+      initContainers:
+        - name: wait-for-postgres
+          image: postgres:17-alpine
+          command: ["sh", "-c"]
+          args:
+            - until pg_isready -h postgres -U netbox; do echo "waiting for postgres"; sleep 3; done
+      containers:
+        - name: netbox
+          image: netboxcommunity/netbox:v4.7.4-5.1.1
+          env:
+            - name: DB_HOST
+              value: postgres
+            - name: DB_NAME
+              value: netbox
+            - name: DB_USER
+              value: netbox
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: netbox-secrets
+                  key: db-password
+            - name: REDIS_HOST
+              value: redis
+            # REDIS_PORT must be set explicitly. Kubernetes injects `<SVCNAME>_PORT=tcp://<ip>:<port>`
+            # into every pod in a namespace for each Service in it, so a Service named `redis` puts
+            # that URL in REDIS_PORT and NetBox (which wants an integer) dies with
+            # `ValueError: invalid literal for int() with base 10: 'tcp://10.233.x.y:6379'`.
+            # An explicitly defined variable wins over the injected one.
+            - name: REDIS_PORT
+              value: "6379"
+            - name: SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: netbox-secrets
+                  key: secret-key
+            # NetBox 4.5+ hashes API tokens with a "pepper" and refuses to create one without it:
+            # `ValueError: API_TOKEN_PEPPERS is not defined`. The image's configuration.py builds the
+            # pepper map from this singular variable, keyed with the integer 1 that NetBox expects --
+            # the plural form takes a JSON map whose string keys do not satisfy that lookup.
+            - name: API_TOKEN_PEPPER_1
+              valueFrom:
+                secretKeyRef:
+                  name: netbox-secrets
+                  key: api-token-pepper
+            - name: SUPERUSER_NAME
+              value: admin
+            - name: SUPERUSER_EMAIL
+              value: admin@lab.invalid
+            - name: SUPERUSER_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: netbox-secrets
+                  key: admin-password
+            - name: ALLOWED_HOSTS
+              value: "*"
+            - name: SKIP_SUPERUSER
+              value: "false"
+          ports:
+            - containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /login/
+              port: 8080
+            initialDelaySeconds: 60
+            periodSeconds: 15
+            failureThreshold: 20
+          resources:
+            requests:
+              cpu: 250m
+              memory: 512Mi
+            limits:
+              memory: 2Gi

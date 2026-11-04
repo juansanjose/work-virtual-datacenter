@@ -210,3 +210,19 @@ cluster_storage:
   defaults: "defaultClass=true, reclaimPolicy=Retain, accessModes RWX+RWO"
   verified: "make verify-storage: claim bound, pod read back, bytes visible under /srv/k8s on the host, data survived a pod restart, and a Released volume kept its directory"
   gotcha: "a loopback mount (127.0.0.1:/srv/k8s) is refused with 'access denied by server' because loopback is not in the exported subnet; mount through the host's LAN address"
+
+inventory_source_of_truth:
+  choice: "NetBox; the plan's second (Nautobot) profile over the same fixture is not built"
+  netbox: "netboxcommunity/netbox:v4.7.4-5.1.1 (sha256:69cd72d0b0e4928a90940a7011954aaa7060c75fddd8dc6cea2f19407bae45b1)"
+  postgres: "postgres:17-alpine (sha256:266d3c257594e195b309ae9d1805e54c788f1d7b375f56bf6c367aac6c917e7b)"
+  redis: "redis:7-alpine (sha256:8da19c7399dca900c6822a1cf30f9d2285585e2c4b457ff4095b0f4500054d3f)"
+  namespace: netbox
+  storage: "Postgres (StatefulSet postgres-0) keeps a 2Gi claim on the default proxmox-nfs class, so the source of truth is on the Proxmox pool: /srv/k8s/netbox-data-postgres-0-pvc-*"
+  secrets: "/srv/vdc/netbox/{db-password,secret-key,admin-password,api-token-pepper,api-token}; generated once by bin/deploy-netbox.sh and never committed"
+  fixture: "inventory/fabric-a.yaml, converted to JSON on the host and seeded through manage.py shell"
+  entrypoint: "./bin/deploy-netbox.sh [--seed]; with --seed the script exits with the API check's status"
+  verified: "2026-11-04: 7 API checks pass -- authenticated with the Bearer scheme, devices 2, interfaces 4, ip-addresses 6, asns 2, cables 1, prefixes 3 (docs/evidence/vdc-netbox.txt)"
+  gotcha_1: "a Service named redis injects REDIS_PORT=tcp://ip:port into every pod in the namespace, so NetBox dies with ValueError: invalid literal for int(); set REDIS_PORT explicitly"
+  gotcha_2: "an ASN requires an RIR or the seed fails with a not-null constraint on rir_id"
+  gotcha_3: "token creation without a pepper raises ValueError: API_TOKEN_PEPPERS is not defined; the variable the image reads is the singular API_TOKEN_PEPPER_1"
+  gotcha_4: "a NetBox 4.5+ v2 token must be presented as 'Bearer nbt_<key>.<secret>'; the secret alone answers 'Invalid v1 token'"

@@ -1,0 +1,73 @@
+# NetBox as the inventory source of truth, in the adopted cluster (2026-11-04)
+
+Run:  ./bin/deploy-netbox.sh --seed
+
+## images actually running (by digest, not tag)
+  netbox-6869766c4c-vzrkv	netboxcommunity/netbox:v4.7.4-5.1.1	docker.io/netboxcommunity/netbox@sha256:69cd72d0b0e4928a90940a7011954aaa7060c75fddd8dc6cea2f19407bae45b1
+  postgres-0	postgres:17-alpine	docker.io/library/postgres@sha256:266d3c257594e195b309ae9d1805e54c788f1d7b375f56bf6c367aac6c917e7b
+  redis-f878f65b9-lczjs	redis:7-alpine	docker.io/library/redis@sha256:8da19c7399dca900c6822a1cf30f9d2285585e2c4b457ff4095b0f4500054d3f
+
+## storage: the database's state lives on the Proxmox pool, not in the cluster
+  NAME              STATUS   VOLUME                                     CAPACITY   ACCESS MODES   STORAGECLASS   VOLUMEATTRIBUTESCLASS   AGE
+  data-postgres-0   Bound    pvc-e29bef53-53c0-41be-be2e-f32135ef8432   2Gi        RWO            proxmox-nfs    <unset>                 31m
+  drwxrwxrwx 3 root root 3 Nov  4 16:21 /srv/k8s/netbox-data-postgres-0-pvc-e29bef53-53c0-41be-be2e-f32135ef8432
+  NAME                  USED  AVAIL
+  lab-ssd/k8s-volumes  23.8M  1.55T
+
+## the run: deploy -> migrate -> seed -> read back through the API
+   (the API token in this log is redacted; it is stored at /srv/vdc/netbox/api-token)
+    manifests (the namespace must exist before anything is created inside it)
+    namespace/netbox unchanged
+    service/postgres unchanged
+    statefulset.apps/postgres configured
+    service/redis unchanged
+    deployment.apps/redis unchanged
+    service/netbox unchanged
+    deployment.apps/netbox unchanged
+    secrets (generated once, never in git: /srv/vdc/netbox)
+    /srv/vdc/netbox/db-password already exists, left alone
+    /srv/vdc/netbox/secret-key already exists, left alone
+    /srv/vdc/netbox/admin-password already exists, left alone
+    /srv/vdc/netbox/api-token-pepper already exists, left alone
+    secret/netbox-secrets configured
+    secret netbox-secrets is present
+    waiting for NetBox to serve (migrations + superuser on first start)
+    deployment "netbox" successfully rolled out
+    NAME                      READY   STATUS    RESTARTS   AGE   IP               NODE     NOMINATED NODE   READINESS GATES
+    netbox-6869766c4c-vzrkv   1/1     Running   0          11m   10.233.110.54    k8s-w2   <none>           <none>
+    postgres-0                1/1     Running   0          31m   10.233.103.180   k8s-w1   <none>           <none>
+    redis-f878f65b9-lczjs     1/1     Running   0          31m   10.233.103.179   k8s-w1   <none>           <none>
+    seeding from inventory/fabric-a.yaml
+    /opt/netbox/netbox/netbox/settings.py:282: FutureWarning: LOGIN_REQUIRED is deprecated and will be removed in NetBox v5.0. This parameter can be removed from your configuration file.
+      warnings.warn(
+    🧬 loaded config '/etc/netbox/config/configuration.py'
+    🧬 loaded config '/etc/netbox/config/extra.py'
+    🧬 loaded config '/etc/netbox/config/logging.py'
+    🧬 loaded config '/etc/netbox/config/plugins.py'
+    165 objects imported automatically (use -v 2 for details).
+    
+    SEED fabric=fabric-a site=lab fabric-a devices=2 interfaces=4 ipaddresses=6 prefixes=3 asns=2 cables=1
+    SEED device s1 oob=192.168.121.101/24 addresses=['10.0.0.1/32', '10.1.0.1/30']
+    SEED device s2 oob=192.168.121.102/24 addresses=['10.0.0.2/32', '10.1.0.2/30']
+    SEED asn 65001 fabric-a s1 (spine)
+    SEED asn 65002 fabric-a s2 (spine)
+    TOKEN=[REDACTED]
+    API token stored in /srv/vdc/netbox/api-token
+    reading the fixture back through the API (the check that matters)
+      PASS  authenticated to the API with the Bearer scheme
+      PASS  /api/dcim/devices/ count=2
+      PASS  /api/dcim/interfaces/ count=4
+      PASS  /api/ipam/ip-addresses/ count=6
+      PASS  /api/ipam/asns/ count=2
+      PASS  /api/dcim/cables/ count=1
+      PASS  /api/ipam/prefixes/ count=3
+      device s1: role=spine site=lab fabric-a oob={'id': 1, 'url': 'http://127.0.0.1:8080/api/ipam/ip-addresses/1/', 'display': '192.168.121.101/24', 'family': {'value': 4, 'label': 'IPv4'}, 'address': '192.168.121.101/24', 'nat_inside': None, 'nat_outside': [], 'dns_name': '', 'description': ''} desc=spine, AS65001, clab-netlab-s1
+      device s2: role=spine site=lab fabric-a oob={'id': 4, 'url': 'http://127.0.0.1:8080/api/ipam/ip-addresses/4/', 'display': '192.168.121.102/24', 'family': {'value': 4, 'label': 'IPv4'}, 'address': '192.168.121.102/24', 'nat_inside': None, 'nat_outside': [], 'dns_name': '', 'description': ''} desc=spine, AS65002, clab-netlab-s2
+      asn 65001: fabric-a s1 (spine)
+      asn 65002: fabric-a s2 (spine)
+      cable Ethernet0 <-> Ethernet0: ['Ethernet0', 'Ethernet0']
+    where the data lives
+    NAME              STATUS   VOLUME                                     CAPACITY   ACCESS MODES   STORAGECLASS   VOLUMEATTRIBUTESCLASS   AGE
+    data-postgres-0   Bound    pvc-e29bef53-53c0-41be-be2e-f32135ef8432   2Gi        RWO            proxmox-nfs    <unset>                 31m
+    pool: /srv/k8s/netbox-data-postgres-0-pvc-e29bef53-53c0-41be-be2e-f32135ef8432
+    reach it: kubectl -n netbox port-forward svc/netbox 8000:80   (admin password: /srv/vdc/netbox/admin-password)
