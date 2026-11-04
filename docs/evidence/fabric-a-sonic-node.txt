@@ -1,0 +1,96 @@
+# Fabric A: SONiC node verification (containerlab kind: sonic-vs)
+
+Run: 2026-11-04T00:57:53+00:00 on servidor (PVE 9.2.3, kernel 7.0.12-1-pve)
+Image: docker-sonic-vs:latest, 1.11 GB, loaded from the SONiC Azure pipeline artifact
+Source: https://sonic-build.azurewebsites.net/api/sonic/artifacts?branchName=202511&platform=vs&target=target%2Fdocker-sonic-vs.gz
+Topology: network/lab/sonic-node.clab.yml   Command: bin/verify-sonic-node.sh
+
+```
+== waiting up to 300s for the SONiC databases ==
+  CONFIG_DB answered after ~10s
+== 1. container ==
+  state: running
+== 2. management reachability (measured from this host, not assumed) ==
+  eth0 address: 172.30.30.4
+  FAIL  host cannot reach the node's management address
+== 3. build identity (from the build's own file, not the CLI) ==
+  ---
+  build_version: ''
+  asic_type: vs
+  commit_id: '1354e0ce4'
+  branch: '202511'
+  release: 'none'
+  build_date: Tue Nov  3 15:28:08 UTC 2026
+  build_number: 1265953
+  built_by: azureuser@0c1423afc000000
+  sonic_os_version: 13
+  secure_boot_image: 'no'
+  PASS  asic_type is vs
+  PASS  a branch is recorded
+== 4. databases ==
+  CONFIG_DB: True
+  APPL_DB:   True
+  PASS  CONFIG_DB reachable
+  PASS  APPL_DB reachable
+== 5. supervisord daemons ==
+  RUNNING: 26  (STOPPED entries are expected until BGP/interface config exists)
+    stopped: arp_update
+    stopped: bgpd
+    stopped: gbsyncd
+    stopped: gearsyncd
+    stopped: pathd
+    stopped: redis-chassis
+    stopped: restore_neighbors
+== 6. control plane (FRR inside SONiC) ==
+  PASS  vtysh answers
+== 7. front-panel ports ==
+  PASS  Ethernet0 present in interface status
+  ports listed: 32
+== 8. sshd (expected ABSENT on the container) ==
+  NOTE  no sshd listener: this node is reachable via 'docker exec' only.
+        netlab drives SONiC containers the same way, so a Netmiko/gNMI
+        rollout path is NOT proven by this profile.
+== 9. known upstream defect on this build (not counted as our failure) ==
+  KNOWN 'show version' exits non-zero on branch 202511
+        error: KeyError: 'debian_version'
+        the version fact is therefore read from /etc/sonic/sonic_version.yml
+
+RESULT: FAIL
+```
+
+## Raw: FRR running-config inside SONiC
+```
+Building configuration...
+
+Current configuration:
+!
+frr version 10.4.1
+frr defaults traditional
+hostname sonic1
+zebra nexthop-group keep 1
+fpm address 127.0.0.1
+no fpm use-next-hop-groups
+service integrated-vtysh-config
+!
+ip nht resolve-via-default
+!
+```
+## Raw: the 'show version' defect
+```
+    return __callback(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.11/dist-packages/show/main.py", line 1704, in version
+    click.echo("Distribution: Debian {}".format(version_info['debian_version']))
+                                                ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^
+KeyError: 'debian_version'
+```
+## Raw: interface status (first 6 ports)
+```
+/bin/sh: 1: sudo: not found
+  Interface            Lanes    Speed    MTU    FEC           Alias    Vlan    Oper    Admin    Type    Asym PFC
+-----------  ---------------  -------  -----  -----  --------------  ------  ------  -------  ------  ----------
+  Ethernet0      25,26,27,28     100G   9100    N/A    fortyGigE0/0  routed    down     down     N/A         N/A
+  Ethernet4      29,30,31,32     100G   9100    N/A    fortyGigE0/4  routed    down     down     N/A         N/A
+  Ethernet8      33,34,35,36     100G   9100    N/A    fortyGigE0/8  routed    down     down     N/A         N/A
+ Ethernet12      37,38,39,40     100G   9100    N/A   fortyGigE0/12  routed    down     down     N/A         N/A
+```

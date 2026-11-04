@@ -22,14 +22,22 @@
 #     ARP-off/IPv6-off so only SONiC's own port answers on the link.
 
 name: vdc-sonic
+# NOTE: the management network is shared with the FRR topology on purpose, and
+# containerlab reuses it when the name already exists -- the declared subnet here
+# is therefore advisory only (the node came up on 172.30.30.4, the existing
+# vdc-mgmt range, not on the 172.31.31.0/24 written below). One management
+# network for all deps makes the inventory simpler; do not read a distinct
+# subnet here as isolation.
 mgmt:
   network: vdc-mgmt
-  ipv4-subnet: 172.31.31.0/24
+  ipv4-subnet: 172.30.30.0/24
 
 topology:
   nodes:
     sonic1:
       kind: sonic-vs
       image: docker-sonic-vs:latest
-      # SONiC VS boots a full config-db + orchagent stack; give it room.
-      startup-delay: 180
+      # NOTE: do not set `startup-delay` here. In containerlab it delays the
+      # node's *creation*, not its boot, so it just makes every deploy wait.
+      # SONiC's own services take 2-4 minutes to come up regardless; poll for
+      # vtysh (bin/verify-sonic-node.sh does) instead of guessing a delay.

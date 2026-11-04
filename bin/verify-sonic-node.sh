@@ -1,29 +1,29 @@
 #!/usr/bin/env bash
-# Assert a containerlab SONiC node is actually operational, and record what it
-# does NOT provide.
+# Assert a containerlab SONiC (kind: sonic-vs) node is actually operational, and
+# record what it does NOT provide.
 #
-# What this checks (each has failed independently elsewhere):
-#   1. container running
-#   2. management interface has the containerlab-assigned address
-#   3. SONiC's own CLI answers (`show version` inside the container)
-#   4. FRR inside SONiC answers over vtysh (the control plane netlab will drive)
-#   5. the config DB has the front-panel port (Ethernet0 / eth1)
-#   6. sshd is NOT listening -> the container path is docker-exec-only, which is
-#      the fact that decides whether a Netmiko-style rollout applies to this
-#      device at all
+# Deliberate design: the *version* fact is read from the file the build writes
+# itself (/etc/sonic/sonic_version.yml), NOT from the `show version` CLI, because
+# on this build (branch 202511) `show version` crashes with
+#     KeyError: 'debian_version'  in  /usr/local/lib/python3.11/.../show/main.py
+# Asserting on that CLI would report a healthy device as broken; not checking at
+# all would hide a real upstream defect. So the defect is printed as a KNOWN line
+# and the device facts are asserted directly against the databases and daemons.
 #
 # Usage: bin/verify-sonic-node.sh [container-name] [wait-seconds]
 set -uo pipefail
 
 NAME="${1:-clab-vdc-sonic-sonic1}"
-WAIT="${2:-240}"
+WAIT="${2:-300}"
 fail=0
 
 check() { if grep -q -- "$3" <<<"$2"; then echo "  PASS  $1"; else echo "  FAIL  $1 (missing: $3)"; fail=1; fi }
 
-echo "== waiting up to ${WAIT}s for SONiC to finish booting =="
+echo "== waiting up to ${WAIT}s for the SONiC databases =="
 for i in $(seq 1 "$((WAIT / 10))"); do
-  if docker exec "$NAME" vtysh -c 'show version' >/dev/null 2>&1; then echo "  vtysh answered after ~$((i * 10))s"; break; fi
+  if docker exec "$NAME" sonic-db-cli CONFIG_DB ping >/dev/null 2>&1; then
+    echo "  CONFIG_DB answered after ~$((i * 10))s"; break
+  fi
   sleep 10
 done
 
@@ -32,31 +32,64 @@ state=$(docker inspect -f '{{.State.Status}}' "$NAME" 2>/dev/null || echo absent
 echo "  state: $state"
 [ "$state" = "running" ] || fail=1
 
-echo "== 2. management interface =="
-mgmt=$(docker exec "$NAME" ip -br addr show eth0 2>/dev/null)
-echo "  $mgmt"
-check "eth0 has a containerlab address" "$mgmt" "172.31.31."
+echo "== 2. management reachability (measured from this host, not assumed) =="
+mgmtip=$(docker exec "$NAME" ip -4 -br addr show eth0 2>/dev/null | awk '{print $3}' | cut -d/ -f1)
+echo "  eth0 address: ${mgmtip:-none}"
+if [ -n "$mgmtip" ] && ping -c1 -W2 "$mgmtip" >/dev/null 2>&1; then
+  echo "  PASS  host can reach the node at $mgmtip"
+else
+  echo "  FAIL  host cannot reach the node's management address"; fail=1
+fi
 
-echo "== 3. SONiC CLI =="
-ver=$(docker exec "$NAME" show version 2>&1 | head -12)
-echo "$ver" | sed 's/^/  /'
-check "SONiC 'show version' returns a version" "$ver" "SONiC"
+echo "== 3. build identity (from the build's own file, not the CLI) =="
+yml=$(docker exec "$NAME" cat /etc/sonic/sonic_version.yml 2>&1 | head -14)
+echo "$yml" | sed 's/^/  /'
+branch=$(grep -E '^branch:' <<<"$yml" | tr -d "'" | awk '{print $2}')
+check "asic_type is vs" "$yml" "asic_type: vs"
+check "a branch is recorded" "$yml" "branch:"
 
-echo "== 4. control plane (FRR inside SONiC) =="
-vt=$(docker exec "$NAME" vtysh -c 'show version' 2>&1 | head -3)
+echo "== 4. databases =="
+cfg=$(docker exec "$NAME" sonic-db-cli CONFIG_DB ping 2>&1 | head -1)
+app=$(docker exec "$NAME" sonic-db-cli APPL_DB ping 2>&1 | head -1)
+echo "  CONFIG_DB: $cfg"
+echo "  APPL_DB:   $app"
+check "CONFIG_DB reachable" "$cfg" "True"
+check "APPL_DB reachable" "$app" "True"
+
+echo "== 5. supervisord daemons =="
+sup=$(docker exec "$NAME" supervisorctl status 2>&1)
+running=$(grep -c RUNNING <<<"$sup")
+echo "  RUNNING: $running  (STOPPED entries are expected until BGP/interface config exists)"
+grep STOPPED <<<"$sup" | awk '{print "    stopped: "$1}' | head -8
+[ "${running:-0}" -ge 10 ] || { echo "  FAIL  too few SONiC daemons running"; fail=1; }
+
+echo "== 6. control plane (FRR inside SONiC) =="
+vt=$(docker exec "$NAME" vtysh -c 'show version' 2>&1 | head -4)
 check "vtysh answers" "$vt" "FRR"
 
-echo "== 5. front-panel port =="
+echo "== 7. front-panel ports =="
 ifs=$(docker exec "$NAME" show interface status 2>&1)
 check "Ethernet0 present in interface status" "$ifs" "Ethernet0"
+echo "  ports listed: $(grep -c 'Ethernet' <<<"$ifs")"
 
-echo "== 6. sshd (expected ABSENT on the container) =="
+echo "== 8. sshd (expected ABSENT on the container) =="
 ssh=$(docker exec "$NAME" ss -ltn 2>/dev/null | grep -c ':22 ')
 if [ "${ssh:-0}" -eq 0 ]; then
-  echo "  NOTE  no sshd listener: this device is reachable via 'docker exec' only."
-  echo "        Configuration-over-SSH (Netmiko/gNMI rollout) is NOT proven by this profile."
+  echo "  NOTE  no sshd listener: this node is reachable via 'docker exec' only."
+  echo "        netlab drives SONiC containers the same way, so a Netmiko/gNMI"
+  echo "        rollout path is NOT proven by this profile."
 else
   echo "  NOTE  sshd IS listening on :22 -- re-check before assuming docker-exec-only."
+fi
+
+echo "== 9. known upstream defect on this build (not counted as our failure) =="
+if docker exec "$NAME" bash -lc 'show version' >/dev/null 2>&1; then
+  echo "  NOTE  'show version' works on branch ${branch:-unknown}"
+else
+  err=$(docker exec "$NAME" bash -lc 'show version' 2>&1 | grep -E 'KeyError|Error|not found' | tail -1)
+  echo "  KNOWN 'show version' exits non-zero on branch ${branch:-unknown}"
+  echo "        error: ${err:-<no error line captured>}"
+  echo "        the version fact is therefore read from /etc/sonic/sonic_version.yml"
 fi
 
 echo
