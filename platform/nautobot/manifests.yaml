@@ -181,6 +181,11 @@ spec:
                   key: secret-key
             - name: NAUTOBOT_ALLOWED_HOSTS
               value: "*"
+            # Nautobot sends anonymous installation metrics to nautobot.cloud on startup by default
+            # ("Installation metrics successfully sent to ..."). A lab does not need to report itself,
+            # so it is off explicitly rather than left to the default.
+            - name: NAUTOBOT_INSTALLATION_METRICS_ENABLED
+              value: "false"
             - name: NAUTOBOT_CREATE_SUPERUSER
               value: "true"
             - name: NAUTOBOT_SUPERUSER_NAME

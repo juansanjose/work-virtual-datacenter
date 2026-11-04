@@ -40,6 +40,31 @@ for pair in "db-password:DB_PASSWORD" "secret-key:SECRET_KEY" "admin-password:SU
   fi
 done
 
+# Normalise every secret file: strip whitespace, including the trailing newline that `echo` leaves.
+# This matters most for the API token, which the entrypoint interpolates into a Python heredoc: a
+# newline there splits the heredoc and the container crash-loops with
+# `SyntaxError: unterminated string literal`. (A `grep -q '^[0-9a-f]{40}$'` check does NOT catch it --
+# grep ignores the trailing newline, which is how a bad value survived one deploy.)
+for file in "$SECRET_DIR"/db-password "$SECRET_DIR"/secret-key "$SECRET_DIR"/admin-password "$SECRET_DIR"/api-token; do
+  [ -s "$file" ] || continue
+  # Unconditional rewrite. Comparing against `$(cat "$file")` would be pointless: command substitution
+  # strips the trailing newline, so the two sides would compare equal and the strip would never run.
+  printf '%s' "$(tr -d '[:space:]' < "$file")" > "$file"
+done
+
+# The entrypoint's superuser step requires an API token of exactly 40 hex characters.
+if ! grep -qE '^[0-9a-f]{40}$' "$SECRET_DIR/api-token"; then
+  say "api-token is not 40 hex characters; regenerating it (a bad value crash-loops the container)"
+  python3 -c "import secrets; print(secrets.token_hex(20), end='')" > "$SECRET_DIR/api-token"
+  chmod 600 "$SECRET_DIR/api-token"
+fi
+
+# ConfigMap/Secret changes do not restart a pod: the container's environment was resolved when it
+# started. So compare what is in the cluster with what is on disk, and restart if the token moved --
+# otherwise a corrected secret sits unused while the old container keeps failing.
+current=$(kubectl -n "$NS" get secret nautobot-secrets -o jsonpath='{.data.api-token}' 2>/dev/null)
+desired=$(base64 -w0 < "$SECRET_DIR/api-token")
+
 kubectl create secret generic nautobot-secrets -n "$NS" \
   --from-file=db-password="$SECRET_DIR/db-password" \
   --from-file=secret-key="$SECRET_DIR/secret-key" \
@@ -49,6 +74,10 @@ kubectl create secret generic nautobot-secrets -n "$NS" \
 kubectl -n "$NS" get secret nautobot-secrets >/dev/null 2>&1 \
   && say "secret nautobot-secrets is present" \
   || { say "secret nautobot-secrets is MISSING -- pods will never start"; exit 1; }
+if [ "$current" != "$desired" ]; then
+  say "the API token changed in the cluster; restarting the deployment so the container picks it up"
+  kubectl -n "$NS" rollout restart deploy/nautobot >/dev/null 2>&1
+fi
 
 say "waiting for Nautobot (migrations on first start; the entrypoint fails hard if check --deploy fails)"
 kubectl -n "$NS" rollout status deploy/nautobot --timeout=900s 2>&1 | sed 's/^/  /'
@@ -59,14 +88,22 @@ kubectl -n "$NS" get pods -o wide | sed 's/^/  /'
 
 if [ "${1:-}" = "--seed" ]; then
   say "seeding from inventory/fabric-a.yaml"
-  pod="$ready"
+  # Re-select the pod here rather than reuse the one chosen before the rollout: with more than one
+  # deploy running, or a rollover in flight, the earlier choice can be a pod that is already
+  # terminating, and the exec then dies with "command terminated with exit code 137".
+  pod=$(kubectl -n "$NS" get pods -l app=nautobot --field-selector=status.phase=Running \
+    -o jsonpath='{.items[?(@.status.containerStatuses[0].ready==true)].metadata.name}' 2>/dev/null | awk '{print $1}')
+  [ -n "$pod" ] || pod="$ready"
   python3 -c "import json,yaml; json.dump(yaml.safe_load(open('inventory/fabric-a.yaml')), open('/tmp/fabric-a.json','w'))"
   kubectl -n "$NS" cp /tmp/fabric-a.json "$pod:/tmp/fabric-a.json" -c nautobot >/dev/null
   kubectl -n "$NS" cp platform/nautobot/seed.py "$pod:/tmp/seed.py" -c nautobot >/dev/null
   kubectl -n "$NS" exec "$pod" -c nautobot -- nautobot-server shell -c "exec(open('/tmp/seed.py').read())" 2>&1 \
     | tee /tmp/nautobot-seed.out | sed 's/^/  /'
   token=$(grep -oE '^TOKEN=[[:alnum:]_.#-]+' /tmp/nautobot-seed.out | tail -1 | cut -d= -f2)
-  if [ -n "$token" ]; then echo "$token" > "$SECRET_DIR/api-token"; chmod 600 "$SECRET_DIR/api-token"; say "API token stored in $SECRET_DIR/api-token"; fi
+  # printf, not echo: this value is the entrypoint's NAUTOBOT_SUPERUSER_API_TOKEN, which it
+  # interpolates into a Python heredoc. A trailing newline from `echo` splits that heredoc and the
+  # container dies on `SyntaxError: unterminated string literal`.
+  if [ -n "$token" ]; then printf '%s' "$token" > "$SECRET_DIR/api-token"; chmod 600 "$SECRET_DIR/api-token"; say "API token stored in $SECRET_DIR/api-token"; fi
 
   say "reading the fixture back through the API"
   kubectl -n "$NS" cp platform/nautobot/verify-api.py "$pod:/tmp/verify-api.py" -c nautobot >/dev/null

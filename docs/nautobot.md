@@ -70,6 +70,24 @@ Two failed runs preceded the passing one, both recorded rather than tidied away:
 3. The orphaned interface rows that run left behind could not be deleted through the ORM
    (Nautobot's `Interface.delete()` dereferences `self.device`, which was `None`), so the seed removes
    them with SQL, through-rows first, because Django cascades in Python rather than in the schema.
+4. **A trailing newline in the API token crash-loops the container.** The entrypoint interpolates
+   `NAUTOBOT_SUPERUSER_API_TOKEN` into a Python heredoc, so a newline in the value splits the script and
+   the container dies with `SyntaxError: unterminated string literal` while creating the superuser. The
+   newline came from `echo "$token" > file` in the deploy script. Two follow-on lessons: `grep -qE
+   '^[0-9a-f]{40}$'` does **not** catch it (grep ignores the trailing newline), and comparing a file
+   against `$(cat file)` never detects it either for the same reason. The script now strips whitespace
+   from every secret file unconditionally and rewrites it with `printf`.
+5. **A changed Secret does not restart a pod.** The container's environment was resolved when it
+   started, so a corrected secret sat unused while the old container kept failing. The deploy script
+   now compares the value in the cluster with the one on disk and restarts the deployment when it
+   moved.
+6. **Two token rows for one admin is a crash loop.** The entrypoint re-keys the admin's *first* token
+   row to the secret's value on every start; with a second row already holding that key, it dies on
+   `duplicate key value violates unique constraint "users_token_key_key"`. The seed now keeps exactly
+   the entrypoint's token and deletes any other, instead of minting its own.
+7. **Reusing a pod name across a rollover kills the exec.** A deploy that captured the pod before the
+   rollout and then execs into it dies with `command terminated with exit code 137`, because the pod
+   was already terminating. The seed re-selects a ready pod at the moment it runs.
 
 ## Not done
 

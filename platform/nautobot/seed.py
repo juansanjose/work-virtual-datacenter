@@ -23,6 +23,7 @@ container will flag every import below. That is expected -- it only ever runs in
 """
 
 import json
+import os
 
 from django.contrib.contenttypes.models import ContentType
 from nautobot.dcim.models import (
@@ -176,14 +177,22 @@ for node in inv["nodes"]:
 from django.contrib.auth import get_user_model  # noqa: E402
 
 user = get_user_model().objects.get(username="admin")
-tok = Token.objects.filter(user=user, description="lab api token").first()
-if not tok:
+# The entrypoint re-keys the admin's *first* token row back to NAUTOBOT_SUPERUSER_API_TOKEN on every
+# start. Two token rows for one user is therefore a landmine: if the row it picks does not hold that
+# key while another row does, the container dies on
+# `duplicate key value violates unique constraint "users_token_key_key"` and crash-loops -- which is
+# exactly what happened here. So the seed keeps exactly the entrypoint's token and removes any other,
+# rather than minting its own. Nautobot stores token keys in the clear, so it reads back, not guesses.
+wanted = os.environ.get("NAUTOBOT_SUPERUSER_API_TOKEN")
+if wanted:
+    removed = Token.objects.filter(user=user).exclude(key=wanted).delete()[0]
+    if removed:
+        print(f"SEED cleanup: removed {removed} extra token row(s); the entrypoint re-keys one row only")
+tok = Token.objects.filter(user=user).order_by("created").first()
+if tok is None:
     import secrets  # noqa: E402
 
-    tok = Token.objects.create(user=user, description="lab api token", key=secrets.token_hex(20))
-    created = True
-else:
-    created = False
+    tok = Token.objects.create(user=user, key=wanted or secrets.token_hex(20))
 
 # --- what was made --------------------------------------------------------------------------------
 print(f"SEED fabric={fabric} location={site.name if site else None} devices={Device.objects.count()} "
@@ -195,6 +204,6 @@ for dev in Device.objects.order_by("name"):
 for p in Prefix.objects.order_by("network"):
     print(f"SEED prefix {p} {p.description}")
 print(f"SEED problems={problems if problems else 'none'}")
-print(f"TOKEN={tok.key}" + ("" if created else " (existing)"))
+print(f"TOKEN={tok.key}")
 with open("/tmp/token.txt", "w") as fh:
     fh.write(tok.key)

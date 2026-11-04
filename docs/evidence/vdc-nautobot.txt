@@ -3,19 +3,22 @@
 Run:  ./bin/deploy-nautobot.sh --seed
 
 ## images actually running (by digest, not tag)
-  nautobot-66b85f7b99-b6lhv	networktocode/nautobot:3.2.8	docker.io/networktocode/nautobot@sha256:7818c7a0d0a9ca3eeb5af4e379f432653dceabcd9ccf654dea4458b547a6f6f9
+  nautobot-6977976cff-qcd2n	networktocode/nautobot:3.2.8	docker.io/networktocode/nautobot@sha256:7818c7a0d0a9ca3eeb5af4e379f432653dceabcd9ccf654dea4458b547a6f6f9
   postgres-0	postgres:17-alpine	docker.io/library/postgres@sha256:266d3c257594e195b309ae9d1805e54c788f1d7b375f56bf6c367aac6c917e7b
   redis-64cb7c9fd7-v9gt9	redis:7-alpine	docker.io/library/redis@sha256:8da19c7399dca900c6822a1cf30f9d2285585e2c4b457ff4095b0f4500054d3f
 
 ## storage: Nautobot's database is on the Proxmox pool too, in its own namespace
   NAME              STATUS   VOLUME                                     CAPACITY   ACCESS MODES   STORAGECLASS   VOLUMEATTRIBUTESCLASS   AGE
-  data-postgres-0   Bound    pvc-97cef68e-1d12-47d1-bbb1-7b44db5addfd   2Gi        RWO            proxmox-nfs    <unset>                 15m
+  data-postgres-0   Bound    pvc-97cef68e-1d12-47d1-bbb1-7b44db5addfd   2Gi        RWO            proxmox-nfs    <unset>                 46m
   drwxrwxrwx 3 root root 3 Nov  4 16:55 /srv/k8s/nautobot-data-postgres-0-pvc-97cef68e-1d12-47d1-bbb1-7b44db5addfd
 
 ## the run: deploy -> migrate -> seed -> read back through the API
    (the API token in this log is redacted; it is stored at /srv/vdc/nautobot/api-token)
-   note: two failed attempts preceded this run and are shown in docs/nautobot.md --
-   Nautobot's Device has no description field, and the seed reported that rather than hiding it.
+   four failed attempts preceded this run, all recorded in docs/nautobot.md:
+   the missing superuser token, Device having no description field, a trailing newline in the
+   token breaking the entrypoint's heredoc, and a duplicate token row causing a unique-constraint
+   crash loop. Each one is now impossible by construction rather than fixed by hand.
+
     manifests (the namespace must exist before anything is created inside it)
     namespace/nautobot unchanged
     service/postgres unchanged
@@ -33,10 +36,10 @@ Run:  ./bin/deploy-nautobot.sh --seed
     secret nautobot-secrets is present
     waiting for Nautobot (migrations on first start; the entrypoint fails hard if check --deploy fails)
     deployment "nautobot" successfully rolled out
-    NAME                        READY   STATUS    RESTARTS   AGE     IP               NODE     NOMINATED NODE   READINESS GATES
-    nautobot-66b85f7b99-b6lhv   1/1     Running   0          4m36s   10.233.103.184   k8s-w1   <none>           <none>
-    postgres-0                  1/1     Running   0          15m     10.233.103.183   k8s-w1   <none>           <none>
-    redis-64cb7c9fd7-v9gt9      1/1     Running   0          15m     10.233.103.182   k8s-w1   <none>           <none>
+    NAME                        READY   STATUS    RESTARTS   AGE    IP               NODE     NOMINATED NODE   READINESS GATES
+    nautobot-6977976cff-qcd2n   1/1     Running   0          7m3s   10.233.110.58    k8s-w2   <none>           <none>
+    postgres-0                  1/1     Running   0          45m    10.233.103.183   k8s-w1   <none>           <none>
+    redis-64cb7c9fd7-v9gt9      1/1     Running   0          45m    10.233.103.182   k8s-w1   <none>           <none>
     seeding from inventory/fabric-a.yaml
     189 objects imported automatically (use -v 2 for details).
     
@@ -60,8 +63,6 @@ Run:  ./bin/deploy-nautobot.sh --seed
       cable s1:Ethernet0 <-> s2:Ethernet0
     where the data lives
     NAME              STATUS   VOLUME                                     CAPACITY   ACCESS MODES   STORAGECLASS   VOLUMEATTRIBUTESCLASS   AGE
-    data-postgres-0   Bound    pvc-97cef68e-1d12-47d1-bbb1-7b44db5addfd   2Gi        RWO            proxmox-nfs    <unset>                 15m
+    data-postgres-0   Bound    pvc-97cef68e-1d12-47d1-bbb1-7b44db5addfd   2Gi        RWO            proxmox-nfs    <unset>                 45m
     pool: /srv/k8s/nautobot-data-postgres-0-pvc-97cef68e-1d12-47d1-bbb1-7b44db5addfd
     reach it: kubectl -n nautobot port-forward svc/nautobot 8001:80   (admin password: /srv/vdc/nautobot/admin-password)
-
-EXIT=0
