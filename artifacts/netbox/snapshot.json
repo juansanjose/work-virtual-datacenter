@@ -7,7 +7,6 @@
     "interfaces": 6,
     "pools": 3
   },
-  "fetched_at": "2026-11-04T19:07:21Z",
   "inventory_sha256": "1bbe8ff98e8710337bb99f2083bd838a3f83e117c05d6998edc44d0436a32476",
   "newest_object_change": "2026-11-04T19:01:37.027128Z",
   "revision": "netbox/20261104T190137+1bbe8ff98e87",

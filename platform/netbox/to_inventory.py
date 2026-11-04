@@ -28,7 +28,6 @@ import hashlib
 import json
 import os
 import sys
-import time
 import urllib.error
 import urllib.request
 
@@ -220,7 +219,9 @@ def main():
     snapshot = {
         "source": "netbox",
         "api": BASE,
-        "fetched_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        # No fetch timestamp: this file is committed, and a snapshot that records the clock turns every
+        # re-read into a diff even when nothing changed. `newest_object_change` says when the data last
+        # moved, and the revision already identifies this content.
         "counts": {
             "devices": len(devices),
             "interfaces": len(interfaces),

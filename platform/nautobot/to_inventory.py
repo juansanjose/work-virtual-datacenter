@@ -24,7 +24,6 @@ import hashlib
 import json
 import os
 import sys
-import time
 import urllib.error
 import urllib.request
 
@@ -207,7 +206,7 @@ def main():
     snapshot = {
         "source": "nautobot",
         "api": BASE,
-        "fetched_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        # Committed, so no fetch timestamp: a clock in here makes every re-read a diff.
         "counts": {
             "devices": len(devices),
             "interfaces": sum(len(get(f"/api/dcim/interfaces/?device_id={d['id']}&limit=0", tok)["results"])
