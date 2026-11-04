@@ -83,18 +83,35 @@ session_note = "created"
 for node in inv["nodes"]:
     for peer in node["peers"]:
         local_ip = next(i["ipv4"] for i in node["interfaces"] if i.get("peer") == peer["description"])
+        # Peering Manager validates that both ends of a session sit in the same subnet, so the peer is
+        # stored with the LINK's prefix and not as a /32. Storing the bare address (which becomes
+        # 10.1.0.2/32) makes the row unmodifiable through the API afterwards -- a PATCH is refused with
+        # "10.1.0.1/30 and 10.1.0.2/32 don't belong to the same subnet" -- which is how this was found,
+        # by a drill trying to disable the session. The reader strips the prefix back to the bare
+        # address, because that is the form a device reports a peer in.
+        prefix_len = local_ip.split("/")[1]
+        peer_ip = f"{peer['address']}/{prefix_len}"
         try:
-            existing = DirectPeeringSession.objects.filter(
-                router=routers[node["name"]], ip_address=peer["address"]).first()
+            existing = None
+            for candidate in DirectPeeringSession.objects.filter(router=routers[node["name"]]):
+                if str(candidate.ip_address).split("/")[0] == peer["address"]:
+                    existing = candidate
+                    break
             if existing:
-                session_note = "already present"
+                if str(existing.ip_address) != peer_ip:
+                    # A queryset update rather than save(): the intent is to correct data the model
+                    # would never have accepted through a form, and there is nothing else to touch.
+                    DirectPeeringSession.objects.filter(pk=existing.pk).update(ip_address=peer_ip)
+                    session_note = f"corrected session {existing.pk}: {existing.ip_address} -> {peer_ip}"
+                else:
+                    session_note = "already present"
                 continue
             DirectPeeringSession.objects.create(
                 router=routers[node["name"]],
                 local_autonomous_system=systems[node["name"]],
                 autonomous_system=systems[peer["description"]],
                 local_ip_address=local_ip,
-                ip_address=peer["address"],
+                ip_address=peer_ip,
                 relationship=relationship,
                 status="enabled",
                 description=f"{node['name']} -> {peer['description']} over {inv['pools']['underlay']}",

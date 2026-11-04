@@ -1,0 +1,13 @@
+{
+  "source": "peering-manager",
+  "api": "http://127.0.0.1:8080",
+  "counts": {
+    "routers": 2,
+    "sessions": 2,
+    "enabled": 2,
+    "devices": 2,
+    "peer_asns": 2
+  },
+  "sessions_sha256": "18a9f29301f0ec4e4a790cf3afc1c941f76b21e8a2f3f32d0a4e7b3582184a12",
+  "revision": "peering-manager/18a9f29301f0"
+}

@@ -67,7 +67,7 @@ through the API:
 |---|---|
 | two autonomous systems | AS65001 `s1 (spine, fabric-a)`, AS65002 `s2 (spine, fabric-a)` |
 | two routers | `s1` at `192.168.121.101` with local AS 65001, `s2` at `.102` with 65002, platform SONiC |
-| two direct peering sessions | `s1: 10.1.0.1/30 -> 10.1.0.2/32 AS65002` and its mirror, relationship **Private Peering**, status `enabled` |
+| two direct peering sessions | `s1: 10.1.0.1/30 -> 10.1.0.2/30 AS65002` and its mirror, relationship **Private Peering**, status `enabled` |
 | one relationship | `bgp.Relationship` "Private Peering" — a session's `relationship` is a foreign key, not a string |
 
 One session row per direction, because that is how the model works: a session is described from a
@@ -93,13 +93,40 @@ carries both sides (`local_autonomous_system`/`local_ip_address` and `autonomous
 colour) and assigning `"private"` raises `ValueError: ... must be a "Relationship" instance`; and a
 `Router` needs name, hostname and status before it can hold a local AS.
 
+## As an input, not just a record
+
+`make peering-manager-sessions` reads the sessions out of the API into `artifacts/peering-manager/`,
+and `make verify-peering-manager` (12 checks) makes them load-bearing:
+
+| check | what it means |
+|---|---|
+| 1-2 | the reader produced a list, and the snapshot is content-addressed like the inventory ones |
+| 3 | every session names a node the inventory has, and every node has a session |
+| 4 | both sources agree on local ASN, peer address and the local source address, field for field |
+| 5 | every session Peering Manager calls `enabled` is `Established` on the device with that remote AS |
+| 6 | and no `Established` neighbour exists that Peering Manager does not list |
+| 7 | **positive control**: disabling a session must move the revision, must make the comparison fail, and re-enabling must restore it |
+| 8 | reading it changes no device: both running configurations are compared before and after |
+
+The division of labour is deliberate: NetBox owns *what a device is and what it advertises*, Peering
+Manager owns *who we peer with, from where, to where, and whether it should be up*. Copying the
+prefixes here would only make a second thing to keep in step.
+
+One trap, found by the drill rather than by reading the docs: **a session cannot store its peer as a
+`/32`.** Peering Manager validates that both ends sit in the same subnet, so the peer carries the
+link's prefix (`10.1.0.2/30`). Seeded the other way it created fine and then refused every later
+`PATCH` with `10.1.0.1/30 and 10.1.0.2/32 don't belong to the same subnet`. The reader strips the
+prefix, because a device reports a peer as a bare address.
+
 ## Not done
 
-- **Nothing reads it yet.** No part of the change engine consults Peering Manager, so routing policy
-  lives in `inventory/fabric-a.yaml` and in the rendered artifacts, not here. The reason to seed it was
-  to have the peering described in a system built for it before deciding whether the engine should read
-  it — that decision has not been made.
+- **The engine still does not *generate* the neighbour configuration from here.** The check makes the
+  two sources agree and fails when they do not; the rendered artifact still takes its `neighbor`
+  lines from the inventory. Making Peering Manager the generator would be the next step, and it would
+  mean deciding which source wins when they disagree.
 - **Live session state is not polled.** Peering Manager can poll BGP session state through NAPALM; the
   routers are recorded with the SONiC platform but no polling credentials, so `bgp_state` is empty and
   the fabric's real session state still comes from `vtysh` in `bin/verify-netlab-sonic-bgp.sh`.
 - **PeeringDB sync is off** (no external access from the lab, and nothing here needs it).
+- **`bgp_state` stays empty** because polling is off; the live state in check 5 comes from `vtysh`,
+  which is the measurement that matters and does not depend on credentials on the routers.

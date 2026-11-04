@@ -22,22 +22,19 @@ behind it.
 | 10 (partly) | Fabric B: two spines, two leaves, eBGP | `bin/verify-fabric-b.sh` 35/35 |
 | 12, use case 1 | Exoscale network change: NetBox to verified peer | `bin/netbox-routing-policy-drill.sh` 12/12 |
 | extra | Peering Manager profile, seeded with the fabric's peering | `docs/evidence/vdc-peering-manager.txt` |
+| extra | Peering Manager as an input: the sessions the fabric must have, checked against both sources and the live devices | `bin/verify-peering-manager-source.sh` 12/12 with a positive control |
 
 ## Next, in order (none of these need a decision from the user)
 
-1. **Peering Manager as an input.** Nothing reads it yet; the engine still takes routing policy from
-   the fixture. Make the fabric's advertised prefixes derivable from Peering Manager the way they
-   already are from NetBox, then a drill like `bin/netbox-routing-policy-drill.sh` that authors the
-   change there instead.
-2. **Phase 11, cleanup.** The retirement plan exists; the VMs are stopped and snapshotted but not
+1. **Phase 11, cleanup.** The retirement plan exists; the VMs are stopped and snapshotted but not
    destroyed, and `inventory/retirement.yaml` says what each one is waiting for. Finish it or state
    explicitly why not.
-3. **Phase 12, use case 2.** Together AI: declarative inference capacity and recovery. The T4 is in
+2. **Phase 12, use case 2.** Together AI: declarative inference capacity and recovery. The T4 is in
    VM 101, so this needs Phase 9 first — which is gated (see below).
-4. **Phase 5/5A/5B, virtual bare metal.** Redfish against a real KubeVirt guest (`ksushy`), then the
+3. **Phase 5/5A/5B, virtual bare metal.** Redfish against a real KubeVirt guest (`ksushy`), then the
    NVIDIA Infra Controller and BRAVE profiles. Heavy: KubeVirt on the adopted cluster is a real change
    to a cluster that is in use (see the standing rules in `docs/operating-mode.md`).
-5. **Phase 7, Lustre.** HPE CSI with static provisioning over a pre-created filesystem. The host has
+4. **Phase 7, Lustre.** HPE CSI with static provisioning over a pre-created filesystem. The host has
    no Lustre today; this starts with deciding whether a lab filesystem is worth the disk.
 
 ## Gated: needs a decision that is not mine
@@ -55,6 +52,8 @@ behind it.
   deployed and verified but not managed by the engine.
 - EVPN/VXLAN is not attempted anywhere; whether this SONiC VS build encapsulates is unverified.
 - Nothing compares the *devices* with NetBox continuously; drift is measured against rendered artifacts.
-- Peering Manager holds the peering but no part of the engine consults it.
+- Peering Manager's sessions are checked against the inventory and the live fabric, but the
+  engine still does not *generate* neighbour configuration from it: the artifact's `neighbor`
+  lines come from the inventory, and this check is what catches the two drifting apart.
 - The adoption of the existing cluster has been additive (storage, a Slurm CPU pool, NetBox, Nautobot,
   Peering Manager in their own namespaces); no existing release has been reconfigured.

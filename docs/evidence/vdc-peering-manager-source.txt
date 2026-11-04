@@ -1,0 +1,109 @@
+# Peering Manager as an input to the fabric (2026-11-04)
+
+Commands:  make peering-manager-sessions   /   make verify-peering-manager
+
+Two sources describe the fabric's neighbours and they answer different questions: the inventory
+(NetBox behind inventory/fabric-a.yaml) says what each device is and what it advertises, Peering
+Manager says which ASNs we peer with, from which local address, to which remote address, and whether
+the session is meant to be up. This run makes the second one load-bearing.
+
+## the drill
+  
+  == 1. Peering Manager answers, and the reader normalises what it holds ==
+    PASS  the reader produced a session list
+            revision peering-manager/18a9f29301f0   (2 session(s), 2 device(s), 2 enabled)
+              s1       AS65001 10.1.0.1/30    -> 10.1.0.2     AS65002  enabled
+              s2       AS65002 10.1.0.2/30    -> 10.1.0.1     AS65001  enabled
+  
+  == 2. the session list is content-addressed, so a re-read of unchanged data is not a diff ==
+    PASS  the snapshot describes exactly the sessions it was written with
+  
+  == 3. every session names a real node, and every node has a session ==
+    PASS  the two sources describe the same devices
+  
+  == 4. the two sources agree on every neighbour, field for field ==
+    PASS  Peering Manager and the inventory agree on ASN, peer address and local source address
+  
+  == 5. the live fabric carries every session Peering Manager says is enabled ==
+    PASS  s1 -> 10.1.0.2 Established with AS65002, as Peering Manager says
+    PASS  s2 -> 10.1.0.1 Established with AS65001, as Peering Manager says
+  
+  == 6. and carries no session Peering Manager does not know about ==
+    PASS  every Established eBGP neighbour is one Peering Manager lists
+  
+  == 7. positive control: move the input, and the check must notice ==
+    PASS  a session was disabled in Peering Manager (s1 -> 10.1.0.2/30 enabled -> disabled)
+    PASS  the revision moved with the input: peering-manager/18a9f29301f0 -> peering-manager/eb9accf47c3f
+    PASS  the comparison failed for the right reason (exit 1) instead of passing
+            FAIL  s1 -> 10.1.0.2: Peering Manager says the session is disabled, the device has it up
+    PASS  restoring the input restored the revision: peering-manager/18a9f29301f0
+  
+  == 8. reading Peering Manager does not touch a device ==
+    PASS  all 2 device(s) have the same running configuration as before the check
+  
+  peering manager as an input: 12 passed, 0 failed
+
+  ^ the single FAIL line above is the positive control's expected output, captured as evidence that
+    the comparison can fail; the run itself is 12 passed, 0 failed.
+
+## the sessions, as read out of Peering Manager's API
+  [
+    {
+      "description": "",
+      "device": "s1",
+      "hostname": "192.168.121.101",
+      "local_address": "10.1.0.1/30",
+      "local_asn": 65001,
+      "multihop_ttl": 1,
+      "passive": false,
+      "peer_address": "10.1.0.2",
+      "peer_asn": 65002,
+      "relationship": null,
+      "session_id": 1,
+      "status": "enabled"
+    },
+    {
+      "description": "",
+      "device": "s2",
+      "hostname": "192.168.121.102",
+      "local_address": "10.1.0.2/30",
+      "local_asn": 65002,
+      "multihop_ttl": 1,
+      "passive": false,
+      "peer_address": "10.1.0.1",
+      "peer_asn": 65001,
+      "relationship": null,
+      "session_id": 2,
+      "status": "enabled"
+    }
+  ]
+
+## the snapshot (content-addressed, like the inventory ones)
+  {
+    "source": "peering-manager",
+    "api": "http://127.0.0.1:8080",
+    "counts": {
+      "routers": 2,
+      "sessions": 2,
+      "enabled": 2,
+      "devices": 2,
+      "peer_asns": 2
+    },
+    "sessions_sha256": "18a9f29301f0ec4e4a790cf3afc1c941f76b21e8a2f3f32d0a4e7b3582184a12",
+    "revision": "peering-manager/18a9f29301f0"
+  }
+
+## the two traps this run found
+  1. A session cannot be stored with the peer as a /32. Peering Manager validates that both ends
+     are in the same subnet, so the peer carries the LINK prefix (10.1.0.2/30). Seeded the other
+     way it validated fine on create and then refused every later PATCH with
+     "10.1.0.1/30 and 10.1.0.2/32 don't belong to the same subnet" -- which surfaced as a 400 from
+     the drill's positive control, not as an obvious schema error. The reader strips the prefix,
+     because that is the form the device reports.
+  2. The API accepts 'Token <key>' (not Bearer), and a choice field arrives as {"value","label"}.
+
+## what this does not do
+  It reads. Nothing in the rollout engine consults Peering Manager yet: the neighbour configuration
+  still comes from the inventory, and this check is what would catch the two drifting apart. Live
+  BGP state is read from the devices, not polled through NAPALM, because there are no NAPALM
+  credentials on the routers (so Peering Manager's own bgp_state stays empty).

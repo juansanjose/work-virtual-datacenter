@@ -278,3 +278,13 @@ fabric_b:
   gotcha_3: "cross-leaf reachability must be tested loopback-to-loopback ('ping -I 10.20.0.21 10.20.0.22'): the underlay /30s are not advertised, so an unsourced ping has no return path and fails against a perfectly working fabric"
   a_cpu_note: "a SONiC VS node costs about 155 MB of RAM, not gigabytes: Fabric B's four nodes were affordable in 7.9 GB of headroom, and the earlier assumption that they were not would have been wrong"
   not_done: "EVPN/VXLAN not attempted (unverified whether this docker-sonic-vs build encapsulates); the change engine, rendering pipeline and drift baseline are all Fabric A only; losing a spine is not tested"
+
+peering_manager_source:
+  reader: platform/peering-manager/to_sessions.py   # inside the pod, API over 127.0.0.1:8080, Token auth
+  output: artifacts/peering-manager/sessions.json   # content-addressed revision peering-manager/<hash12>
+  checks: bin/verify-peering-manager-source.sh      # 12 checks, including a positive control
+  verified: 2026-11-04, 12 passed 0 failed, docs/evidence/vdc-peering-manager-source.txt
+  trap: >-
+    a session's peer address must carry the link's prefix (10.1.0.2/30). Stored as a /32 the row is
+    created but can never be modified again: every PATCH returns HTTP 400
+    "10.1.0.1/30 and 10.1.0.2/32 don't belong to the same subnet".

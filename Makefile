@@ -203,6 +203,12 @@ nautobot-inventory: ## derive the same inventory from the Nautobot profile, for 
 verify-inventory-agreement: ## prove the two profiles agree, with a positive control that makes them disagree
 	./bin/verify-inventory-agreement.sh
 
+peering-manager-sessions: ## derive the fabric's BGP sessions from Peering Manager into artifacts/peering-manager/
+	./bin/peering-manager-sessions.sh
+
+verify-peering-manager: ## does Peering Manager drive the fabric, or only describe it? (12 checks)
+	./bin/verify-peering-manager-source.sh
+
 gates: ## list the open compatibility/availability gates
 	@echo "Open gates (see docs/inventory.md + versions.yaml):"
 	@echo "  1. RAM: VMs 101/102 hold 96 GiB -> the large GPU stacks (Hedgehog/run:ai/NVCF) have no room; never granted permission to shrink them"
