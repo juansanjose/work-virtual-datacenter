@@ -1,0 +1,52 @@
+# One small guest, the "bare metal host" the Redfish layer will control.
+#
+# runStrategy Manual, not Halted, and that distinction cost a debugging cycle: with Halted, a start request
+# is quietly overridden (the VM stays down while kcli reports {"result": "success"}). Manual is the mode a
+# BMC-controlled host uses -- it starts stopped and follow-on power actions take effect.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: virtual-baremetal
+  labels:
+    app.kubernetes.io/part-of: virtual-baremetal
+---
+apiVersion: kubevirt.io/v1
+kind: VirtualMachine
+metadata:
+  name: bm-01
+  namespace: virtual-baremetal
+  labels:
+    app: bm-01
+    app.kubernetes.io/part-of: virtual-baremetal
+spec:
+  runStrategy: Manual
+  template:
+    metadata:
+      labels:
+        kubevirt.io/domain: bm-01
+        app: bm-01
+    spec:
+      domain:
+        cpu:
+          cores: 1
+        resources:
+          requests:
+            memory: 512Mi
+        devices:
+          disks:
+            - name: boot
+              disk:
+                bus: virtio
+          interfaces:
+            - name: default
+              masquerade: {}
+          rng: {}
+        machine:
+          type: q35
+      networks:
+        - name: default
+          pod: {}
+      volumes:
+        - name: boot
+          containerDisk:
+            image: quay.io/kubevirt/cirros-container-disk-demo@sha256:d2e6e3e607cec33af7d1d5bd1db90f6691a2127f200ad2d34784a019825d35a2

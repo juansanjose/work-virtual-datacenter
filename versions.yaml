@@ -322,3 +322,17 @@ ray_backend:
     KubeRay's default worker readiness probe waits for the Serve proxy on :8000, which only exists after
     Serve deploys, which waits for the worker to be ready; set an explicit raylet probe. And Ray Serve
     refuses a container path in runtime_env.working_dir ("Expected URI but received path /app").
+
+virtual_baremetal:
+  kubevirt: v1.9.1, from the release manifests (kubevirt-operator.yaml + kubevirt-cr.yaml)
+  kubevirt_status: Deployed, Available=True, virt-handler running on both workers
+  nested_virt: /dev/kvm present on k8s-w1 and k8s-w2 with vmx|svm flags
+  guest: virtual-baremetal/bm-01, 1 vCPU 512Mi, cirros containerDisk
+         sha256:d2e6e3e607cec33af7d1d5bd1db90f6691a2127f200ad2d34784a019825d35a2
+  guest_run_strategy: Manual   # Halted silently overrides a start request while reporting success
+  redfish_evaluation:
+    sushy_tools: 2.2.0, libvirt and fake drivers only, no KubeVirt backend
+    ksushy: inside kcli 99.0.202611041154 (not on PyPI)
+    verdict: not adopted. Reset returns 204 while the guest stays Off; kcli's replace hits a
+      resourceVersion conflict and reports success, and ksushy's handler catches only CalledProcessError.
+    next: minimal Redfish adapter over KubeVirt's API (plan item 4)

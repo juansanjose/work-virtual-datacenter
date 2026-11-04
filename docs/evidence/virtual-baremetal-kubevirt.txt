@@ -1,0 +1,75 @@
+# Phase 5, part 1: nested virtualization, KubeVirt, a guest, and the Redfish evaluation (2026-11-04)
+
+## 1. the wall this phase usually hits, checked first
+
+Both workers expose /dev/kvm and report vmx/svm in /proc/cpuinfo, so KubeVirt guests run with hardware
+acceleration rather than emulation:
+
+    k8s-w1: crw-rw---- 1 root kvm 10, 232 /dev/kvm
+    k8s-w1: 24 cpu flags matching vmx|svm
+
+## 2. KubeVirt, pinned
+
+v1.9.1, from the release manifests (operator + CR), no kustomize overlays:
+
+    phase Deployed available=True
+
+    virt-api-5b6d846d5c-5lqdw                    Running   1/1
+    virt-api-5b6d846d5c-c7djp                    Running   1/1
+    virt-controller-786c55b864-m4lhv             Running   1/1
+    virt-controller-786c55b864-v29zt             Running   1/1
+    virt-exportproxy-fcc9c9c4b-6k6gw             Running   1/1
+    virt-exportproxy-fcc9c9c4b-7wjlp             Running   1/1
+    virt-handler-jm5mw                           Running   1/1
+    virt-handler-lbkxr                           Running   1/1
+
+## 3. one guest, and it really boots
+
+platform/k8s/virtual-baremetal/guest-bm-01.yaml: one VirtualMachine, 1 vCPU, 512Mi, a cirros containerDisk
+pinned by digest, its own boot disk (there is no Lustre to share yet).
+
+    vm bm-01 Manual/Stopped
+
+Started once to prove the image and the KVM path, then stopped again:
+
+    VMI Running, node k8s-w1, ip 10.233.103.151, virt-launcher pod 2/2
+
+## 4. the Redfish evaluation (plan item 2)
+
+Candidates: ksushy (kcli's, which documents KubeVirt support) and sushy-tools.
+
+  - sushy-tools 2.2.0 ships only the libvirt and fake drivers (entry points sushy-emulator and
+    sushy-static; the driver is chosen by SUSHY_EMULATOR_LIBVIRT_URI), so it cannot front KubeVirt.
+  - ksushy is not a PyPI package. It lives inside kcli as kvirt/ksushy. kcli 99.0.202611041154 was
+    installed into /root/.venvs/kcli without its libvirt dependency tree.
+
+What ksushy got right, measured against the real guest:
+
+  - the service root reports RedfishVersion 1.5.0 with Systems and Managers collections
+  - basic auth is enforced: GET /redfish/v1/Systems without credentials returns 401, with them 200
+  - the guest appears with a stable Id/UUID across reads (dee89bfa-0e90-4e7c-b2c1-4752c7f724a7, twice)
+  - the inventory carries PowerState, Status.Health, Boot override targets [Pxe, Cd, Hdd] and the
+    ComputerSystem.Reset action with its allowable ResetTypes
+  - it serves over TLS only, with a baked-in fake certificate, and has no session service (basic auth only)
+
+What it got wrong, which is why it is not adopted:
+
+  - POST .../ComputerSystem.Reset with ResetType On returned 204 and the guest stayed Off. kcli's kubevirt
+    start() sets spec.runStrategy=Always through a kubectl replace, hits a resourceVersion conflict
+    (the object has been modified; please apply your changes to the latest version and try again) and
+    returns success regardless. ksushy's handler only catches subprocess.CalledProcessError, so the
+    failure never reaches the HTTP response.
+  - the same replace done properly, on the same cluster, works: kubectl replace -f with a current
+    resourceVersion is accepted. The fault is kcli's, not KubeVirt's.
+  - a Redfish client therefore reads 204 and believes the host was powered on. That is worse than a
+    refusal, because a refusal would be retried.
+
+Conclusion: ksushy does not meet the contract that a Redfish request visibly changes the correct guest,
+because the request changes nothing and says it did. Per the plan's item 4, the next step is a minimal
+adapter to KubeVirt's own API, documenting the Redfish actions it does not support.
+
+## 5. one trap worth carrying forward
+
+runStrategy Halted silently overrides a start request: the VM stays down while the caller is told the start
+succeeded. Manual is the mode a BMC-controlled host wants. The guest manifest says so where someone
+editing it will read it.
