@@ -16,6 +16,16 @@ SECRET_DIR=/srv/vdc/netbox          # on the Proxmox pool, with the rest of the 
 
 say() { printf '  %s\n' "$*"; }
 
+# One deploy at a time (the same guard as its Nautobot twin): concurrent runs race for the same pod and
+# the same Secret, and the loser execs into a pod that is already terminating.
+mkdir -p "$SECRET_DIR" 2>/dev/null && chmod 700 "$SECRET_DIR" 2>/dev/null
+LOCK="$SECRET_DIR/deploy.lock"
+if ! mkdir "$LOCK" 2>/dev/null; then
+  say "another deploy-netbox.sh is already running (lock held: $LOCK); refusing to race it"
+  exit 1
+fi
+trap 'rmdir "$LOCK" 2>/dev/null' EXIT
+
 say "manifests (the namespace must exist before anything is created inside it)"
 kubectl apply -f platform/netbox/manifests.yaml 2>&1 | sed 's/^/  /'
 
@@ -68,16 +78,30 @@ kubectl -n "$NS" get pods -o wide | sed 's/^/  /'
 
 if [ "${1:-}" = "--seed" ]; then
   say "seeding from inventory/fabric-a.yaml"
-  pod="$ready"
+  # Re-select the pod here rather than reuse the one chosen before the rollout: with more than one
+  # deploy running, or a rollover in flight, the earlier choice can be a pod that is already
+  # terminating, and the exec then dies with "command terminated with exit code 137".
+  pod=$(kubectl -n "$NS" get pods -l app=netbox --field-selector=status.phase=Running \
+    -o jsonpath='{.items[?(@.status.containerStatuses[0].ready==true)].metadata.name}' 2>/dev/null | awk '{print $1}')
+  [ -n "$pod" ] || pod="$ready"
   [ -n "$pod" ] || pod=$(kubectl -n "$NS" get pods -l app=netbox --field-selector=status.phase=Running -o jsonpath='{.items[0].metadata.name}')
   # The pod has no YAML parser requirement of its own: the fixture is converted here and copied in.
   python3 -c "import json,yaml,sys; json.dump(yaml.safe_load(open('inventory/fabric-a.yaml')), open('/tmp/fabric-a.json','w'))"
   kubectl -n "$NS" cp /tmp/fabric-a.json "$pod:/tmp/fabric-a.json" -c netbox >/dev/null
   kubectl -n "$NS" cp platform/netbox/seed.py "$pod:/tmp/seed.py" -c netbox >/dev/null
   kubectl -n "$NS" exec "$pod" -c netbox -- /opt/netbox/venv/bin/python /opt/netbox/netbox/manage.py shell -c "exec(open('/tmp/seed.py').read())" 2>&1 | tee /tmp/netbox-seed.out | sed 's/^/  /'
+  # Stop if the seed did not run: continuing turns one clear failure ("the exec died") into a cascade of
+  # confusing ones ("container not found") from the API check that follows it.
+  seed_rc=${PIPESTATUS[0]}
+  if [ "$seed_rc" -ne 0 ]; then
+    say "the seed did not complete (exit $seed_rc): the fixture was not loaded, so there is nothing to read back"
+    exit "$seed_rc"
+  fi
   # The API token is a credential: it goes beside the other secrets on the Proxmox pool, not in git.
   token=$(grep -oE '^TOKEN=[[:alnum:]_.#-]+' /tmp/netbox-seed.out | tail -1 | cut -d= -f2)
-  if [ -n "$token" ]; then echo "$token" > "$SECRET_DIR/api-token"; chmod 600 "$SECRET_DIR/api-token"; say "API token stored in $SECRET_DIR/api-token"; fi
+  # printf, not echo: a trailing newline in a secret file is a latent trap (it is exactly what
+  # crash-looped the Nautobot container, whose entrypoint interpolates its token into a heredoc).
+  if [ -n "$token" ]; then printf '%s' "$token" > "$SECRET_DIR/api-token"; chmod 600 "$SECRET_DIR/api-token"; say "API token stored in $SECRET_DIR/api-token"; fi
 
   say "reading the fixture back through the API (the check that matters)"
   kubectl -n "$NS" cp platform/netbox/verify-api.py "$pod:/tmp/verify-api.py" -c netbox >/dev/null

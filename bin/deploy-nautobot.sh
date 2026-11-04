@@ -17,6 +17,18 @@ api_rc=0
 
 say() { printf '  %s\n' "$*"; }
 
+# One deploy at a time. Two runs race for the same pod and the same Secret, and the loser execs into a
+# pod that is already terminating ("command terminated with exit code 137", then "container not found").
+# mkdir is atomic, so it is a lock without needing flock. The parent directory has to exist first, or
+# the lock itself fails and the script refuses to run for the wrong reason.
+mkdir -p "$SECRET_DIR" 2>/dev/null && chmod 700 "$SECRET_DIR" 2>/dev/null
+LOCK="$SECRET_DIR/deploy.lock"
+if ! mkdir "$LOCK" 2>/dev/null; then
+  say "another deploy-nautobot.sh is already running (lock held: $LOCK); refusing to race it"
+  exit 1
+fi
+trap 'rmdir "$LOCK" 2>/dev/null' EXIT
+
 say "manifests (the namespace must exist before anything is created inside it)"
 kubectl apply -f platform/nautobot/manifests.yaml 2>&1 | sed 's/^/  /'
 
@@ -99,6 +111,13 @@ if [ "${1:-}" = "--seed" ]; then
   kubectl -n "$NS" cp platform/nautobot/seed.py "$pod:/tmp/seed.py" -c nautobot >/dev/null
   kubectl -n "$NS" exec "$pod" -c nautobot -- nautobot-server shell -c "exec(open('/tmp/seed.py').read())" 2>&1 \
     | tee /tmp/nautobot-seed.out | sed 's/^/  /'
+  # Stop here if the seed did not run. Continuing turns one clear failure ("the exec died") into a
+  # cascade of confusing ones ("container not found") from the API check that follows it.
+  seed_rc=${PIPESTATUS[0]}
+  if [ "$seed_rc" -ne 0 ]; then
+    say "the seed did not complete (exit $seed_rc): the fixture was not loaded, so there is nothing to read back"
+    exit "$seed_rc"
+  fi
   token=$(grep -oE '^TOKEN=[[:alnum:]_.#-]+' /tmp/nautobot-seed.out | tail -1 | cut -d= -f2)
   # printf, not echo: this value is the entrypoint's NAUTOBOT_SUPERUSER_API_TOKEN, which it
   # interpolates into a Python heredoc. A trailing newline from `echo` splits that heredoc and the
