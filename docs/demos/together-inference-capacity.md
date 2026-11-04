@@ -123,9 +123,14 @@ is a manifest away once a registry exists. That deviation is stated here rather 
   image carries no torch or transformers and the app installs them on first start. Two KubeRay traps are
   recorded in that evidence: a readiness probe that waits for the Serve proxy that only exists after Serve
   deploys (a deadlock), and `runtime_env.working_dir` refusing a container path.
-- **The latency measurement and the rebalance decision** (plan item 6). `spec.serviceObjective.p95LatencyMs`
-  is accepted and carried, but nothing measures against it yet, so no placement policy is compared and no
-  rebalance is claimed.
+- **Latency, done and enforced**: `vdc inference bench` measures a declared workload at a chosen
+  concurrency, records p50/p95/max with the workload that produced them into
+  `status.service.measurement`, and the *controller* grades it against `spec.serviceObjective.p95LatencyMs`
+  (`ServiceObjectiveMet` with `LatencyExceeded` and both numbers when it fails).
+  `tests/acceptance/inference-capacity/latency.sh` passes 9/9 (`docs/evidence/together-latency-objective.txt`).
+  Measured tradeoff on this T4: c=1 gives p50 112ms / p95 176ms at 7.98 req/s; c=4 gives p50 200ms /
+  p95 201ms at 19.95 req/s, so 2.5x throughput for 25ms of p95. What is *not* claimed: anything
+  cross-node, because there is one GPU.
 - **Multi-GPU placement, fragmentation and fleet utilisation.** One GPU.
 - **Time to ready is 423s**, dominated by vLLM compiling kernels and loading weights on a T4, and every
   scale-up from zero re-downloads about 1 GB because the cache is an `emptyDir`. A `proxmox-nfs` claim for

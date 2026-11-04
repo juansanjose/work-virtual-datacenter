@@ -137,22 +137,42 @@ func (r *Reconciler) Reconcile(ctx context.Context, ns, name string) error {
 
 	r.recordState(u, gen, spec, adapter, state)
 
-	// Time to ready is measured from creation, and only claimed once capacity is actually ready: a
-	// number produced before the thing it measures is not a measurement.
+	// The service objective has two halves, and both have to hold: how long the capacity took to arrive,
+	// and the latency a measurement recorded against it. The second half is the one that makes
+	// spec.serviceObjective.p95LatencyMs a promise rather than a comment -- it is read from
+	// status.service.measurement, which `vdc inference bench` writes, and it is judged here rather than in
+	// the tool that measured it, because a measurement that grades itself is not a check.
+	//
+	// Time to ready is only claimed once capacity is actually ready: a number produced before the thing it
+	// measures is not a measurement.
 	if state.Phase == api.PhaseReady && state.Ready >= state.Desired {
-		if u.GetCreationTimestamp().Time.IsZero() == false {
+		if !u.GetCreationTimestamp().Time.IsZero() {
 			secs := int(r.now().Sub(u.GetCreationTimestamp().Time).Seconds())
 			if secs >= 0 {
 				_ = unstructured.SetNestedField(u.Object, int64(secs), "status", "service", "timeToReadySeconds")
-				met := secs <= spec.MaxReadySecs
-				status := "False"
-				reason := "ExceededObjective"
+				timeMet := secs <= spec.MaxReadySecs
 				msg := fmt.Sprintf("ready after %ds, objective is %ds", secs, spec.MaxReadySecs)
-				if met {
-					status, reason = "True", "WithinObjective"
+
+				latencyMet := true
+				if p95, found, _ := unstructured.NestedInt64(u.Object, "status", "service", "measurement", "p95Ms"); found && spec.P95LatencyMs > 0 {
+					latencyMet = p95 <= int64(spec.P95LatencyMs)
+					msg += fmt.Sprintf("; measured p95 %dms against %dms", p95, spec.P95LatencyMs)
+					_ = unstructured.SetNestedField(u.Object, latencyMet, "status", "service", "measurement", "withinObjective")
 				}
-				api.SetCondition(u, api.Condition{Type: api.CondServiceGoal, Status: status, Reason: reason,
-					Message: msg, ObservedGeneration: gen})
+
+				switch {
+				case !latencyMet:
+					api.SetCondition(u, api.Condition{Type: api.CondServiceGoal, Status: "False", Reason: "LatencyExceeded",
+						Message: msg + ": the objective is not met, so a change that caused this must not be kept", ObservedGeneration: gen})
+					r.history(u, gen, api.PhaseReady, "ServiceObjectiveMissed", msg)
+				case !timeMet:
+					api.SetCondition(u, api.Condition{Type: api.CondServiceGoal, Status: "False", Reason: "ExceededObjective",
+						Message: msg, ObservedGeneration: gen})
+					r.history(u, gen, api.PhaseReady, "ServiceObjectiveMissed", msg)
+				default:
+					api.SetCondition(u, api.Condition{Type: api.CondServiceGoal, Status: "True", Reason: "WithinObjective",
+						Message: msg, ObservedGeneration: gen})
+				}
 			}
 		}
 	}

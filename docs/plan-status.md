@@ -23,14 +23,16 @@ behind it.
 | 12, use case 1 | Exoscale network change: NetBox to verified peer | `bin/netbox-routing-policy-drill.sh` 12/12 |
 | extra | Peering Manager profile, seeded with the fabric's peering | `docs/evidence/vdc-peering-manager.txt` |
 | 11 | Retirement: audited, and the decision to keep the archive recorded with its numbers | `bin/verify-retirement.sh` 61/61, `bin/retire-labs.sh` refuses the unvalidated, `docs/retirement.md` |
+| 12, use case 2 (latency) | A declared p95 objective, measured under a declared workload, recorded on the object, and enforced by the controller | `tests/acceptance/inference-capacity/latency.sh` 9/9, `docs/evidence/together-latency-objective.txt` |
 | 12, use case 2 (two backends) | The same contract served by vLLM and by Ray Serve through KubeRay, with KubeRay installed and pinned | `tests/acceptance/inference-capacity/ray.sh` 13/13, `docs/evidence/together-ray-backend.txt` |
 | 12, use case 2 | The declarative contract and its controller: submit, reconcile, serve, scale, refuse, survive a restart, delete | `tests/acceptance/inference-capacity/run.sh` 22/22, `docs/evidence/together-inference-capacity.txt` |
 | extra | Peering Manager as an input: the sessions the fabric must have, checked against both sources and the live devices | `bin/verify-peering-manager-source.sh` 12/12 with a positive control |
 
 ## Next, in order (none of these need a decision from the user)
 
-1. **Use case 2, the latency measurement (plan item 6).** Nothing measures against
-   `spec.serviceObjective.p95LatencyMs` yet, so no placement comparison and no rebalance is claimed.
+1. **Phase 12, use case 2's remaining gaps.** Latency is measured and enforced, both backends serve, and
+   the ADR and walkthrough exist. Not done: an API/state upgrade exercise (there is one version by
+   design) and deletion *during* a failed operation (deletion is exercised on a healthy object only).
 2. **Phase 5/5A/5B, virtual bare metal.** Redfish against a real KubeVirt guest (`ksushy`), then the
    NVIDIA Infra Controller and BRAVE profiles. Heavy: KubeVirt on the adopted cluster is a real change
    to a cluster that is in use (see the standing rules in `docs/operating-mode.md`).

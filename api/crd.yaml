@@ -182,6 +182,29 @@ spec:
                     endpoint: {type: string}
                     modelName: {type: string}
                     timeToReadySeconds: {type: integer}
+                    measurement:
+                      type: object
+                      description: >-
+                        The last latency measurement for this capacity, recorded here rather than in a
+                        dashboard, so the number a decision was made on sits next to the decision. It
+                        carries its own workload, because a p95 without the workload that produced it is
+                        not comparable to anything.
+                      properties:
+                        at: {type: string, format: date-time}
+                        concurrency: {type: integer}
+                        requests: {type: integer}
+                        errors: {type: integer}
+                        p50Ms: {type: integer}
+                        p95Ms: {type: integer}
+                        maxMs: {type: integer}
+                        maxTokens: {type: integer}
+                        prompt: {type: string}
+                        withinObjective:
+                          type: boolean
+                          description: >-
+                            Whether p95Ms met spec.serviceObjective.p95LatencyMs at the time of the
+                            measurement. False is a finding, not a failure to retry.
+                      required: [at, p95Ms, withinObjective]
                 conditions:
                   type: array
                   items:

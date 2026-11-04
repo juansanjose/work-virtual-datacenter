@@ -215,6 +215,9 @@ acceptance-inference: ## use case 2 end to end: submit, serve, scale, refuse, re
 acceptance-inference-ray: ## the same contract served by Ray Serve through KubeRay (13 checks)
 	tests/acceptance/inference-capacity/ray.sh
 
+acceptance-inference-latency: ## a declared p95 objective, measured and enforced (9 checks, one model load)
+	tests/acceptance/inference-capacity/latency.sh
+
 inference-up: ## deploy vLLM on the T4, prove inference, kill the worker, prove it comes back
 	./bin/inference-backend-up.sh
 

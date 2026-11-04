@@ -1,0 +1,65 @@
+# Plan item 6: a latency objective declared before the measurement, measured, and enforced (2026-11-04)
+
+Command:  tests/acceptance/inference-capacity/latency.sh
+Result:   9 passed, 0 failed
+
+## the run
+  
+  == 0. capacity with a declared objective ==
+    created inference/latency
+    PASS  capacity is Ready, so there is something to measure
+      declared objective: p95 <= 2000ms, workload: 16 tokens, one greedy completion per request
+  
+  == 1. baseline measurement, and the improved policy compared against it ==
+    capacity inference/latency backend vllm model latency-model objective p95 2000ms
+      concurrency 1   requests 8    errors 0   p50 112  ms  p95 176  ms  max 176  ms  wall 1002ms
+      concurrency 4   requests 8    errors 0   p50 200  ms  p95 201  ms  max 201  ms  wall 401ms
+      comparison:
+        baseline  c=1: p95 176ms, 8 req in 1002ms (7.98 req/s)
+        improved  c=4: p95 201ms, 8 req in 401ms (19.95 req/s)
+        verdict: adopted. Both meet the 2000ms objective, and the improved policy carries 2.5x the
+                 throughput at p95 201ms against 176ms.
+    recorded on inference/latency: p95 201ms, withinObjective true
+      (bench exit 0: 0 means the recorded measurement met the objective)
+  
+  == 2. the measurement is on the object, with its workload ==
+    PASS  status.service.measurement.p95Ms = 201ms
+    PASS  the measurement carries its workload: concurrency 4, 8 requests
+    PASS  the tool judged it within the objective
+  
+  == 3. the controller judged it, not the tool that measured it ==
+    PASS  ServiceObjectiveMet=True (WithinObjective)
+      ready after 377s, objective is 900s
+  
+  == 4. an objective the measurement cannot meet must stop the change, not be explained away ==
+    PASS  the violated objective is reported as LatencyExceeded
+      ready after 387s, objective is 900s; measured p95 201ms against 1ms: the objective is not met, so a change that caused this must not be kept
+    PASS  no capacity was silently added or removed to chase the objective (replicas still 1)
+    PASS  the miss is in the object's lifecycle history
+  
+  == 5. restoring a reachable objective restores the condition ==
+    PASS  ServiceObjectiveMet is True again with the reachable objective
+  
+  latency objective acceptance: 9 passed, 0 failed
+
+## what the object held afterwards
+  the measurement is on the object, next to the decision it informed:
+    status.service.measurement = {at, concurrency, requests, errors, p50Ms, p95Ms, maxMs, maxTokens,
+                                  prompt, withinObjective}
+  and the condition that grades it:
+    ServiceObjectiveMet=True/WithinObjective  or  False/LatencyExceeded with both numbers in the message
+
+## the two things this run caught in my own harness
+  1. the first version reported 'neither meets the objective' when the improved policy met it and the
+     baseline did not -- the verdict's cases were in the wrong order, so a real improvement read as a
+     failure. Caught by reading the printed comparison against the numbers beside it.
+  2. the baseline paid the cold-start cost because it ran first: p95 2501ms at concurrency 1 against
+     274ms at concurrency 4, which looked like a 9x win from concurrency and was mostly warm-up. The
+     bench now issues one unmeasured request before each policy. After the fix the honest numbers are
+     p50 112ms/p95 176ms at c=1 and p50 200ms/p95 201ms at c=4: 2.5x the throughput for 25ms of p95.
+
+## limits, stated rather than implied
+  This host has one GPU, so there is no second node to rebalance onto and no fragmentation to
+  measure. The policy compared here is one this platform can actually choose: the concurrency the
+  single worker runs at. Multi-GPU placement, fleet utilisation and cross-node fragmentation are not
+  measured and not claimed; they would need GPUs this host does not have free.

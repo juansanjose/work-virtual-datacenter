@@ -3,6 +3,7 @@ package controller
 import (
 	"context"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -305,3 +306,59 @@ func TestReconcileReportsAnUnreadableSpec(t *testing.T) {
 }
 
 var _ = fmt.Sprintf
+
+// The latency half of the service objective. A measurement inside the target satisfies it; one outside
+// must fail the condition and name both numbers, because "objective missed" without the numbers is a
+// message nobody can act on.
+func TestServiceObjectiveJudgesTheRecordedLatency(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		p95        int64
+		objective  int64
+		wantState  string
+		wantReason string
+	}{
+		{"within", 400, 2000, "True", "WithinObjective"},
+		{"over", 3000, 2000, "False", "LatencyExceeded"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			obj := capacityObject("qwen-small", 1, 1, 1, api.BackendVLLM)
+			spec := obj.Object["spec"].(map[string]interface{})
+			so := spec["serviceObjective"].(map[string]interface{})
+			so["p95LatencyMs"] = tc.objective
+			// The measurement is written by the bench tool; here it is pre-set, which is what the controller
+			// sees after a run.
+			obj.Object["status"] = map[string]interface{}{
+				"service": map[string]interface{}{
+					"measurement": map[string]interface{}{"p95Ms": tc.p95, "withinObjective": false},
+				},
+			}
+			dyn := newDynamic(obj)
+			kube := fake.NewSimpleClientset(&appsv1.Deployment{
+				ObjectMeta: metav1.ObjectMeta{Name: "qwen-small", Namespace: ns},
+				Spec:       appsv1.DeploymentSpec{Replicas: ptr.To(int32(1))},
+				Status:     appsv1.DeploymentStatus{ReadyReplicas: 1, Replicas: 1},
+			})
+			r := newReconciler(kube, dyn, 4)
+			if err := r.Reconcile(context.Background(), ns, "qwen-small"); err != nil {
+				t.Fatalf("Reconcile: %v", err)
+			}
+			u, _ := dyn.Resource(api.GVR).Namespace(ns).Get(context.Background(), "qwen-small", metav1.GetOptions{})
+			conds, _, _ := unstructured.NestedSlice(u.Object, "status", "conditions")
+			for _, c := range conds {
+				m := c.(map[string]interface{})
+				if m["type"] != api.CondServiceGoal {
+					continue
+				}
+				if m["status"] != tc.wantState || m["reason"] != tc.wantReason {
+					t.Errorf("ServiceObjectiveMet = %v/%v, want %v/%v (%v)", m["status"], m["reason"], tc.wantState, tc.wantReason, m["message"])
+				}
+				if !strings.Contains(m["message"].(string), "p95") {
+					t.Errorf("the condition does not name the measurement: %v", m["message"])
+				}
+				return
+			}
+			t.Error("no ServiceObjectiveMet condition")
+		})
+	}
+}

@@ -45,6 +45,8 @@ func inferenceCmd(args []string) int {
 		return inferenceSubmit(args[1:])
 	case "status":
 		return inferenceStatus(args[1:])
+	case "bench":
+		return inferenceBench(args[1:])
 	case "delete":
 		return inferenceDelete(args[1:])
 	}
