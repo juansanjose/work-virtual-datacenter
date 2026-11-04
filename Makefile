@@ -209,6 +209,12 @@ peering-manager-sessions: ## derive the fabric's BGP sessions from Peering Manag
 verify-peering-manager: ## does Peering Manager drive the fabric, or only describe it? (12 checks)
 	./bin/verify-peering-manager-source.sh
 
+inference-up: ## deploy vLLM on the T4, prove inference, kill the worker, prove it comes back
+	./bin/inference-backend-up.sh
+
+inference-down: ## remove the inference namespace and everything in it
+	-kubectl delete namespace inference --wait=false
+
 verify-retirement: ## audit the retirement archive against this host (read-only, 61 checks)
 	./bin/verify-retirement.sh
 

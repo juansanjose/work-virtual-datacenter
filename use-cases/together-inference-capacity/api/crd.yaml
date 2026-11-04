@@ -1,0 +1,209 @@
+# InferenceCapacity: the versioned declarative contract for use case 2.
+#
+# The point of the API is that a consumer says *what inference capacity it needs* and never submits a
+# backend manifest. The controller is free to satisfy it with direct vLLM, with KubeRay/Ray Serve, or
+# (explicitly labelled) with a simulator, and the consumer's object does not change when that choice
+# does.
+#
+# Design decisions that are visible in the schema rather than buried in a controller:
+#
+#   model + servedName    the model is an upstream identifier; servedName is the OpenAI-compatible name
+#                         consumers call. They are separate because a run may redeploy a different
+#                         revision of the same weights and callers should not have to track that.
+#   backend               a *preference*, not a promise. `auto` lets the controller choose using the
+#                         platform's known-good paths; a specific value pins it. `simulator` exists and
+#                         must be named as such, because a simulated capacity result must never be
+#                         mistakable for a measured one.
+#   capacity.replicas     desired workers. On a single T4 the honest maximum is 1, and the controller
+#                         reports insufficient capacity instead of pretending to scale.
+#   resources             what each worker needs. nvidia.com/gpu is part of the contract because the
+#                         resource the platform schedules on is the thing that can be scarce.
+#   topology              constraints that decide *where* capacity may land. Expressing it as a node
+#                         selector keeps the contract independent of any one cluster's label scheme.
+#   serviceObjective      the thing a rebalance must not violate, and it must exist before the
+#                         measurement, not after: maxTimeToReadySeconds and a p95 latency target.
+#   status                conditions with observedGeneration, so a consumer can tell "the controller has
+#                         seen my change" from "the controller has not got there yet" -- the difference
+#                         between a lie and a lag.
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: inferencecapacities.inference.vdc.example.com
+  labels:
+    app.kubernetes.io/part-of: together-inference-capacity
+spec:
+  group: inference.vdc.example.com
+  scope: Namespaced
+  names:
+    kind: InferenceCapacity
+    listKind: InferenceCapacityList
+    plural: inferencecapacities
+    singular: inferencecapacity
+    shortNames: [icap]
+  versions:
+    - name: v1alpha1
+      served: true
+      storage: true
+      subresources:
+        status: {}
+      additionalPrinterColumns:
+        - name: Model
+          type: string
+          jsonPath: .spec.model
+        - name: Desired
+          type: integer
+          jsonPath: .spec.capacity.replicas
+        - name: Ready
+          type: integer
+          jsonPath: .status.capacity.ready
+        - name: Backend
+          type: string
+          jsonPath: .status.backend
+        - name: Age
+          type: date
+          jsonPath: .metadata.creationTimestamp
+      schema:
+        openAPIV3Schema:
+          type: object
+          required: [spec]
+          properties:
+            spec:
+              type: object
+              required: [model, capacity, resources, serviceObjective]
+              properties:
+                model:
+                  type: string
+                  description: Upstream model identifier, e.g. Qwen/Qwen2.5-0.5B-Instruct.
+                  minLength: 3
+                  maxLength: 200
+                servedName:
+                  type: string
+                  description: OpenAI-compatible model name callers use. Defaults to a slug of model.
+                  pattern: "^[a-z0-9][a-z0-9-]{0,62}$"
+                backend:
+                  type: string
+                  description: >-
+                    Backend preference. auto lets the controller choose among paths validated on this
+                    platform; simulator is always labelled as such in status.
+                  enum: [auto, vllm, ray, simulator]
+                  default: auto
+                capacity:
+                  type: object
+                  required: [replicas]
+                  properties:
+                    replicas:
+                      type: integer
+                      minimum: 0
+                      maximum: 8
+                      description: >-
+                        Desired serving workers. A request that cannot be placed must surface as an
+                        InsufficientCapacity condition, never as a silently smaller deployment.
+                resources:
+                  type: object
+                  required: [gpu]
+                  properties:
+                    gpu:
+                      type: integer
+                      minimum: 0
+                      maximum: 8
+                      description: GPUs per worker (nvidia.com/gpu).
+                    memory:
+                      type: string
+                      pattern: "^[0-9]+(Mi|Gi)$"
+                      default: 12Gi
+                    cpu:
+                      type: string
+                      pattern: "^[0-9]+m?$"
+                      default: "500m"
+                topology:
+                  type: object
+                  properties:
+                    nodeSelector:
+                      type: object
+                      additionalProperties:
+                        type: string
+                      description: >-
+                        Labels a node must carry to host this capacity, e.g.
+                        nvidia.com/gpu.product=Tesla-T4. Kept as raw labels so the contract does not
+                        depend on one cluster's vocabulary.
+                    maxConcurrentPerNode:
+                      type: integer
+                      minimum: 1
+                      default: 1
+                serviceObjective:
+                  type: object
+                  required: [maxTimeToReadySeconds]
+                  properties:
+                    maxTimeToReadySeconds:
+                      type: integer
+                      minimum: 30
+                      maximum: 3600
+                      description: >-
+                        How long a worker may take to become ready before the request is reported as
+                        not meeting its objective. Declared before the run, not after it.
+                    p95LatencyMs:
+                      type: integer
+                      minimum: 1
+                      description: >-
+                        Latency target for the benchmark that decides whether a placement or rebalance
+                        is an improvement. A rebalance that violates it must be reverted.
+                    model:
+                      type: string
+                      description: Prompt used by the latency probe, so the measurement is reproducible.
+                      default: "Reply with exactly one word: pong"
+                modelRevision:
+                  type: string
+                  description: Optional upstream revision (tag or commit) of the weights.
+            status:
+              type: object
+              properties:
+                observedGeneration:
+                  type: integer
+                  format: int64
+                backend:
+                  type: string
+                  description: The backend actually in use, which may differ from spec.backend.
+                simulated:
+                  type: boolean
+                  description: >-
+                    True when capacity is backed by the simulator. Consumers and evidence must be able
+                    to tell a simulated result from a measured one.
+                capacity:
+                  type: object
+                  properties:
+                    desired: {type: integer}
+                    ready: {type: integer}
+                    phase:
+                      type: string
+                      enum: [Pending, Provisioning, Ready, Degraded, InsufficientCapacity, Terminating]
+                service:
+                  type: object
+                  properties:
+                    endpoint: {type: string}
+                    modelName: {type: string}
+                    timeToReadySeconds: {type: integer}
+                conditions:
+                  type: array
+                  items:
+                    type: object
+                    required: [type, status, reason, lastTransitionTime]
+                    properties:
+                      type: {type: string}
+                      status: {type: string, enum: ["True", "False", "Unknown"]}
+                      reason: {type: string}
+                      message: {type: string}
+                      observedGeneration: {type: integer, format: int64}
+                      lastTransitionTime: {type: string, format: date-time}
+                history:
+                  type: array
+                  description: >-
+                    Explicit lifecycle transitions, appended rather than overwritten, so a review can
+                    see what happened instead of only the latest state.
+                  items:
+                    type: object
+                    properties:
+                      at: {type: string, format: date-time}
+                      generation: {type: integer, format: int64}
+                      phase: {type: string}
+                      reason: {type: string}
+                      message: {type: string}

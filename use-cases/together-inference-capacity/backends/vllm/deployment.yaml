@@ -1,0 +1,108 @@
+# The first backend adapter: vLLM serving a real model on the one T4.
+#
+# This is the platform capability underneath use case 2, kept separate from the declarative API that
+# will eventually drive it. It exists so the controller can be built on something measured rather than
+# assumed: k8s-w1 advertises nvidia.com/gpu=1 (the passthrough T4 in VM 101), the CUDA validator there
+# completed with exit 0, and a pod can reach huggingface.co.
+#
+# Two details that are not decoration:
+#
+#   strategy: Recreate -- the GPU is a singleton. A rolling update would ask the scheduler for a second
+#   nvidia.com/gpu while the old pod still holds the only one, and the new pod would sit Pending
+#   forever while the old one is never terminated. This is the same class of mistake as a rolling
+#   update on a single-replica stateful set, with a scarcer resource.
+#
+#   an emptyDir for the Hugging Face cache -- one model's weights per pod, discarded with the pod, so a
+#   restart re-downloads (~1 GB) rather than depending on a cache whose size nothing bounds. If the
+#   model grows or restarts get expensive, a proxmox-nfs claim is the next step and it is already the
+#   default StorageClass.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: inference
+  labels:
+    app.kubernetes.io/part-of: together-inference-capacity
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: vllm-qwen-small
+  namespace: inference
+  labels:
+    app: vllm-qwen-small
+    adapter: vllm
+    app.kubernetes.io/part-of: together-inference-capacity
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: vllm-qwen-small
+  template:
+    metadata:
+      labels:
+        app: vllm-qwen-small
+        adapter: vllm
+    spec:
+      containers:
+        - name: vllm
+          # Pinned by digest, not tag: vllm/vllm-openai:v0.11.2, linux/amd64.
+          image: vllm/vllm-openai@sha256:47a9896f86818fea323b2d38082758c62d9a0155d6fe6c4dbd7d735c556f680a
+          args:
+            - --model
+            - Qwen/Qwen2.5-0.5B-Instruct
+            - --served-model-name
+            - qwen-small
+            - --max-model-len
+            - "2048"
+            # Under 1.0 on purpose: the T4 is also the display device of the VM, and grabbing all 16 GiB
+            # leaves nothing for the driver's own allocations.
+            - --gpu-memory-utilization
+            - "0.60"
+          ports:
+            - name: http
+              containerPort: 8000
+          env:
+            - name: HF_HOME
+              value: /models
+          resources:
+            requests:
+              cpu: 500m
+              memory: 6Gi
+            limits:
+              nvidia.com/gpu: 1
+              memory: 12Gi
+          # /health answers 200 only once the weights are loaded and the engine is serving, which is the
+          # readiness signal that matters: a pod that is Running but still loading is not capacity.
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 20
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 60
+          volumeMounts:
+            - name: hf-cache
+              mountPath: /models
+      volumes:
+        - name: hf-cache
+          emptyDir:
+            sizeLimit: 8Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: vllm-qwen-small
+  namespace: inference
+  labels:
+    app: vllm-qwen-small
+    adapter: vllm
+spec:
+  selector:
+    app: vllm-qwen-small
+  ports:
+    - name: http
+      port: 8000
+      targetPort: http

@@ -1,0 +1,67 @@
+# Real inference on the one T4, and recovery when the worker dies (2026-11-04)
+
+Commands:  bin/inference-backend-up.sh   (make inference-up once the target is added)
+
+## the run
+  1. deploy vllm-qwen-small (image pinned by digest, nvidia.com/gpu: 1)
+     namespace/inference unchanged
+     deployment.apps/vllm-qwen-small configured
+     service/vllm-qwen-small unchanged
+     deployment "vllm-qwen-small" successfully rolled out
+     PASS  the deployment rolled out and its readiness probe passed
+     PASS  vllm-qwen-small-696cff788b-rlfg8 runs on k8s-w1 holding nvidia.com/gpu=1
+     2. the model the API will name
+     PASS  GET /v1/models lists qwen-small
+     3. real inference, not a health endpoint
+     PASS  a completion came back: {"text": "PONG!", "tokens": 4, "model": "qwen-small"}
+     4. kill the worker and require serving capacity to come back
+       deleted vllm-qwen-small-696cff788b-rlfg8 (uid 26d44e65)
+     PASS  a replacement pod is serving: vllm-qwen-small-696cff788b-g6tz9
+     PASS  the replacement serves inference too: {"text": "PONG!", "tokens": 4, "model": "qwen-small"}
+
+     vllm backend on the T4: 6 passed, 0 failed
+
+## where it runs, and what it holds
+  NODE   GPU   PRODUCT    MEM
+k8s-w1   1     Tesla-T4   48441740Ki
+  the CUDA validator on that node, which is the driver's own opinion:
+    nvidia-cuda-validator-m5sm6   0/1   Completed   0     7h59m
+  the serving pod:
+vllm-qwen-small-696cff788b-g6tz9   true   k8s-w1   1
+
+## the image, pinned by digest rather than tag
+  vllm/vllm-openai:v0.11.2 linux/amd64
+  sha256:47a9896f86818fea323b2d38082758c62d9a0155d6fe6c4dbd7d735c556f680a
+  pulled size 14014946334 bytes (9m59.81s on first pull, from the kubelet's own event)
+
+## what this does and does not establish
+  establishes: the T4 is schedulable as nvidia.com/gpu=1, vLLM loads real weights and answers a
+    chat completion from inside the pod, and killing the worker produces a serving replacement
+    that answers again. That is the acceptance clause 'a single T4 validates real inference and
+    recovery within its available capacity'.
+  does not establish: scale beyond one replica (the node has exactly one GPU), any failover
+    between nodes, or anything about the declarative API -- the controller does not exist yet.
+
+## the API contract, exercised against the API server rather than read
+
+  installed: customresourcedefinition.apiextensions.k8s.io/inferencecapacities.inference.vdc.example.com created
+  valid request:    inferencecapacity.inference.vdc.example.com/qwen-small created (server dry run)
+  bad backend:      The InferenceCapacity "qwen-small" is invalid:
+                    * spec.backend: Unsupported value: "tensorrt": supported values: "auto", "vllm", "ray", "simulator"
+  out of range:     * spec.capacity.replicas: Invalid value: 99: spec.capacity.replicas in body should be less than or equal to 8
+  missing required: The InferenceCapacity "qwen-small" is invalid: spec.serviceObjective: Required value
+  printer columns:  Model: .spec.model   Desired: .spec.capacity.replicas   Ready: .status.capacity.ready
+                    Backend: .status.backend   Age: .metadata.creationTimestamp
+  removed again:    customresourcedefinition.apiextensions.k8s.io "inferencecapacities.inference.vdc.example.com" deleted
+
+  Why removed: a CRD with no controller accepts objects and does nothing. It gets installed for real
+  when the controller exists.
+
+## two mistakes this run caught in its own tooling
+
+  1. `kubectl rollout status ... | tail` decided the pass/fail on the pipeline's status, which is tail's,
+     so a failed rollout would have reported as a pass. Fixed to use the command's own exit status.
+  2. `kubectl exec` does not attach stdin without -i, so `python3 - <<PROGRAM` read nothing and printed
+     nothing, which looks exactly like a model returning no tokens. It failed twice because the error was
+     behind 2>/dev/null. The helper now passes the program with -c and the prompt in argv, and prints
+     errors as JSON.

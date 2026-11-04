@@ -23,12 +23,15 @@ behind it.
 | 12, use case 1 | Exoscale network change: NetBox to verified peer | `bin/netbox-routing-policy-drill.sh` 12/12 |
 | extra | Peering Manager profile, seeded with the fabric's peering | `docs/evidence/vdc-peering-manager.txt` |
 | 11 | Retirement: audited, and the decision to keep the archive recorded with its numbers | `bin/verify-retirement.sh` 61/61, `bin/retire-labs.sh` refuses the unvalidated, `docs/retirement.md` |
+| 12, use case 2 (partly) | A real backend on the T4 (vLLM, pinned image, real completions, recovery after the worker dies) and the versioned API contract, validated by the API server | `bin/inference-backend-up.sh` 6/6, `docs/evidence/together-vllm-t4.txt`, `docs/demos/together-inference-capacity.md` |
 | extra | Peering Manager as an input: the sessions the fabric must have, checked against both sources and the live devices | `bin/verify-peering-manager-source.sh` 12/12 with a positive control |
 
 ## Next, in order (none of these need a decision from the user)
 
-1. **Phase 12, use case 2.** Together AI: declarative inference capacity and recovery. The T4 is in
-   VM 101, so this needs Phase 9 first — which is gated (see below).
+1. **Phase 12, use case 2, the controller.** The backend is real (vLLM on the T4, 6/6) and the API
+   contract validates; nothing reconciles it yet. Build the Go controller: validation, conditions with
+   observedGeneration, idempotent reconcile, finalizer, and the second adapter behind the same
+   contract. Then scale/delete/insufficient-capacity, then the latency measurement.
 2. **Phase 5/5A/5B, virtual bare metal.** Redfish against a real KubeVirt guest (`ksushy`), then the
    NVIDIA Infra Controller and BRAVE profiles. Heavy: KubeVirt on the adopted cluster is a real change
    to a cluster that is in use (see the standing rules in `docs/operating-mode.md`).
@@ -39,7 +42,8 @@ behind it.
 
 | Item | Gate |
 |---|---|
-| Phase 8B (Run:ai ~20 GiB), 9B (NVCF ~64 GiB), 10 (Hedgehog VLAB ~19 GiB), 9 (real T4 inference) | RAM. VMs 101 and 102 hold 96 GiB of 125 GiB and are a pre-existing, in-use cluster; exporting or shrinking them needs the owner's say-so |
+| Phase 8B (Run:ai ~20 GiB), 9B (NVCF ~64 GiB), 10 (Hedgehog VLAB ~19 GiB), and any multi-GPU placement claim | RAM. VMs 101 and 102 hold 96 GiB of 125 GiB and are a pre-existing, in-use cluster; exporting or shrinking them needs the owner's say-so |
+| *not* gated: real inference on the single T4 | it works today. `k8s-w1` advertises `nvidia.com/gpu=1` and vLLM serves real completions there; this row used to be listed as RAM-blocked and that was wrong |
 | Changes to VMs 100-102 | `AGENTS.md` §6: do not modify, restart or reinstall unless explicitly asked |
 | Edits to `AGENTS.md` / `SOUL.md` | protected instruction files; needs one click |
 | Pushing to the public forks `juansanjose/{dranet,kube-ovn}` | PR-only by rule, never a side effect |

@@ -288,3 +288,15 @@ peering_manager_source:
     a session's peer address must carry the link's prefix (10.1.0.2/30). Stored as a /32 the row is
     created but can never be modified again: every PATCH returns HTTP 400
     "10.1.0.1/30 and 10.1.0.2/32 don't belong to the same subnet".
+
+inference_backend:
+  image: vllm/vllm-openai:v0.11.2
+  digest: sha256:47a9896f86818fea323b2d38082758c62d9a0155d6fe6c4dbd7d735c556f680a   # linux/amd64
+  pulled_bytes: 14014946334
+  model: Qwen/Qwen2.5-0.5B-Instruct   # served as qwen-small
+  gpu: nvidia.com/gpu on k8s-w1 (T4 passthrough 3b:00.0 in VM 101), 1 allocatable
+  verified: 2026-11-04, 6 passed 0 failed, docs/evidence/together-vllm-t4.txt
+  notes: >-
+    strategy Recreate because the GPU is a singleton; gpu-memory-utilization 0.60 because the T4 is also
+    the VM's display device. The API contract (api/crd.yaml) validates but has no controller yet, so
+    nothing reconciles an InferenceCapacity: the CRD is installed only for validation runs.
