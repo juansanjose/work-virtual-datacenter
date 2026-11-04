@@ -46,3 +46,16 @@ artifacts/**/.lastmod
 artifacts/netbox-render/
 __pycache__/
 *.pyc
+
+# netlab's generated outputs, in any lab directory. Fabric A's live at network/netlab/ and were ignored
+# file by file; Fabric B lives one level down, and committing its clab.yml, snapshot, inventory and
+# node_files (which include containerlab's generated authorized_keys) was my mistake rather than a rule.
+network/netlab/**/clab.yml
+network/netlab/**/netlab.snapshot.*
+network/netlab/**/hosts.yml
+network/netlab/**/ansible.cfg
+network/netlab/**/group_vars/
+network/netlab/**/host_vars/
+network/netlab/**/node_files/
+network/netlab/**/clab-*/
+network/netlab/**/*.lock
