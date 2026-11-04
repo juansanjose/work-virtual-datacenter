@@ -24,13 +24,11 @@
 
 provider: clab
 
-# Its own management network. netlab's default management network is shared by every lab it starts
-# (`netlab_mgmt`, 192.168.121.0/24), and Fabric A already occupies 192.168.121.101/102 on it -- a second
-# lab on the same bridge collides with
-#   "Node spine1: address 192.168.121.101 is already reserved in 192.168.121.0/24".
-mgmt:
-  network: fabricb_mgmt
-  ipv4: 192.168.122.0/24
+# NOTE on the management network: it is *not* set in this file. netlab hardcodes its management network
+# (netlab_mgmt, 192.168.121.0/24) for every lab it starts and exposes no topology attribute to change it
+# -- a `mgmt:` block here is rejected outright as "Invalid topology attribute 'mgmt'". bin/fabric-b-up.sh
+# therefore rewrites the name and both subnets in netlab's *generated* clab.yml, which is the only place
+# that value can be set, and deploys with containerlab.
 
 defaults.device: sonic
 

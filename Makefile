@@ -181,8 +181,11 @@ fabric-b-up: ## Fabric B: two spines, two leaves, eBGP, its own management netwo
 verify-fabric-b: ## Fabric B acceptance: sessions, RIB, cross-leaf traffic, a link failure and its recovery
 	./bin/verify-fabric-b.sh
 
-fabric-b-down: ## tear Fabric B down (its nodes are clab-fabricb-*)
-	containerlab destroy -t network/netlab/fabric-b/clab.yml --cleanup 2>&1 | tail -3
+fabric-b-down: ## tear Fabric B down by container name, never via clab.yml
+	@# Deliberately not `containerlab destroy -t clab.yml`: netlab regenerates that file with its default
+	@# management network (netlab_mgmt), which is Fabric A's, and a destroy would take that bridge with it.
+	docker rm -f clab-fabricb-spine1 clab-fabricb-spine2 clab-fabricb-leaf1 clab-fabricb-leaf2 2>&1 | tail -4
+	docker network rm fabricb_mgmt 2>&1 | tail -1
 
 netbox-inventory: ## derive the fabric inventory from NetBox, the source of truth, into artifacts/netbox/
 	./bin/netbox-inventory.sh
