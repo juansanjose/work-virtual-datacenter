@@ -1,0 +1,35 @@
+# Single SONiC node (containerlab, kind: sonic-vs) -- Phase 2 step 1.
+#
+# Why this file exists separately from the netlab topology: this is the
+# "does the image even work on this host" test, isolated from netlab. Once it
+# passes, the netlab topology (which drives the same device) is the real fabric.
+#
+# The image is NOT a registry pull. It is a build artifact of the SONiC Azure
+# pipeline, downloaded and loaded as `docker-sonic-vs:latest`:
+#
+#   curl -sL -o docker-sonic-vs.gz \
+#     "https://sonic-build.azurewebsites.net/api/sonic/artifacts?branchName=202511&platform=vs&target=target%2Fdocker-sonic-vs.gz"
+#   gunzip docker-sonic-vs && docker load -i docker-sonic-vs
+#
+# Verified loaded build (2026-11-04): branch 202511, asic_type vs,
+# commit 1354e0ce4, build_date 2026-11-03, image 1.11 GB.
+#
+# Two behaviours to expect, both documented upstream and both relevant to any
+# Netmiko/gNMI rollout plan:
+#   * the container does NOT start sshd (management is `docker exec` only), so
+#     "we can configure it remotely over SSH" is NOT established by this test;
+#   * eth1 is the first front-panel port (Ethernet0), and containerlab marks it
+#     ARP-off/IPv6-off so only SONiC's own port answers on the link.
+
+name: vdc-sonic
+mgmt:
+  network: vdc-mgmt
+  ipv4-subnet: 172.31.31.0/24
+
+topology:
+  nodes:
+    sonic1:
+      kind: sonic-vs
+      image: docker-sonic-vs:latest
+      # SONiC VS boots a full config-db + orchagent stack; give it room.
+      startup-delay: 180

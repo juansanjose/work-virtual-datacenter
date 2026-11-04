@@ -1,0 +1,17 @@
+network:
+  version: 2
+  ethernets:
+    eth0:
+      match:
+        macaddress: "bc:24:11:2d:b1:2a"
+      addresses:
+      - "192.168.1.113/24"
+      nameservers:
+        addresses:
+        - 1.1.1.1
+        search:
+        - lan
+      set-name: "eth0"
+      routes:
+      - to: "default"
+        via: "192.168.1.1"
