@@ -90,6 +90,28 @@ network:
     how: "temporal server start-dev --db-filename; file exists on the lab-ssd zfspool (dataset lab-ssd/vdc-state)"
     why_here: "durable lab state lives on the Proxmox storage pool, so it is snapshotted with the lab instead of with /root"
     scope: "development/testing only, single instance, per the plan"
+  nats_server:
+    version: "2.15.2"
+    verified: true
+    how: "gh release download nats-io/nats-server v2.15.2, sha256 checked against the release SHA256SUMS; running under vdc-nats.service, /healthz OK"
+  nats_cli:
+    version: "0.5.1"
+    verified: true
+    how: "gh release download nats-io/natscli v0.5.1 (zip extracted with python3: no unzip on this host), sha256 checked"
+  jetstream:
+    store_dir: /srv/vdc/nats
+    stream: VDC_EVENTS
+    subjects: "vdc.>"
+    storage: file
+    max_age: 168h
+    dupe_window: 2m
+    consumer: "vdc-worker (pull, deliver-all, explicit ack, max-deliver 5)"
+    verified: true
+    how: "dedupe (2 publishes -> 1 message), persistence across a service restart, and redelivery with tries:2 all observed; docs/evidence/vdc-services-and-events.txt"
+  lab_services:
+    units: "vdc-nats / vdc-temporal / vdc-worker, installed from platform/systemd by bin/install-lab-services.sh"
+    verified: true
+    why: "a Temporal server and worker started from a session were gone 9 hours later while the lab was still up"
 
 # Adopted cluster (observed, not chosen)
 adopted_cluster:

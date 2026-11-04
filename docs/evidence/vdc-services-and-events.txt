@@ -1,0 +1,81 @@
+# Standing lab services and the durable event path
+
+Run: 2026-11-04T10:51:35+00:00 on servidor. NATS server 2.15.2 + nats CLI 0.5.1 + Temporal 1.10.0, all installed
+from pinned releases with sha256 checks against the publishers' own checksum files.
+
+## 1. Why systemd (measured, not assumed)
+An earlier iteration started the Temporal server and worker from a session. Nine hours later
+both were gone while the lab itself was still running. The units below make the services stand
+on their own, and every service writes its state to the Proxmox storage pool.
+```
+● vdc-nats.service - VDC lab NATS server (JetStream, file-backed on lab-ssd)
+     Active: active (running) since Wed 2026-11-04 10:50:15 GMT; 1min 19s ago
+   Main PID: 3520493 (nats-server)
+● vdc-temporal.service - VDC lab Temporal dev server (file-backed SQLite on lab-ssd)
+     Active: active (running) since Wed 2026-11-04 10:49:27 GMT; 2min 7s ago
+   Main PID: 3518402 (temporal)
+● vdc-worker.service - VDC Temporal worker for Fabric A (owns the device drivers)
+     Active: active (running) since Wed 2026-11-04 10:49:33 GMT; 2min 2s ago
+   Main PID: 3518549 (vdc)
+```
+## 2. State on the Proxmox pool
+```
+NAME                USED  AVAIL  MOUNTPOINT
+lab-ssd/vdc-state   304K  1.55T  /srv/vdc
+total 135
+drwxr-xr-x 3 root root      6 Nov  4 10:50 .
+drwxr-xr-x 3 root root      3 Nov  4 01:48 ..
+-rw-r--r-- 1 root root    733 Nov  4 01:55 drill-workflow.log
+drwxr-xr-x 3 root root      3 Nov  4 10:48 nats
+-rw-r--r-- 1 root root 868352 Nov  4 10:50 temporal.db
+-rw-r--r-- 1 root root  36112 Nov  4 01:58 worker.log
+20K	/srv/vdc/nats
+```
+## 3. Temporal: workflow history survives a service restart
+The two workflows were recorded ~8 hours before this run. The service was restarted, and the
+history is intact afterwards (this is the file-backed SQLite DB, not memory):
+```
+   Status                       WorkflowId                          Type         StartTime 
+  Completed  vdc-rollout:fabric-a/drill-canary-breaks-session  RolloutWorkflow  8 hours ago
+  Completed  vdc-rollout:fabric-a/advertise-10.10.0.0-24       RolloutWorkflow  8 hours ago
+activity events in the restored history: 124
+    1  2026-11-04T01:53:22Z  WorkflowExecutionStarted  
+  644  2026-11-04T01:55:31Z  WorkflowExecutionCompleted
+```
+## 4. JetStream: file storage, and Msg-ID dedupe
+Two publishes of the same event with the same Nats-Msg-Id produced ONE message:
+```
+                     Subjects: vdc.>
+                      Storage: File
+             Maximum Messages: unlimited
+                     Messages: 2
+           Number of Subjects: 2
+```
+## 5. JetStream: persistence across a NATS restart
+The NATS service was restarted; the message is still in the stream, on disk under /srv/vdc/nats:
+```
+                      Storage: File
+             Maximum Messages: unlimited
+                     Messages: 2
+```
+## 6. Durable consumer, explicit ack, and REDELIVERY
+Delivery without an ack left the message outstanding; after the ack window it came back with
+'tries: 2' on the same stream sequence, and was then acknowledged:
+```
+              Ack Policy: Explicit
+  Last Delivered Message: Consumer sequence: 3 Stream sequence: 2 Last delivery: 20.23s ago
+        Outstanding Acks: 0 out of maximum 1,000
+    Redelivered Messages: 0
+    Unprocessed Messages: 0
+```
+Redelivery evidence, as observed:
+```
+[10:50:39] subj: vdc.drift.detected / tries: 1 / cons seq: 2 / str seq: 2   (delivered, NOT acked)
+            Outstanding Acks: 1 out of maximum 1,000
+[10:51:15] subj: vdc.drift.detected / tries: 2 / cons seq: 3 / str seq: 2   (same message, redelivered)
+            Outstanding Acks: 0 out of maximum 1,000
+```
+## 7. Ack honoured: a second fetch of an acked message returns nothing
+```
+nats: error: no message received: nats: timeout
+```

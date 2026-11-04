@@ -1,0 +1,19 @@
+[Unit]
+Description=VDC lab NATS server (JetStream, file-backed on lab-ssd)
+Documentation=file:/root/work/virtual-datacenter/platform/nats/nats.conf
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# State lives on the Proxmox storage pool, not under /root.
+ExecStartPre=/bin/mkdir -p /srv/vdc/nats
+ExecStart=/usr/local/bin/nats-server --config /root/work/virtual-datacenter/platform/nats/nats.conf
+Restart=always
+RestartSec=2
+# JetStream flushes on a clean stop, so ask politely before the hard kill.
+KillSignal=SIGINT
+TimeoutStopSec=30
+
+[Install]
+WantedBy=multi-user.target

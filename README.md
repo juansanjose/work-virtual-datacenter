@@ -33,6 +33,10 @@ the profiles this host can actually run, plus the evidence that they run.
 | `internal/temporalwf/` | the same engine as a Temporal workflow: activities do all device I/O | **verified, incl. a worker kill mid-rollout** |
 | `bin/temporal-dev.sh` | Temporal dev server, file-backed SQLite on the `lab-ssd` pool | running |
 | `docs/evidence/fabric-a-temporal.txt` | workflow history, durable dedupe, worker-kill drill | captured |
+| `platform/nats/nats.conf` + `platform/systemd/*.service` | standing lab services: NATS JetStream, Temporal, worker | **running under systemd** |
+| `bin/install-lab-services.sh` | installs the units from this repo and starts them | done |
+| `docs/events.md` | the event/stream contract and the ack/redelivery rules | current |
+| `docs/evidence/vdc-services-and-events.txt` | restart, dedupe, persistence and redelivery proofs | captured |
 | `recovered/`, `docs/recovery.md` | config read out of the five stopped lab VMs (no VM started) | done |
 | `bin/inspect-stopped-vm-disk.sh` | zfs snapshot + read-only clone inspection helper | done |
 

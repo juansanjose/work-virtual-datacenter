@@ -1,0 +1,15 @@
+[Unit]
+Description=VDC Temporal worker for Fabric A (owns the device drivers)
+Documentation=file:/root/work/virtual-datacenter/docs/rollout.md
+After=vdc-temporal.service
+Requires=vdc-temporal.service
+
+[Service]
+Type=simple
+WorkingDirectory=/root/work/virtual-datacenter
+ExecStart=/root/work/virtual-datacenter/bin/vdc worker --inventory inventory/fabric-a.yaml
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
