@@ -30,8 +30,13 @@ for i in $(seq 1 "$((WAIT / 15))"); do
   ok=0
   for n in s1 s2; do
     v=$(docker exec "${PREFIX}-${n}" vtysh -c 'show version' 2>/dev/null | head -1)
+    # Readiness is "the daemon that carries BGP is running", not a raw process count. This image
+    # reports 23 RUNNING + 4 EXITED + 7 STOPPED; an earlier version of this script required 25
+    # RUNNING, so the gate could never pass and the drill waited its full timeout while BGP was
+    # already Established. Count bgpd specifically, and keep a loose sanity floor.
+    bgpd=$(docker exec "${PREFIX}-${n}" supervisorctl status bgpd 2>/dev/null)
     r=$(docker exec "${PREFIX}-${n}" supervisorctl status 2>/dev/null | grep -c RUNNING)
-    grep -q FRR <<<"$v" && [ "${r:-0}" -ge 25 ] && ok=$((ok + 1))
+    grep -q FRR <<<"$v" && grep -q RUNNING <<<"$bgpd" && [ "${r:-0}" -ge 20 ] && ok=$((ok + 1))
   done
   if [ "$ok" -eq 2 ]; then echo "  both nodes ready after ~$((i * 15))s"; break; fi
   sleep 15
