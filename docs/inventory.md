@@ -92,10 +92,12 @@ Two facts change plan decisions:
 1. **Kubernetes 1.36 means `resource.k8s.io/v1` DRA is served here.** DRANET and
    GPU-DRA work does not need a separate new cluster because of the API version
    (the old k3s 1.31 labs are the ones that could not serve it).
-2. **`k8s-w1` is NotReady and there is no StorageClass.** Adoption phase cannot
-   be closed until the NotReady node is explained and persistence is decided;
-   Temporal's SQLite file, JetStream's file store and every PVC in the plan
-   currently have nowhere to live.
+2. **`k8s-w1` is NotReady.** Its kubelet stopped posting node status; the node has been NotReady for
+   the whole adoption window, so nothing can be scheduled there. (The cluster also had **no
+   StorageClass at all** until 2026-11-04, when `proxmox-nfs` was installed as the default; see
+   `docs/storage.md`.) Persistence is no longer the open item: PVCs now have somewhere to live, and
+   the lab's non-cluster state (Temporal's SQLite file, JetStream's file store) sits on the same
+   Proxmox pool at `/srv/vdc`. What is still unexplained is why this node's kubelet is dead.
 
 ## Host tooling
 
@@ -121,5 +123,8 @@ Two facts change plan decisions:
 2. **RAM budget** (see above). Hedgehog VLAB alone documents ~19 GiB. No new
    guest or lab cluster has been created because of this.
 3. **`k8s-w1` NotReady** and the T4 that lives inside it.
-4. **No StorageClass** in the adopted cluster.
+4. **Storage, resolved 2026-11-04**: `proxmox-nfs` is the cluster's default StorageClass, backed by
+   the Proxmox pool (`lab-ssd/k8s-volumes` → `/srv/k8s`, exported over NFSv4). `make verify-storage`
+   proves a pod's bytes land on the pool. The first thing it unblocked was the pre-existing Slurm
+   controller, whose `statesave` claim had been Pending for 23 hours. See `docs/storage.md`.
 5. **mlx5 only inside VM 102**, so no host-side RDMA endpoint yet.

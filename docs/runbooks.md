@@ -239,7 +239,9 @@ loop forever; they appear in the consumer's log line, not as a stream backlog.
 ## Things that are NOT covered here
 
 - No authentication or TLS on NATS (loopback only, lab service).
-- No StorageClass in the adopted cluster, so nothing here uses a Kubernetes PV.
+- Cluster storage exists now: `proxmox-nfs` is the default StorageClass and volumes are directories on
+  the Proxmox pool (`/srv/k8s`), so a claim's bytes can be read from the host. `make verify-storage`
+  and `docs/storage.md`.
 - Management is `docker exec` + `vtysh` for SONiC; the boxes do have sshd (the netlab
   containers listen on `:22` with an `admin` user) but that path is untested and therefore
   unclaimed.

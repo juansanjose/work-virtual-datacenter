@@ -1,0 +1,85 @@
+# Prepare nodes for NFS-backed volumes.
+#
+# Why this exists: an NFS PersistentVolume is mounted by the kubelet, in the node's own mount
+# namespace, so the node needs the NFS client and its mount helper. Measured on this cluster: without
+# it a pod that mounts an NFS volume stays in ContainerCreating and the event says
+#
+#   mount failed: exit status 32
+#   Output: mount: ...: bad option; for several filesystems (e.g. nfs, cifs) you might need a
+#   /sbin/mount.<type> helper program.
+#
+# `nfs-common` provides it. The prep runs inside the host's root filesystem via `chroot /host`
+# (privileged pod, host root mounted at /host), which is how a node gets a package installed through
+# the cluster API rather than through SSH -- there is no SSH access to these nodes.
+#
+# It is idempotent, and it is a DaemonSet rather than a one-shot Job on purpose: a node that joins
+# later is prepared by the same manifest. Once every node reports the helper present you can scale it
+# to zero (`kubectl -n node-prep scale ds/nfs-client-prep --replicas=0`); a removed package is the
+# only reason to scale it back up.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: node-prep
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: nfs-client-prep
+  namespace: node-prep
+  labels:
+    app: nfs-client-prep
+spec:
+  selector:
+    matchLabels:
+      app: nfs-client-prep
+  template:
+    metadata:
+      labels:
+        app: nfs-client-prep
+    spec:
+      hostPID: true
+      hostNetwork: true
+      # Every node, including one that is cordoned or has a taint.
+      tolerations:
+        - operator: Exists
+      containers:
+        - name: prep
+          image: ubuntu:24.04
+          securityContext:
+            privileged: true
+          command: ["/bin/bash", "-c", "--"]
+          args:
+            - |
+              set -euo pipefail
+              if chroot /host bash -c 'command -v mount.nfs >/dev/null 2>&1'; then
+                echo "nfs-common already present on this node"
+              else
+                echo "installing nfs-common on this node"
+                chroot /host bash -c 'DEBIAN_FRONTEND=noninteractive apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq nfs-common'
+                echo "installed"
+              fi
+              if chroot /host bash -c 'command -v mount.nfs >/dev/null 2>&1'; then
+                echo "node ready for NFS volumes"
+                touch /tmp/prepared
+              else
+                echo "still no mount.nfs: not reporting ready"
+                exit 1
+              fi
+              sleep infinity
+          readinessProbe:
+            exec:
+              command: ["/bin/sh", "-c", "test -f /tmp/prepared"]
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+          volumeMounts:
+            - name: host-root
+              mountPath: /host
+              mountPropagation: HostToContainer
+      volumes:
+        - name: host-root
+          hostPath:
+            path: /

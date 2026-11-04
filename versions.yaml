@@ -198,3 +198,15 @@ to_verify:
   kai_scheduler: ""
   kuberay: ""
   hedgehog: "VLAB ~19 GiB RAM / 22 vCPU / 240 GB documented; budget separately from everything else"
+
+cluster_storage:
+  class: proxmox-nfs
+  provisioner: nfs-subdir-external-provisioner
+  chart: "4.0.18"
+  app: "4.0.2"
+  image: "registry.k8s.io/sig-storage/nfs-subdir-external-provisioner:v4.0.2"
+  source: "nfs-kernel-server 1:2.8.3-1 on the Proxmox host, exporting lab-ssd/k8s-volumes (mountpoint /srv/k8s) to 192.168.1.0/24"
+  node_prerequisite: "nfs-common on every node, or pods that mount an NFS volume stay in ContainerCreating with 'exit status 32' / 'need a /sbin/mount.<type> helper program' (platform/k8s/node-prep/nfs-client.yaml)"
+  defaults: "defaultClass=true, reclaimPolicy=Retain, accessModes RWX+RWO"
+  verified: "make verify-storage: claim bound, pod read back, bytes visible under /srv/k8s on the host, data survived a pod restart, and a Released volume kept its directory"
+  gotcha: "a loopback mount (127.0.0.1:/srv/k8s) is refused with 'access denied by server' because loopback is not in the exported subnet; mount through the host's LAN address"

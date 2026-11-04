@@ -1,0 +1,35 @@
+# Values for kubernetes-sigs/nfs-subdir-external-provisioner, the cluster half of Proxmox-backed
+# storage. The host half is platform/host/nfs-export.sh; node prerequisites are
+# platform/k8s/node-prep/nfs-client.yaml.
+#
+#   helm repo add nfs-subdir-external-provisioner https://kubernetes-sigs.github.io/nfs-subdir-external-provisioner/
+#   helm repo update
+#   helm upgrade --install nfs-provisioner \
+#     nfs-subdir-external-provisioner/nfs-subdir-external-provisioner \
+#     --namespace nfs-provisioner --create-namespace \
+#     -f platform/k8s/storage/nfs-provisioner-values.yaml
+#
+# Chart 4.0.18, app 4.0.2, image registry.k8s.io/sig-storage/nfs-subdir-external-provisioner:v4.0.2.
+
+# The Proxmox host and the dataset exported from the pool. Note it is the LAN address, not a
+# Kubernetes service: the share is the host's NFS export, which is the point.
+nfs:
+  server: 192.168.1.36
+  path: /srv/k8s
+
+storageClass:
+  name: proxmox-nfs
+  # Default on purpose: the cluster had no default StorageClass at all, so every claim that did not
+  # name one (including the pre-existing Slurm controller's statesave volume) sat Pending. Unset it
+  # with:
+  #   kubectl patch storageclass proxmox-nfs \
+  #     -p '{"metadata":{"annotations":{"storageclass.kubernetes.io/is-default-class":"false"}}}'
+  defaultClass: true
+  # Retain, because the whole value of this storage is that the bytes stay findable on the pool after
+  # a claim is deleted. Delete is one `--set storageClass.reclaimPolicy=Delete` away.
+  reclaimPolicy: Retain
+  # ReadWriteMany is offered for the lab's convenience; NFS gives no fencing, so anything that writes
+  # should use ReadWriteOnce and only one pod at a time.
+  accessModes:
+    - ReadWriteMany
+    - ReadWriteOnce
