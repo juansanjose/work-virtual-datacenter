@@ -5,6 +5,7 @@ SHELL      := /bin/bash
 FRR_TOPO   := network/lab/frr-reference.clab.yml
 SONIC_TOPO := network/lab/sonic-node.clab.yml
 SONIC_NODE ?= clab-vdc-sonic-sonic1
+NETLAB     ?= /root/.venvs/netlab/bin/netlab
 CLAB       ?= clab
 
 .DEFAULT_GOAL := help
@@ -38,6 +39,18 @@ sonic-up: ## deploy the SONiC node and raise its management link post-boot
 
 sonic-down: ## remove the SONiC node
 	$(CLAB) destroy -t $(SONIC_TOPO)
+
+netlab-up: ## deploy the netlab-owned SONiC fabric, two-stage (containers, then config)
+	cd network/netlab && $(NETLAB) up || true
+	./bin/netlab-wait-ready.sh
+	cd network/netlab && $(NETLAB) initial
+	./bin/verify-netlab-sonic-bgp.sh netlab
+
+netlab-down: ## remove the netlab-owned fabric
+	cd network/netlab && $(NETLAB) down
+
+verify-netlab: ## assert the netlab-owned fabric exchanges routes
+	./bin/verify-netlab-sonic-bgp.sh netlab
 
 verify-sonic: ## assert the SONiC node is operational (and record what it lacks)
 	./bin/verify-sonic-node.sh $(SONIC_NODE)

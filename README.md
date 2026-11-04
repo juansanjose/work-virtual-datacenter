@@ -18,9 +18,10 @@ the profiles this host can actually run, plus the evidence that they run.
 | `network/lab/frr-reference.clab.yml` | Fabric A reference topology (FRR pair) | **deployed and verified** |
 | `network/lab/sonic-node.clab.yml` | SONiC node (containerlab `kind: sonic-vs`) | **deployed and verified** |
 | `network/lab/sonic-pair.clab.yml` | two SONiC nodes, eBGP over a wire | **deployed and verified end to end** |
-| `network/netlab/topology.yml` | the same fabric defined by netlab | created; deploy blocked by an interface-mapping gap (see below) |
+| `network/netlab/topology.yml` | the same fabric defined by netlab | **deployed and verified** (two-stage deploy, see below) |
 | `bin/sonic-pair-e2e.sh` | configures and asserts wire naming, port state, eBGP, RIB | passing (2 routes, 2 paths) |
-| `bin/verify-netlab-sonic-bgp.sh` | assertions for the netlab-owned fabric | written; last run failed for the reason above |
+| `bin/verify-netlab-sonic-bgp.sh` | assertions for the netlab-owned fabric | passing (2 routes, 2 paths) |
+| `bin/netlab-wait-ready.sh` | waits for control plane + daemons + port netdevs | required between the two deploy stages |
 | `bin/verify-frr-reference.sh` | FRR assertion: session **and** received RIB | passing (2 routes, 2 paths) |
 | `bin/verify-sonic-node.sh` | SONiC assertion: DBs, daemons, data ports, mgmt reachability | passing |
 | `docs/evidence/` | captured run output for every claim above | captured |
@@ -58,6 +59,11 @@ clab destroy -t network/lab/frr-reference.clab.yml
 make sonic-up                        # deploy + raise the mgmt link
 make verify-sonic                    # exits 0 only if the node is really operational
 make sonic-down
+
+# Fabric A as netlab defines it (two SONiC nodes, eBGP). The deploy is two-stage
+# because netlab's config script runs before SONiC creates the port netdevices:
+make netlab-up                       # up, wait for boot, netlab initial, verify
+make netlab-down
 ```
 
 `bin/verify-frr-reference.sh` is deliberately not a "is it up" check: it fails if

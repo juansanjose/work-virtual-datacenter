@@ -41,6 +41,9 @@
   },
   "interfaces": [
     {
+      "clab": {
+        "name": "eth1"
+      },
       "ipv4": "10.1.0.1/30",
       "linkindex": 1,
       "role": "external",

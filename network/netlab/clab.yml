@@ -29,5 +29,5 @@ topology:
 
   links:
   - endpoints:
-    - "s1:Ethernet0"
-    - "s2:Ethernet0"
+    - "s1:eth1"
+    - "s2:eth1"

@@ -13,6 +13,18 @@
 #
 # Start here: two nodes, one link, one eBGP session. Two spines get added only
 # after this is proven and the RAM headroom is measured again.
+#
+# Deploy is TWO-STAGE, because netlab's generated initial config runs before SONiC
+# has created the port netdevices and then dies with
+#     Cannot find device "Ethernet0"      (from `ip link set Ethernet0 mtu 1500`)
+# The script is written to be idempotent, so the supported sequence is:
+#     make netlab-up        # netlab up (|| true) -> wait for boot -> netlab initial -> verify
+# or by hand:
+#     netlab up || true; bin/netlab-wait-ready.sh; netlab initial
+#
+# Verified on this host (docs/evidence/fabric-a-netlab-sonic-bgp.txt): both eBGP
+# sessions Established, each node learning the peer's loopback /32, "Displayed 2
+# routes and 2 total paths".
 
 provider: clab
 
@@ -32,16 +44,22 @@ nodes:
     bgp.router_id: 10.0.0.2
 
 links:
-  # The wire, not the port. Without this override netlab names the clab endpoint
-  # after the SONiC PORT (`s1:Ethernet0`), and on `kind: sonic-vs` that leaves no
-  # eth1 in the container: the veth pair ends up called Ethernet0, SONiC's
-  # PORT_TABLE stays admin_status: down in APPL_DB while CONFIG_DB says up, and
-  # the eBGP session sits in Connect forever. containerlab's sonic-vs doc says
-  # eth1 is the first front-panel port and Ethernet0 is the tap syncd creates for
-  # it, so the endpoint must be eth1. Verified on this host: with eth1 as the
-  # endpoint the port reaches admin up + oper up and the fabric passes traffic,
-  # with the same configuration netlab generates.
+  # The wire, not the port. WITHOUT this override netlab renders the clab endpoint
+  # as the device interface name (`s1:Ethernet0`, from the sonic device's
+  # `interface_name: Ethernet{ifindex * 4}`), and on `kind: sonic-vs` that leaves
+  # no eth1 in the container: the veth pair ends up named Ethernet0, SONiC's
+  # PORT_TABLE stays admin_status: down in APPL_DB while CONFIG_DB says up, and the
+  # eBGP session sits in Connect forever with a working ping. containerlab's
+  # sonic-vs doc says eth1 is the first front-panel port and Ethernet0 is the tap
+  # syncd creates for it, so the endpoint must be eth1.
+  #
+  # `clab.name` is the correct knob: netlab's provider template renders
+  # `clab.name|default(nl.ifname)`, so this changes only the container-side wire
+  # name while the generated SONiC config keeps addressing `Ethernet0`.
+  # Verified on this host: with eth1 as the endpoint the port reaches admin up +
+  # oper up and a two-node eBGP fabric passes traffic with routes in the RIB
+  # (bin/sonic-pair-e2e.sh, docs/evidence/fabric-a-sonic-pair-bgp.txt).
   - s1:
-      clab.interfaces: [ eth1 ]
+      clab.name: eth1
     s2:
-      clab.interfaces: [ eth1 ]
+      clab.name: eth1

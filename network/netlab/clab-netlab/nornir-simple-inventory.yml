@@ -1,0 +1,11 @@
+---
+s1:
+    username: 
+    password: 
+    platform: sonic-vs
+    hostname: 192.168.121.101
+s2:
+    username: 
+    password: 
+    platform: sonic-vs
+    hostname: 192.168.121.102

@@ -1,0 +1,78 @@
+# Fabric A: netlab-owned SONiC fabric, eBGP verified
+
+Run: 2026-11-04T01:24:54+00:00 on servidor (PVE 9.2.3, kernel 7.0.12-1-pve)
+netlab 26.10 (devices: sonic = minimal support) -> provider clab -> docker-sonic-vs:latest (branch 202511)
+Topology: network/netlab/topology.yml   Script: bin/verify-netlab-sonic-bgp.sh
+
+Deploy sequence actually used (two-stage, see the topology header):
+```
+netlab up || true          # containers come up; config stage fails early
+bin/netlab-wait-ready.sh   # control plane + 25 daemons + port netdevs
+netlab initial             # now succeeds: initial,bgp on both nodes
+./bin/verify-netlab-sonic-bgp.sh netlab
+```
+
+```
+== waiting up to 300s for both nodes to be ready ==
+== containers ==
+  s1  running
+  s2  running
+== sshd on the node (netlab bootstraps it into docker-sonic-vs) ==
+  NOTE  s1 has sshd listening: a ssh-based collection path may be possible here,
+        unlike the raw containerlab deploy, where no sshd was present
+  NOTE  s2 has sshd listening: a ssh-based collection path may be possible here,
+        unlike the raw containerlab deploy, where no sshd was present
+== eBGP sessions ==
+  PASS  s1 session to 10.1.0.2 Established
+  PASS  s2 session to 10.1.0.1 Established
+== received RIB (what the fabric actually learned) ==
+  PASS  s1 learned s2's loopback 10.0.0.2/32
+  PASS  s2 learned s1's loopback 10.0.0.1/32
+  s1: Displayed 2 routes and 2 total paths
+  s2: Displayed 2 routes and 2 total paths
+== data plane: peer loopback reachable (this is the datapath proof) ==
+  PASS  s1 can reach 10.0.0.2
+  PASS  s2 can reach 10.0.0.1
+== eBGP policy marker (the trap this project hit twice) ==
+  PASS  s1 has 'no bgp ebgp-requires-policy' in the running config
+  PASS  s2 has 'no bgp ebgp-requires-policy' in the running config
+
+RESULT: PASS
+```
+## Raw: received RIB on s1 (learned from s2)
+```
+RPKI validation codes: V valid, I invalid, N Not found
+
+     Network          Next Hop            Metric LocPrf Weight Path
+ *>  10.0.0.1/32      0.0.0.0(s1)              0         32768 i
+ *>  10.0.0.2/32      10.1.0.2(s2)             0             0 65002 i
+
+Displayed 2 routes and 2 total paths
+```
+## Raw: what netlab generated for BGP (note line 4: the eBGP policy trap)
+```
+#!/usr/bin/vtysh -f
+!
+router bgp 65001
+  no bgp ebgp-requires-policy
+  no bgp default ipv4-unicast
+  bgp default show-hostname
+  bgp default show-nexthop-hostname
+  ! Consider AS paths of same length but with different AS as ECMP candidates
+  bgp bestpath as-path multipath-relax
+
+  bgp router-id 10.0.0.1
+!
+```
+## Raw: the wire/port naming netlab produced after the clab.name fix
+```
+  links:
+  - endpoints:
+    - "s1:eth1"
+    - "s2:eth1"
+```
+## Raw: SONiC port state on s1
+```
+  Interface            Lanes    Speed    MTU    FEC           Alias    Vlan    Oper    Admin    Type    Asym PFC
+  Ethernet0      25,26,27,28      10G   9100    N/A    fortyGigE0/0  routed      up       up     N/A         N/A
+```
