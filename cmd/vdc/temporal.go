@@ -14,6 +14,7 @@ import (
 	"go.temporal.io/sdk/worker"
 
 	"github.com/juansanjose/virtual-datacenter/internal/devices"
+	"github.com/juansanjose/virtual-datacenter/internal/events"
 	"github.com/juansanjose/virtual-datacenter/internal/temporalwf"
 )
 
@@ -27,6 +28,7 @@ func workerCmd(args []string) int {
 	addr := fs.String("address", defaultTemporalAddress, "Temporal frontend")
 	ns := fs.String("namespace", "default", "Temporal namespace")
 	queue := fs.String("task-queue", temporalwf.TaskQueue, "task queue")
+	natsAddr := fs.String("nats", defaultNATSAddress, "NATS URL for the durable event path (empty disables publishing)")
 	if err := fs.Parse(args); err != nil {
 		return exitError
 	}
@@ -50,7 +52,24 @@ func workerCmd(args []string) int {
 
 	w := worker.New(c, *queue, worker.Options{})
 	w.RegisterWorkflow(temporalwf.RolloutWorkflow)
-	w.RegisterActivity(&temporalwf.Activities{Devices: drivers})
+
+	// The durable event path. A worker that cannot reach NATS still runs: the
+	// rollout's job is to change the fabric, and PublishRolloutEvent reports that it
+	// published nothing rather than failing a successful change.
+	var evClient *events.Client
+	if *natsAddr != "" {
+		if ec, err := events.Dial(*natsAddr); err != nil {
+			fmt.Fprintf(os.Stderr, "warning: %v; rollout events will NOT be published\n", err)
+		} else if err := ec.EnsureStream(events.DefaultStreamOptions()); err != nil {
+			fmt.Fprintf(os.Stderr, "warning: %v; rollout events will NOT be published\n", err)
+			ec.Close()
+		} else {
+			evClient = ec
+			defer ec.Close()
+			fmt.Printf("worker: events -> %s stream=%s\n", *natsAddr, events.StreamName)
+		}
+	}
+	w.RegisterActivity(&temporalwf.Activities{Devices: drivers, Events: evClient})
 
 	fmt.Printf("worker: fabric=%s queue=%s temporal=%s devices=%v\n", fab.Name, *queue, *addr, fab.NodeNames())
 	if err := w.Run(worker.InterruptCh()); err != nil {

@@ -112,6 +112,14 @@ network:
     units: "vdc-nats / vdc-temporal / vdc-worker, installed from platform/systemd by bin/install-lab-services.sh"
     verified: true
     why: "a Temporal server and worker started from a session were gone 9 hours later while the lab was still up"
+  nats_go_client:
+    module: "github.com/nats-io/nats.go v1.55.0"
+    verified: true
+    how: "publishes and consumes against the running stream; docs/evidence/vdc-events-agent.txt"
+    gotchas:
+      - "PullSubscribe's second positional argument is the durable name; also passing nats.Durable() is an error"
+      - "Unsubscribe() on the pull subscription removed the durable consumer, so every run replayed from the start: do not unsubscribe it"
+      - "nats.Msg.Ack takes variadic options, so it needs a small adapter to satisfy a plain Ack() error interface"
 
 # Adopted cluster (observed, not chosen)
 adopted_cluster:

@@ -1,0 +1,64 @@
+# The event path, exercised by the agent's own code
+
+Run: 2026-11-04T10:59:20+00:00 on servidor. nats.go v1.55.0 publisher/consumer against the JetStream
+stream on the Proxmox pool (/srv/vdc/nats).
+
+## 1. Intended state, captured explicitly onto the Proxmox pool
+```
+s1   captured 29 significant lines -> /srv/vdc/intended/s1.conf
+s2   captured 25 significant lines -> /srv/vdc/intended/s2.conf
+no drift: running configuration matches intended on every inventory node
+exit=0 (0 = clean)
+```
+## 2. A change made outside the tooling, detected and published
+```
+$ vtysh: neighbor 10.1.0.2 description DRIFT-EVIDENCE   (behind the tooling's back)
+s1 drifted:
+  missing: neighbor 10.1.0.2 description s2
+  unexpected: neighbor 10.1.0.2 description DRIFT-EVIDENCE
+published drift event for s1 (stream sequence 6, dedupe key drift:s1:bd9747237e14)
+exit=2 (2 = drift found)
+```
+## 3. Consumed durably, then NOT replayed (this is the property that matters)
+```
+2026-11-04T10:59:21Z  drift.detected     s1     missing: neighbor 10.1.0.2 description s2 | unexpected: neighbor 10.1.0.2 description DRIFT-EVIDENCE
+handled 1 event(s) as durable consumer "vdc-agent"
+exit=0
+handled 0 event(s) as durable consumer "vdc-agent"
+exit=0  <- 0 events: the ack stuck and the durable consumer remembered it
+```
+## 4. A rollout through the workflow publishes its own outcome
+```
+  validate              1 step(s), 2 assertion(s)
+  snapshot       s1     776 bytes of running config captured
+  canary         s1     applied 8 command(s) (attempt 1)
+  canary-verify  s1     all assertions hold after the canary
+  final-verify          all assertions hold after the full rollout
+  done                  rollout complete
+handled 0 event(s) as durable consumer "vdc-agent"
+handled 0 event(s) as durable consumer "vdc-agent"
+```
+## 5. Server-side consumer state
+```
+│                                    Consumer report for VDC_EVENTS with 2 consumers                                    │
+│ Consumer   │ Mode │ Ack Policy │ Ack Wait │ Ack Pending │ Redelivered │ Unprocessed │ Ack Floor │ API Level │ Cluster │
+│ vdc-agent  │ Pull │ Explicit   │ 30.00s   │ 0           │ 0           │ 0           │ 6         │ 0         │         │
+│ vdc-worker │ Pull │ Explicit   │ 30.00s   │ 0           │ 0           │ 3 / 100%    │ 3         │ 0         │         │
+```
+## 6. Restore the fabricated drift and confirm the fabric is clean
+```
+no drift: running configuration matches intended on every inventory node
+exit=0
+  session  peer=10.1.0.2         state=Established  rcvd=1    sent=4    ok
+  rib      4 routes and 4 total paths
+  session  peer=10.1.0.1         state=Established  rcvd=3    sent=4    ok
+  rib      4 routes and 4 total paths
+```
+## 7. Two bugs this run exposed in my own consumer
+1. `defer sub.Unsubscribe()`: Unsubscribe removed the durable pull consumer, so every
+   run created a fresh consumer and delivered from the beginning of the stream. It looked
+   exactly like a broken acknowledgement. The durable now persists (run 2 handles 0 events).
+2. Hand-published CLI-format events (no `id` field) are correctly treated as poison: they
+   are acknowledged so they cannot loop forever, and the error is reported. Real events come
+   from the Go publisher; the stream was purged of the test artifacts.
+```

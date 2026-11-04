@@ -1,0 +1,31 @@
+id: fabric-a/advertise-10.12.0.0-24
+description: >-
+  A second prefix, on its own change ID. It exists because the workflow ID is the
+  change ID: once a change has run, resubmitting the same file returns the earlier
+  execution's outcome instead of starting a second rollout. Demonstrating a fresh
+  rollout therefore needs a fresh change ID, not a re-run of an old file.
+steps:
+  - device: s1
+    commands:
+      - configure terminal
+      - ip route 10.12.0.0/24 blackhole
+      - router bgp 65001
+      - address-family ipv4 unicast
+      - network 10.12.0.0/24
+      - exit-address-family
+      - end
+      - write memory
+assertions:
+  - device: s1
+    kind: bgp-established
+    peer: 10.1.0.2
+  - device: s2
+    kind: bgp-rib-contains
+    prefix: 10.12.0.0/24
+rollbackAssertions:
+  - device: s1
+    kind: bgp-established
+    peer: 10.1.0.2
+  - device: s2
+    kind: bgp-established
+    peer: 10.1.0.1

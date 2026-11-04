@@ -77,6 +77,10 @@ func run(args []string) int {
 		return workerCmd(args[1:])
 	case "submit":
 		return submitCmd(args[1:])
+	case "events":
+		return eventsTail(args[1:])
+	case "drift":
+		return driftCmd(args[1:])
 	case "help", "-h", "--help":
 		usage()
 		return exitOK

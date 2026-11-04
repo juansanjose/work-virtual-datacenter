@@ -60,10 +60,39 @@ persistence worth having:
 - a durable pull consumer with explicit ack: acking removes it, not acking gets it
   redelivered with `tries: 2`.
 
-## Not wired yet
+## Wired now (Go, in this repository)
 
-The Go side: `internal/events` (publish on rollout completion, consume with
-explicit ack after the workflow handoff) and the drift detector that publishes
-`vdc.drift.detected` by comparing running state with intended state. Until that
-lands, the stream and consumer above are exercised with the `nats` CLI, not by the
-agent's own code, and this document says so rather than implying otherwise.
+| Piece | What it does |
+|---|---|
+| `internal/events` | `Event` + stable `MessageID`, `Publish`, and a durable consumer whose ack policy lives in `HandleOne` (success -> AckSync, handler failure -> Nak, unparseable or id-less -> Ack **and report** so a poison message cannot loop) |
+| `internal/drift` | intended state on the Proxmox pool (`/srv/vdc/intended`), `Differences` using the *same* significance rule as the restore verification |
+| `vdc events tail` | explicit-ack durable consumer, `--durable` names the consumer |
+| `vdc drift capture` / `vdc drift check [--publish]` | record intended state; compare and optionally publish `vdc.drift.detected` per drifted device |
+| worker activity `PublishRolloutEvent` | every finished rollout publishes `vdc.rollout.completed`, keyed by its workflow ID |
+
+Measured in `docs/evidence/vdc-events-agent.txt`: a change made behind the
+tooling's back was detected (2 differing lines), published under dedupe key
+`drift:s1:<hash of the differences>`, consumed, acked, and **not replayed** on a
+second consume while a durable consumer exists server-side. A rollout submitted as
+a workflow published its own `rollout.completed` event with change, outcome,
+workflow ID and run ID.
+
+Two bugs this exposed in the consumer itself, both fixed:
+
+1. `defer sub.Unsubscribe()` removed the durable pull consumer, so every run
+   recreated one and delivered from the beginning of the stream. That looks exactly
+   like a broken acknowledgement, and it is why the durable is now left in place.
+2. Hand-published CLI-format events (no `id`) are poison by the rules above: acked
+   so they cannot loop, reported so they are not silent.
+
+## What is still not done
+
+- **Ack-after-handoff for *inbound* events.** The drift consumer currently acks
+  after printing. The rule in this document is to ack only once the workflow that
+  owns the reaction has been started (workflow ID = the event's dedupe key), which
+  is the next piece of work rather than something to claim now.
+- **Remediation is not automatic.** Drift is detected and published, not repaired.
+- **Auth and TLS.** The server is bound to loopback with no credentials: a lab
+  service, explicitly not a production deployment.
+- **One server, no clustering.** A single NATS instance is a single point of
+  failure by construction.

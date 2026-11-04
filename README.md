@@ -37,6 +37,9 @@ the profiles this host can actually run, plus the evidence that they run.
 | `bin/install-lab-services.sh` | installs the units from this repo and starts them | done |
 | `docs/events.md` | the event/stream contract and the ack/redelivery rules | current |
 | `docs/evidence/vdc-services-and-events.txt` | restart, dedupe, persistence and redelivery proofs | captured |
+| `internal/events/` | event types, stable dedupe IDs, JetStream publish, durable consumer with the ack rules | tested + live |
+| `internal/drift/` | intended state on the Proxmox pool + drift comparison | tested + live |
+| `docs/evidence/vdc-events-agent.txt` | drift detected/published/consumed/not-replayed, and a workflow publishing its outcome | captured |
 | `recovered/`, `docs/recovery.md` | config read out of the five stopped lab VMs (no VM started) | done |
 | `bin/inspect-stopped-vm-disk.sh` | zfs snapshot + read-only clone inspection helper | done |
 

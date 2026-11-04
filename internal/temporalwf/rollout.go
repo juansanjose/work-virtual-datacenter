@@ -23,10 +23,12 @@ import (
 	"time"
 
 	enumspb "go.temporal.io/api/enums/v1"
+	"go.temporal.io/sdk/activity"
 	"go.temporal.io/sdk/temporal"
 	"go.temporal.io/sdk/workflow"
 
 	"github.com/juansanjose/virtual-datacenter/internal/devices"
+	"github.com/juansanjose/virtual-datacenter/internal/events"
 	rollout "github.com/juansanjose/virtual-datacenter/internal/workflow"
 )
 
@@ -37,6 +39,10 @@ const TaskQueue = "vdc-fabric-a"
 // never be constructed inside workflow code.
 type Activities struct {
 	Devices map[string]devices.Device
+	// Events is the durable event path. It may be nil: a rollout must not fail
+	// because the event bus is unreachable, and PublishRolloutEvent reports what it
+	// did either way.
+	Events *events.Client
 }
 
 func (a *Activities) device(name string) (devices.Device, error) {
@@ -100,6 +106,25 @@ func (a *Activities) RIB(ctx context.Context, name string) ([]string, error) {
 		return nil, fmt.Errorf("device %q cannot report a RIB", name)
 	}
 	return r.RIB(ctx)
+}
+
+// PublishRolloutEvent stores a finished rollout's outcome on the durable event path.
+//
+// It is an activity because a workflow must not perform I/O. With no event client
+// configured it reports that it did nothing instead of failing: the rollout's job
+// is to change the fabric, and an unreachable event bus must not turn a successful
+// change into a failed workflow.
+func (a *Activities) PublishRolloutEvent(ctx context.Context, ev events.Event) (uint64, error) {
+	if a.Events == nil {
+		activity.GetLogger(ctx).Warn("no event client configured: rollout event not published", "eventId", ev.ID)
+		return 0, nil
+	}
+	seq, err := a.Events.Publish(ev)
+	if err != nil {
+		return 0, err
+	}
+	activity.GetLogger(ctx).Info("published rollout event", "eventId", ev.ID, "sequence", seq, "outcome", ev.Outcome)
+	return seq, nil
 }
 
 // activityDevice implements devices.Device by calling activities. It is used only
@@ -207,6 +232,16 @@ func RolloutWorkflow(ctx workflow.Context, req RolloutRequest) (RolloutResult, e
 
 	res, err := e.Run(wfContext{ctx: ctx}, req.Change)
 	out := RolloutResult{Result: res, WorkflowID: info.WorkflowExecution.ID, RunID: info.WorkflowExecution.RunID}
+
+	// Report the outcome on the durable event path. Best effort by design, and
+	// recorded: the trail says whether the event actually reached the bus.
+	ev := events.NewRolloutCompleted(req.Change.ID, info.WorkflowExecution.ID, info.WorkflowExecution.RunID,
+		res.Applied, res.RolledBack, res.Failures, workflow.Now(ctx))
+	var seq uint64
+	if perr := workflow.ExecuteActivity(ctx, (*Activities).PublishRolloutEvent, ev).Get(ctx, &seq); perr != nil {
+		out.Failures = append(out.Failures, "rollout event not published: "+perr.Error())
+	}
+
 	if err != nil {
 		// Validation failures are the caller's mistake: fail the workflow so it is
 		// unmissable, and keep the trail in the payload.

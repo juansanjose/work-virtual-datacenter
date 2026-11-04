@@ -97,6 +97,15 @@ temporal-history: ## show the recorded workflow history (the durable evidence)
 	temporal workflow list --limit 10
 	temporal workflow show --workflow-id vdc-rollout:fabric-a/advertise-10.10.0.0-24 | tail -25
 
+events-tail: build ## consume the durable event stream (acks what it prints)
+	./bin/vdc events tail --idle-timeout 20s
+
+drift-capture: build ## record the current running config as the intended baseline
+	./bin/vdc drift capture
+
+drift-check: build ## compare running vs intended; publish drift events if any
+	./bin/vdc drift check --publish || true
+
 gates: ## list the open compatibility/availability gates
 	@echo "Open gates (see docs/inventory.md + versions.yaml):"
 	@echo "  1. SONiC VS image not obtainable from this host -> Fabric A SONiC profile blocked"

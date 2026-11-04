@@ -131,30 +131,23 @@ func (s *Sonic) Restore(ctx context.Context, snapshot string) error {
 	if err != nil {
 		return fmt.Errorf("restore on %s: cannot re-read the configuration to verify the restore: %w", s.name, err)
 	}
-	if diff := configDiff(stripVtyshBanner(snapshot), stripVtyshBanner(after)); diff != "" {
+	if diff := configDiff(snapshot, after); diff != "" {
 		return fmt.Errorf("restore on %s did not reproduce the snapshot: %s", s.name, diff)
 	}
 	return nil
 }
 
-// configLines turns a captured running config into the list of configuration
-// lines to re-apply: vtysh's interactive preamble, comments and the trailing
-// "end" removed.
+// configLines turns a captured running config into the list of configuration lines
+// to re-apply (the banner, comments and the trailing "end" removed).
 func configLines(cfg string) []string {
-	var out []string
-	for _, l := range strings.Split(stripVtyshBanner(cfg), "\n") {
-		t := strings.TrimSpace(l)
-		if t == "" || t == "!" || t == "end" {
-			continue
-		}
-		out = append(out, t)
-	}
-	return out
+	return SignificantLines(cfg)
 }
 
-// stripVtyshBanner removes vtysh's interactive preamble from a running config so
-// the remainder is a valid configuration file.
-func stripVtyshBanner(cfg string) string {
+// StripVtyshBanner removes vtysh's interactive preamble from a running config so
+// the remainder is a valid configuration file. Exported because the drift check
+// needs the same rule: vtysh's banner is not configuration and must never be
+// reported as drift.
+func StripVtyshBanner(cfg string) string {
 	lines := strings.Split(strings.ReplaceAll(cfg, "\r\n", "\n"), "\n")
 	for i, l := range lines {
 		if strings.HasPrefix(strings.TrimSpace(l), "Current configuration") {
@@ -192,14 +185,27 @@ func configDiff(want, got string) string {
 		len(missing), firstN(missing, 3), len(extra), firstN(extra, 3))
 }
 
-func lineSet(cfg string) map[string]bool {
-	set := map[string]bool{}
-	for _, l := range strings.Split(cfg, "\n") {
-		t := strings.TrimRight(strings.TrimSpace(l), " ")
+// SignificantLines returns the configuration lines that matter when comparing two
+// configurations: blank lines, comments and the trailing "end" are skipped, and
+// the vtysh banner is stripped first. One implementation on purpose -- the restore
+// verification and the drift check must not disagree about what "the same
+// configuration" means.
+func SignificantLines(cfg string) []string {
+	var out []string
+	for _, l := range strings.Split(StripVtyshBanner(cfg), "\n") {
+		t := strings.TrimSpace(l)
 		if t == "" || t == "!" || t == "end" {
 			continue
 		}
-		set[t] = true
+		out = append(out, t)
+	}
+	return out
+}
+
+func lineSet(cfg string) map[string]bool {
+	set := map[string]bool{}
+	for _, l := range SignificantLines(cfg) {
+		set[l] = true
 	}
 	return set
 }
