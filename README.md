@@ -72,6 +72,9 @@ the profiles this host can actually run, plus the evidence that they run.
 | `platform/netbox/` + `bin/deploy-netbox.sh` | NetBox in the adopted cluster: the inventory as a queryable source of truth (profile 1 of 2), database on the Proxmox pool | **deployed and verified** |
 | `platform/netbox/{seed.py,verify-api.py}` + `docs/netbox.md` | the fixture loaded from `inventory/fabric-a.yaml` and read back over the REST API | 7 API checks pass |
 | `docs/evidence/vdc-netbox.txt` | the deploy/seed output, image digests, and the pool directory behind the database | captured |
+| `platform/netbox/to_inventory.py` + `bin/netbox-inventory.sh` | the inventory derived **from NetBox** rather than the YAML file, with the snapshot that records the input revision | NetBox drives rendering |
+| `bin/verify-netbox-source.sh` | equivalence with the fixture, identical artifact hashes, and a positive control that changes NetBox | 8/8 pass |
+| `docs/evidence/vdc-netbox-source.txt` | the drill, the snapshot, and the intended state installed from NetBox | captured |
 | `platform/nautobot/` + `bin/deploy-nautobot.sh` | the second inventory profile over the same fixture, in its own namespace | **deployed and verified** |
 | `platform/nautobot/{seed.py,verify-api.py}` + `docs/nautobot.md` | Nautobot 3.x seeded and read back, with the model differences from NetBox that cost the debug cycles | 5 API checks pass |
 | `docs/evidence/vdc-nautobot.txt` | the deploy/seed output, image digests, and the two failed attempts that preceded it | captured |

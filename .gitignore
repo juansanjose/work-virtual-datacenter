@@ -43,3 +43,4 @@ artifacts/**/.lastmod
 .env
 .env.*
 !env.example
+artifacts/netbox-render/

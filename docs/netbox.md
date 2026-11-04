@@ -45,6 +45,9 @@ peppered digest of a token's secret and the plaintext exists only at creation ti
 Seeded from the fixture, verified through the API:
 
 - site `lab fabric-a`
+- a **config context** `fabric-a options` carrying the fabric-wide design decisions and the metadata
+  that names the fabric, attached to that site
+- a **JSON custom field** `fabric_facts` on every device: its ASN, role, container and router id
 - devices `s1`, `s2` (role `spine`, manufacturer SONiC, type VS), each with its management address as
   its out-of-band IP, description naming its container and AS
 - interfaces per device: `Loopback0` (`10.0.0.1/32`, `10.0.0.2/32`) and `Ethernet0`
@@ -83,13 +86,66 @@ does not exist yet fails with `NotFound`, and the only later symptom is
 `CreateContainerConfigError` on the pods, which says nothing about the secret. The script now applies
 the manifests first and asserts the Secret exists.
 
+## NetBox as the input to the change engine
+
+The gap this closes: until now NetBox was a readable record and the change engine read the YAML
+fixture, so "source of truth" was a claim rather than a property.
+
+```bash
+make netbox-inventory       # NetBox API -> artifacts/netbox/inventory.json + snapshot.json
+make verify-netbox-source   # the proof, including a positive control
+make render-from-netbox     # install the intended state the drift check uses, from NetBox
+```
+
+`platform/netbox/to_inventory.py` runs inside the container (the API is only reachable there), reads
+the API, and emits the same inventory shape the renderer already consumes:
+
+| fact | where it comes from |
+|---|---|
+| fabric name, provider, management path, fabric-wide options | a **config context** (`fabric-a options`) attached to the site |
+| ASN, role, container, router id | a **JSON custom field** (`fabric_facts`) on each device |
+| device name, management address | the device and its out-of-band address |
+| loopback, interfaces, addresses | the interfaces and the addresses attached to them |
+| peer relationships | the cable between the two interfaces |
+| pools | the prefixes, named by their descriptions |
+
+Two mechanisms because NetBox has two: a config context is for facts about the fabric, a custom field
+is for facts about a device. NetBox 4.7 has **no per-device local context data** -- the API still
+shows a `local_context_data` key, but no model holds it and assigning the attribute is silently
+ignored, which is how the first attempt produced a reader that refused to emit anything.
+
+**It refuses rather than guessing.** Every required value is looked for and its absence is an error
+naming the device and the field. A database with a missing field produces an inventory that renders
+and then configures a device wrongly, so an incomplete source of truth is a failure, not a partial
+success. The reader also refuses when two devices' config contexts disagree.
+
+**The snapshot is the input revision** (`artifacts/netbox/snapshot.json`): counts, the newest
+`last_updated` NetBox knows about, the revision string (`netbox/20261104T183223+1bbe8ff98e87`), and
+the hash of the inventory it describes. `bin/netbox-inventory.sh` writes the inventory text verbatim
+and then re-hashes the file against the reader's claim, so the snapshot cannot describe an inventory
+that was not the one written.
+
+**Verified** (`docs/evidence/vdc-netbox-source.txt`, 8 checks, 0 failures):
+
+1. the reader derives an inventory, and the snapshot matches the bytes on disk
+2. the derived inventory equals `inventory/fabric-a.yaml` field for field: 0 differences
+3. rendering from NetBox produces the *same artifact hashes* as the fixture: s1 `80f720a6c5ab…`,
+   s2 `cb6d08b0b78c…`
+4. **positive control**: changing `s1:Ethernet0`'s description through the API changes the derived
+   inventory and the rendered artifact, and reverting restores both. Without this, check 3 could pass
+   for a reader that ignored NetBox entirely
+5. both devices' running configurations are byte-identical throughout: the drill edits the inventory,
+   never the fabric
+6. after the revert the derived inventory matches again and `vdc drift check` is still clean
+
 ## Not done
 
-- **Nautobot.** The plan asks for it as a second, separately selectable profile over the same fixture
-  data. NetBox is the one that exists; `platform/netbox/` is deliberately self-contained so Nautobot
-  can sit beside it, but nothing for it has been written.
-- **NetBox as the drift baseline.** `vdc drift check` compares the devices against the *rendered*
-  intended state (`inventory/fabric-a.yaml` through `render.py`), not against NetBox. NetBox is
-  currently a readable record, not yet an input to the change engine. That is the natural next step:
-  read the intended state from the API so the source of truth is one place.
+- **Nothing compares NetBox with Nautobot.** Both are seeded from the same fixture by two scripts
+  (`docs/nautobot.md`), but no check asserts that they agree. The reader for Nautobot does not exist;
+  a reconciliation would be the obvious next step.
+- **The direction is still fixture -> NetBox.** `inventory/fabric-a.yaml` is what the repository
+  commits and NetBox is seeded from it, so NetBox is a faithful mirror today rather than the place a
+  human authors a change. Authoring in NetBox and generating the fixture for review is what would make
+  it upstream, and it is not done.
 - **Fabric B / fabric C** are still planned, not built.
+

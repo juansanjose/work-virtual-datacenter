@@ -1,0 +1,16 @@
+{
+  "api": "http://127.0.0.1:8080",
+  "counts": {
+    "addresses": 4,
+    "cables": 1,
+    "devices": 2,
+    "interfaces": 4,
+    "pools": 3
+  },
+  "fetched_at": "2026-11-04T18:35:15Z",
+  "inventory_sha256": "1bbe8ff98e8710337bb99f2083bd838a3f83e117c05d6998edc44d0436a32476",
+  "newest_object_change": "2026-11-04T18:32:23.866977Z",
+  "revision": "netbox/20261104T183223+1bbe8ff98e87",
+  "source": "netbox",
+  "written_path": "artifacts/netbox/inventory.json"
+}

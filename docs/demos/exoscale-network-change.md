@@ -40,6 +40,23 @@ then the rest, then verify the whole fabric again.
 The artifact hashes in B are the reviewed bytes: the entry point refuses to start unless the manifest
 and every artifact on disk hash to what the commit contains.
 
+**C. The same fabric, with NetBox as the source of truth** (`bin/verify-netbox-source.sh`,
+`docs/evidence/vdc-netbox-source.txt`):
+
+| Link | Value |
+|---|---|
+| Source of truth | NetBox's REST API: devices, interfaces, addresses, prefixes and the cable, plus a config context for the fabric-wide decisions and a JSON custom field for the per-device facts |
+| Snapshot | `artifacts/netbox/snapshot.json` — counts, `newest_object_change`, and the hash of the inventory it describes |
+| Input revision | `netbox/20261104T183223+1bbe8ff98e87` |
+| Derived inventory | `artifacts/netbox/inventory.json`, hashed by the reader and re-checked on write |
+| Equivalence | identical to `inventory/fabric-a.yaml` field for field (0 differences) |
+| Rendered result | `80f720a6c5ab…` (s1) and `cb6d08b0b78c…` (s2) — the same bytes as A and B produce |
+| Intended state | `make render-from-netbox` installs it from NetBox; the renderer reports the intended state already matches and `vdc drift check` stays clean |
+| Positive control | changing s1:Ethernet0's description in NetBox changes the derived inventory *and* the rendered artifact, and reverting restores both; the devices' running configurations are byte-identical throughout |
+
+C is why "the source of truth" is not a figure of speech here: the same change engine, reading NetBox
+instead of the YAML file, produces the reviewed bytes and can install the baseline the drift check uses.
+
 ## What the demo does
 
 ```bash
@@ -107,14 +124,19 @@ forever, and nothing claims to have restored a device it could not reach.
 
 ## Honest gaps against the plan's use case
 
-- The change is defined in the repository inventory, not in NetBox (the platform-backed inventory is
-  RAM-gated), so the "PR approves an inventory revision" step is real but the source system is not
-  NetBox yet.
+- The change is defined in the repository inventory, and the chain can also read it from NetBox
+  (`bin/netbox-inventory.sh`, proved equivalent with a positive control). The direction is still
+  fixture -> NetBox: `inventory/fabric-a.yaml` is what the repository commits and NetBox is seeded from
+  it. Authoring in NetBox and generating the fixture for review is the step that would make NetBox
+  upstream rather than a mirror, and it is not done.
 - No Batfish pre-change analysis and no pyATS parser checks; the validator, the provenance check and
   the drift baseline are what run instead.
 - The PR/commit narrative here is the lab's own git history: the merge-triggered entry point was
   proved with crafted signed events (`bin/webhook-event.py`), not by an actual GitHub webhook
   delivery, because there is no receiver.
-- The management-connectivity-loss drill and the "conflicting change" serialization check are not
-  done. Concurrency between two *different* deployments of the same devices is genuinely unguarded
-  today, and saying so is more useful than pretending the workflow ID covers it.
+- The management-connectivity-loss drill is not done.
+- Concurrency between two different deployments of the same devices *is* guarded now, by the fabric
+  lease (`internal/lease`, `vdc lock`, 19 checks in `bin/verify-lease.sh`): a rollout takes the lease
+  before it reads a device and a second deployment refuses to start without it. The narrow window is
+  documented rather than hidden: two processes that take over the *same expired* lease in the same
+  instant can both proceed.

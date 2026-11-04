@@ -172,6 +172,16 @@ netbox-up: ## deploy NetBox and load inventory/fabric-a.yaml into it, then read 
 nautobot-up: ## the same for the second inventory profile (Nautobot)
 	./bin/deploy-nautobot.sh --seed
 
+netbox-inventory: ## derive the fabric inventory from NetBox, the source of truth, into artifacts/netbox/
+	./bin/netbox-inventory.sh
+
+verify-netbox-source: ## prove NetBox can drive the change engine (derived == fixture, artifacts identical, positive control)
+	./bin/verify-netbox-source.sh
+
+render-from-netbox: netbox-inventory ## install the intended state from NetBox rather than from the YAML fixture
+	/root/.venvs/netlab/bin/python network/ansible/render.py --inventory artifacts/netbox/inventory.json \
+		--out artifacts/netbox-render --intended-dir /srv/vdc/intended --install
+
 gates: ## list the open compatibility/availability gates
 	@echo "Open gates (see docs/inventory.md + versions.yaml):"
 	@echo "  1. RAM: VMs 101/102 hold 96 GiB -> the large GPU stacks (Hedgehog/run:ai/NVCF) have no room; never granted permission to shrink them"

@@ -1,0 +1,79 @@
+{
+  "fabric": "fabric-a",
+  "provider": "netlab",
+  "management": "docker-exec",
+  "pools": {
+    "loopback": "10.0.0.0/24",
+    "management": "192.168.121.0/24",
+    "underlay": "10.1.0.0/30"
+  },
+  "options": {
+    "show_hostname": true,
+    "default_ipv4_unicast": false,
+    "ebgp_requires_policy": false,
+    "show_nexthop_hostname": true,
+    "bestpath_as_path_multipath_relax": true
+  },
+  "nodes": [
+    {
+      "name": "s1",
+      "container": "clab-netlab-s1",
+      "role": "spine",
+      "asn": 65001,
+      "router_id": "10.0.0.1",
+      "management_ipv4": "192.168.121.101/24",
+      "loopback": {
+        "interface": "Loopback0",
+        "ipv4": "10.0.0.1/32"
+      },
+      "interfaces": [
+        {
+          "name": "Ethernet0",
+          "ipv4": "10.1.0.1/30",
+          "description": "s1 -> s2 [external]",
+          "peer": "s2"
+        }
+      ],
+      "advertise": [
+        "10.0.0.1/32"
+      ],
+      "peers": [
+        {
+          "address": "10.1.0.2",
+          "asn": 65002,
+          "description": "s2"
+        }
+      ]
+    },
+    {
+      "name": "s2",
+      "container": "clab-netlab-s2",
+      "role": "spine",
+      "asn": 65002,
+      "router_id": "10.0.0.2",
+      "management_ipv4": "192.168.121.102/24",
+      "loopback": {
+        "interface": "Loopback0",
+        "ipv4": "10.0.0.2/32"
+      },
+      "interfaces": [
+        {
+          "name": "Ethernet0",
+          "ipv4": "10.1.0.2/30",
+          "description": "s2 -> s1 [external]",
+          "peer": "s1"
+        }
+      ],
+      "advertise": [
+        "10.0.0.2/32"
+      ],
+      "peers": [
+        {
+          "address": "10.1.0.1",
+          "asn": 65001,
+          "description": "s1"
+        }
+      ]
+    }
+  ]
+}

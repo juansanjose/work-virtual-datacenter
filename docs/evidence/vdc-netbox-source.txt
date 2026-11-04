@@ -1,0 +1,59 @@
+# NetBox as the input to the change engine (2026-11-04)
+
+Commands:  make verify-netbox-source   /   make render-from-netbox
+
+## 1. the drill: derived inventory, equivalence, positive control
+  == 1. the source of truth yields an inventory, and the snapshot matches it ==
+    PASS  the reader derived an inventory from NetBox
+          revision netbox/20261104T183223+1bbe8ff98e87
+  == 2. the derived inventory is the fixture ==
+          0 difference(s)
+    PASS  the derived inventory equals inventory/fabric-a.yaml, field for field
+  == 3. rendering from NetBox is byte-identical to the committed artifacts ==
+          s1: identical to the committed artifact
+          s2: identical to the committed artifact
+    PASS  every artifact rendered from NetBox matches the committed one
+  == 4. positive control: change NetBox, and the artifact must follow ==
+          changed s1:Ethernet0's description in NetBox
+    PASS  the change in NetBox reached the derived inventory
+    PASS  the change reached the rendered artifact
+  == 5. the fabric itself was never touched ==
+    PASS  both devices' running configurations are unchanged: this drill edits the inventory, not the fabric
+  == 6. putting NetBox back restores agreement ==
+    PASS  the derived inventory equals the fixture again
+    PASS  the fabric still matches its intended state (drift check exit 0)
+  
+  netbox as source of truth: 8 passed, 0 failed
+
+## 2. the snapshot the inventory came from (the input revision a review points at)
+  {
+    "api": "http://127.0.0.1:8080",
+    "counts": {
+      "addresses": 4,
+      "cables": 1,
+      "devices": 2,
+      "interfaces": 4,
+      "pools": 3
+    },
+    "fetched_at": "2026-11-04T18:35:11Z",
+    "inventory_sha256": "1bbe8ff98e8710337bb99f2083bd838a3f83e117c05d6998edc44d0436a32476",
+    "newest_object_change": "2026-11-04T18:32:23.866977Z",
+    "revision": "netbox/20261104T183223+1bbe8ff98e87",
+    "source": "netbox",
+    "written_path": "artifacts/netbox/inventory.json"
+  }
+
+## 3. the intended state the change engine uses, installed from NetBox
+  ./bin/netbox-inventory.sh
+    wrote artifacts/netbox/inventory.json (1721 bytes, sha256 1bbe8ff98e871033...)
+    wrote artifacts/netbox/snapshot.json
+    revision netbox/20261104T183223+1bbe8ff98e87
+    read from NetBox: devices=2, interfaces=4, addresses=4, pools=3, cables=1
+  /root/.venvs/netlab/bin/python network/ansible/render.py --inventory artifacts/netbox/inventory.json \
+  	--out artifacts/netbox-render --intended-dir /srv/vdc/intended --install
+  s1: artifact up to date (artifacts/netbox-render/fabric-a/s1.conf)
+  s2: artifact up to date (artifacts/netbox-render/fabric-a/s2.conf)
+  s1: intended state already matches (/srv/vdc/intended/s1.conf)
+  s2: intended state already matches (/srv/vdc/intended/s2.conf)
+  no drift: running configuration matches intended on every inventory node
+  drift check exit=0 (0 = the fabric matches the intended state that came from NetBox)

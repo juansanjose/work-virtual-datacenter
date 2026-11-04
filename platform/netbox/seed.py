@@ -28,6 +28,7 @@ from dcim.models import (
 )
 from django.contrib.auth import get_user_model
 from django.contrib.contenttypes.models import ContentType
+from extras.models import ConfigContext
 from ipam.models import ASN, IPAddress, Prefix, RIR
 from users.constants import TOKEN_PREFIX
 from users.models import Token
@@ -46,9 +47,45 @@ role, _ = DeviceRole.objects.get_or_create(name="spine", slug="spine", defaults=
 for key, pool in inv["pools"].items():
     Prefix.objects.get_or_create(prefix=pool, defaults={"description": f"{fabric} {key} pool"})
 
+# The fabric's design decisions, held in NetBox and not only in the YAML fixture. A decision that
+# lives in one place has to be the place the change engine reads from, or the source of truth is
+# decorative. A config context is how NetBox carries fabric-wide data; its merged value is what the
+# API hands back per device.
+context, _ = ConfigContext.objects.get_or_create(
+    name=f"{fabric} options",
+    defaults={
+        "weight": 1000,
+        "is_active": True,
+        # No external data source: this context is maintained here, not synced from git.
+        "auto_sync_enabled": False,
+        "description": "Fabric-wide design decisions, plus the metadata that names the fabric",
+        "data": {
+            "fabric": fabric,
+            "provider": inv.get("provider"),
+            "management": inv.get("management"),
+            "options": inv["options"],
+        },
+    },
+)
+context.sites.add(site)
+
 # An RIR is required by the ASN model, so the fabric's ASNs need one to belong to. `is_private` is
 # the honest value: 65001/65002 are private-use ASNs, not registered.
 rir, _ = RIR.objects.get_or_create(name="Private", slug="private", defaults={"is_private": True})
+
+# The custom field the per-device facts live in. Declared before the devices so the field exists (and
+# applies to dcim.Device) by the time they are written; `status` is required on a custom field in 4.7.
+from extras.models import CustomField  # noqa: E402
+
+device_ct = ContentType.objects.get_for_model(Device)
+facts_field, _ = CustomField.objects.get_or_create(
+    name="fabric_facts",
+    defaults={"type": "json", "status": "active",
+              "label": "Fabric facts",
+              "description": "ASN, role, container and router id as the fabric fixture defines them",
+              "weight": 100, "required": False, "unique": False},
+)
+facts_field.object_types.add(device_ct)
 
 # ASNs and devices, with their interfaces and addresses.
 for node in inv["nodes"]:
@@ -72,6 +109,19 @@ for node in inv["nodes"]:
     if dev.oob_ip_id != mgmt.pk:
         dev.oob_ip = mgmt
         dev.save()
+
+    # Per-device facts that NetBox has no field for: nothing there records a device's ASN (its ASN
+    # model is standalone) or which container runs it. NetBox 4.7 also has no per-device local config
+    # context data any more -- the API still shows a `local_context_data` key, but no model holds it
+    # and assigning the attribute is silently ignored. So the facts go in a JSON custom field, which
+    # is NetBox's own extension point for exactly this and is visible through the API.
+    dev.custom_field_data["fabric_facts"] = {
+        "asn": node["asn"],
+        "role": node["role"],
+        "container": node["container"],
+        "router_id": node["router_id"],
+    }
+    dev.save()
 
     # Loopback first: the inventory names the interface, and it is what the node advertises.
     lo = node["loopback"]
