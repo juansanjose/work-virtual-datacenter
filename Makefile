@@ -172,6 +172,9 @@ netbox-up: ## deploy NetBox and load inventory/fabric-a.yaml into it, then read 
 nautobot-up: ## the same for the second inventory profile (Nautobot)
 	./bin/deploy-nautobot.sh --seed
 
+peering-manager-up: ## the third profile: routing policy and peer data (Peering Manager)
+	./bin/deploy-peering-manager.sh
+
 netbox-inventory: ## derive the fabric inventory from NetBox, the source of truth, into artifacts/netbox/
 	./bin/netbox-inventory.sh
 

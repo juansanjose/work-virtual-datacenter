@@ -1,0 +1,45 @@
+# Peering Manager configuration, rendered by bin/deploy-peering-manager.sh.
+#
+# The image does not read these from environment variables: settings.py imports a configuration module
+# and requires ALLOWED_HOSTS, DATABASE and SECRET_KEY from it, plus REDIS with a `tasks` subsection.
+# Since the database password and the secret key must not be in git, this template is rendered on the
+# host, stored in a Secret, and mounted at /etc/peering-manager/configuration.py with
+# PEERINGMANAGER_CONFIGURATION pointing at it.
+#
+# Placeholders are @@...@@ rather than ${...} so a shell cannot expand them by accident.
+
+ALLOWED_HOSTS = ["*"]
+
+DATABASE = {
+    "ENGINE": "django.db.backends.postgresql",
+    "NAME": "peeringmanager",
+    "USER": "peeringmanager",
+    "PASSWORD": "@@DB_PASSWORD@@",
+    "HOST": "@@DB_HOST@@",
+    "PORT": "5432",
+    "CONN_MAX_AGE": 300,
+}
+
+REDIS = {
+    "tasks": {
+        "HOST": "@@REDIS_HOST@@",
+        "PORT": 6379,
+        "DATABASE": 0,
+        "SSL": False,
+        "PASSWORD": "",
+    },
+    "caching": {
+        "HOST": "@@REDIS_HOST@@",
+        "PORT": 6379,
+        "DATABASE": 1,
+        "SSL": False,
+        "PASSWORD": "",
+    },
+}
+
+SECRET_KEY = "@@SECRET_KEY@@"
+
+# This lab runs behind a port-forward and has no TLS in front of it; the settings that would normally be
+# set for a public deployment are named here so the omission is a decision rather than an oversight.
+DEBUG = False
+LOGIN_REQUIRED = True

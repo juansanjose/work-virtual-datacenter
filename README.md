@@ -80,6 +80,8 @@ the profiles this host can actually run, plus the evidence that they run.
 | `platform/nautobot/` + `bin/deploy-nautobot.sh` | the second inventory profile over the same fixture, in its own namespace | **deployed and verified** |
 | `platform/nautobot/{seed.py,verify-api.py}` + `docs/nautobot.md` | Nautobot 3.x seeded and read back, with the model differences from NetBox that cost the debug cycles | 5 API checks pass |
 | `docs/evidence/vdc-nautobot.txt` | the deploy/seed output, image digests, and the two failed attempts that preceded it | captured |
+| `platform/peering-manager/` + `bin/deploy-peering-manager.sh` | Peering Manager, the third profile: routing policy and peer data in its own namespace, configured by a rendered `configuration.py` | **deployed and serving** |
+| `docs/peering-manager.md`, `docs/evidence/vdc-peering-manager.txt` | how this image is configured (a module, not env vars), the two traps, and what is not seeded yet | captured |
 | `platform/nautobot/to_inventory.py` + `bin/nautobot-inventory.sh` | the same inventory derived from the second profile, normalising the places the two databases differ | 0 differences from the fixture |
 | `bin/verify-inventory-agreement.sh` | the two profiles compared, with a positive control that makes them disagree on purpose | 9/9 pass |
 | `docs/evidence/vdc-inventory-agreement.txt` | both snapshots, the comparison, and where each profile keeps the same fact | captured |

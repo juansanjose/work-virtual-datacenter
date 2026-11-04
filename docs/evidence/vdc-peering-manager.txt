@@ -1,0 +1,32 @@
+# Peering Manager: the third profile, for routing policy and peer data (2026-11-04)
+
+Run:  ./bin/deploy-peering-manager.sh
+
+## image actually running (by digest, not tag)
+  peering-manager-94bb5d6c5-ggtzp	peeringmanager/peering-manager:v1.11.1	docker.io/peeringmanager/peering-manager@sha256:dbb0f83ab86299be4e9020c1780abed4cf07328ab74c505bb96752119937f152
+  postgres-0	postgres:17-alpine	docker.io/library/postgres@sha256:266d3c257594e195b309ae9d1805e54c788f1d7b375f56bf6c367aac6c917e7b
+  redis-56959788fb-fsg9n	redis:7-alpine	docker.io/library/redis@sha256:8da19c7399dca900c6822a1cf30f9d2285585e2c4b457ff4095b0f4500054d3f
+
+## storage: the database is on the Proxmox pool, like every other profile
+  NAME              STATUS   VOLUME                                     CAPACITY   ACCESS MODES   STORAGECLASS   VOLUMEATTRIBUTESCLASS   AGE
+  data-postgres-0   Bound    pvc-8990b08e-e16f-4b2e-b208-1b0453b1e0f5   2Gi        RWO            proxmox-nfs    <unset>                 19m
+  /srv/k8s/peering-manager-data-postgres-0-pvc-8990b08e-e16f-4b2e-b208-1b0453b1e0f5
+
+## start-up: migrations and the superuser the entrypoint creates
+  🗜  Applying database migrations
+    Apply all migrations: admin, auth, bgp, contenttypes, core, devices, django_rq, extras, messaging, net, peering, peeringdb, sessions, social_django, taggit, users, utils, webhooks
+  💡 Superuser Username: admin, E-Mail: admin@lab.invalid
+  ✅ Initialisation is done.
+
+## the API answers with the generated token (not the image's published default)
+     /api/status/ -> ok
+     /api/peering/autonomous-systems/ -> 0
+
+## the readiness probe, from the container's own log
+  192.168.1.61 - - [04/Nov/2026:19:31:42 +0000] "GET /login/ HTTP/1.1" 200 3895 "-" "kube-probe/1.36"
+  192.168.1.61 - - [04/Nov/2026:19:31:56 +0000] "GET /login/ HTTP/1.1" 200 3895 "-" "kube-probe/1.36"
+
+## what is NOT seeded yet
+  autonomous-systems count is 0: the profile runs and its API authenticates, but this fabric's
+  two ASNs and their session have not been loaded into it. That is the next step, and it is not
+  claimed here.

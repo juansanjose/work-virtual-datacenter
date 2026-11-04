@@ -1,0 +1,210 @@
+# Peering Manager: the third, separately selectable profile, for routing policy and peer data.
+#
+# The plan keeps Peering Manager in scope for exactly this (line 39): NetBox and Nautobot hold the
+# devices and addresses, and peering is a different thing with its own model -- autonomous systems,
+# sessions, policies -- so it gets its own profile rather than more custom fields.
+#
+# The image is configured by a configuration.py module, not by environment variables (see
+# platform/peering-manager/configuration.py.tmpl); the rendered file lives in a Secret because it holds
+# the database password and the secret key.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: peering-manager
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+  namespace: peering-manager
+spec:
+  selector:
+    app: pm-postgres
+  ports:
+    - port: 5432
+      targetPort: 5432
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: postgres
+  namespace: peering-manager
+spec:
+  serviceName: postgres
+  replicas: 1
+  selector:
+    matchLabels:
+      app: pm-postgres
+  template:
+    metadata:
+      labels:
+        app: pm-postgres
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:17-alpine
+          env:
+            - name: POSTGRES_DB
+              value: peeringmanager
+            - name: POSTGRES_USER
+              value: peeringmanager
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: peering-manager-config
+                  key: db-password
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+          ports:
+            - containerPort: 5432
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+          readinessProbe:
+            exec:
+              command: ["pg_isready", "-U", "peeringmanager"]
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        storageClassName: proxmox-nfs
+        resources:
+          requests:
+            storage: 2Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: redis
+  namespace: peering-manager
+spec:
+  selector:
+    app: pm-redis
+  ports:
+    - port: 6379
+      targetPort: 6379
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: redis
+  namespace: peering-manager
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: pm-redis
+  template:
+    metadata:
+      labels:
+        app: pm-redis
+    spec:
+      containers:
+        - name: redis
+          image: redis:7-alpine
+          ports:
+            - containerPort: 6379
+          readinessProbe:
+            exec:
+              command: ["redis-cli", "ping"]
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: peering-manager
+  namespace: peering-manager
+spec:
+  selector:
+    app: peering-manager
+  ports:
+    - name: http
+      port: 80
+      targetPort: 8080
+    - name: status
+      port: 8081
+      targetPort: 8081
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: peering-manager
+  namespace: peering-manager
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: peering-manager
+  template:
+    metadata:
+      labels:
+        app: peering-manager
+    spec:
+      containers:
+        - name: peering-manager
+          image: peeringmanager/peering-manager:v1.11.1
+          env:
+            # The entrypoint waits this long for Postgres before giving up (default 30s, too short for
+            # a cold database plus the first migration run).
+            - name: MAX_DB_WAIT_TIME
+              value: "300"
+            - name: SUPERUSER_NAME
+              value: admin
+            - name: SUPERUSER_EMAIL
+              value: admin@lab.invalid
+            - name: SUPERUSER_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: peering-manager-config
+                  key: admin-password
+            # Also required by the entrypoint; without it the image would use its published default,
+            # which is a credential in a public repository.
+            - name: SUPERUSER_API_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: peering-manager-config
+                  key: api-token
+          ports:
+            - containerPort: 8080
+            - containerPort: 8081
+          volumeMounts:
+            # The documented pattern, and the only one that works: settings.py imports a *module*, so
+            # PEERINGMANAGER_CONFIGURATION wants a dotted name and a file path fails with
+            # `ModuleNotFoundError: No module named '/etc/peering-manager/configuration'`. Mounting the
+            # rendered file over the image's own configuration.py needs no import trickery at all.
+            - name: config
+              mountPath: /opt/peering-manager/peering_manager/configuration.py
+              subPath: configuration.py
+              readOnly: true
+          readinessProbe:
+            httpGet:
+              path: /login/
+              port: 8080
+            initialDelaySeconds: 60
+            periodSeconds: 15
+            failureThreshold: 30
+          resources:
+            requests:
+              cpu: 250m
+              memory: 512Mi
+            limits:
+              memory: 2Gi
+      volumes:
+        - name: config
+          secret:
+            secretName: peering-manager-config
+            items:
+              - key: configuration.py
+                path: configuration.py
