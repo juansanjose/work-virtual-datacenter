@@ -1,0 +1,26 @@
+# Slurm worker pool: a CPU job completes
+
+Run 2026-11-04 on servidor. The adopted Slurm controller had no compute nodes:
+`sinfo` reported an empty partition, so no job could run. A Slinky NodeSet fixed that.
+
+## The pool
+
+NAME          DESIRED   REPLICAS   UPDATED   READY   AGE
+cpu-workers                                          2m18s
+
+## Nodes registered with Slurm
+
+PARTITION   AVAIL  TIMELIMIT  NODES  STATE NODELIST
+cpu-workers    up   infinite      2   idle cpu-workers-[0-1]
+
+## A job runs on the pool
+
+$ srun --partition=cpu-workers --time=00:00:30 hostname
+cpu-workers-0
+
+## Two mistakes the operator caught, recorded so they are not repeated
+
+1. `partition.config` is raw slurm.conf text. Putting a partition NAME there injected
+   `" cpu-workers"` into slurm.conf and slurmctld died with a parse error.
+2. `logfile.image` is required: it is the log-shipping init container. Without it the
+   operator refuses to create worker pods with `spec.initContainers[0].image: Required value`.

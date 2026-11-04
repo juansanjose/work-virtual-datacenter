@@ -1,0 +1,29 @@
+# A CPU NodeSet: the Slurm worker pool the cluster did not have.
+#
+# Why this exists: the adopted Slurm controller was running with an empty partition -- `sinfo` showed
+# no nodes at all, so "a Slurm CPU job completes" (the plan's Phase 1A acceptance) could not be met.
+# Slinky creates workers from a NodeSet, so the worker pool is one object instead of hand-made pods.
+#
+# Two fields are easy to get wrong and both fail loudly in the operator's reconcile log:
+#   - logfile.image is REQUIRED. It is the image for the log-shipping init container; leaving it out
+#     gives "spec.initContainers[0].image: Required value" and no worker pods are created.
+#   - partition.config is RAW slurm.conf text (e.g. "PartitionName=... Nodes=ALL"). A partition NAME
+#     there is injected verbatim into slurm.conf and slurmctld dies with a parse error.
+#
+# CPU only: the T4 on k8s-w1 stays out of this pool so inference can use it without Slurm reserving
+# the GPU while its queue is empty. A GPU NodeSet is a separate, deliberate decision.
+apiVersion: slinky.slurm.net/v1beta1
+kind: NodeSet
+metadata:
+  name: cpu-workers
+  namespace: slurm
+spec:
+  controllerRef:
+    name: slurm
+  replicas: 2
+  partition:
+    enabled: true
+  logfile:
+    image: docker.io/library/alpine:latest
+  slurmd:
+    image: ghcr.io/slinkyproject/slurmd:26.05-ubuntu26.04
