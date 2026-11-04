@@ -113,6 +113,47 @@ Without it, SSH login succeeds and every vtysh call fails with a permission erro
 transport facts are in `docs/python-adapter.md`; the password comes from `VDC_SSH_PASSWORD` or from
 the lab's generated netlab state, never from this repository.
 
+## When the device refuses a command
+
+FRR marks every command it rejects with `%` at the start of a line, and **its exit code is not the
+verdict**: `no ip route 10.55.55.0/24 blackhole` on a route that is not configured prints
+`% Refusing to remove a non-existent route` and exits 0. `vdc` therefore treats any `%`-prefixed line
+in a configuration session as a refusal, reports the device's own words, and fails the rollout without
+retrying (a refusal is deterministic; a transport failure is not).
+
+What an operator sees:
+
+```
+apply rejected on s1: apply on s1: the device rejected a command: % Refusing to remove a non-existent route
+```
+
+and the rollout then rolls back and holds the baseline assertions. If you are looking at a device by
+hand, remember that `configure terminal` + `-c <command>` exiting 0 proves nothing on its own: read
+the output, or apply the intended state with `vdc` and let it verify.
+
+## Who may write to a device right now
+
+A rollout takes a lease on every device it will touch before it reads one, and releases it afterwards;
+`vdc lock` is the operator's half of that.
+
+```bash
+vdc lock list                                            # who holds what, expired ones included
+vdc lock take --device s1 --owner "maintenance:juan" --ttl 30m   # hold the fabric yourself
+vdc lock release --device s1 --owner "maintenance:juan"
+```
+
+Leases live in `/srv/vdc/leases/<device>.json` (the Proxmox pool, with the rest of the lab's state).
+Three things about them are worth knowing before an intervention:
+
+- A deployment that finds a device leased **refuses without reading or writing anything** and says
+  who holds it. Proved by hashing the devices' running configurations before and after
+  (`bin/verify-lease.sh`).
+- Only the owner can release, so a late release cannot free somebody else's lease. If a rollout died
+  and left one behind, `vdc lock list` shows it as `EXPIRED (takeable)` and the next deployment takes
+  it over, recording who had it.
+- The TTL is 15 minutes for a rollout. A wedged lease therefore self-heals, but not immediately: if
+  you need the fabric now, `vdc lock release --device X --owner <the holder printed by lock list>`.
+
 ## The merge-triggered deployment entry point
 
 ```bash

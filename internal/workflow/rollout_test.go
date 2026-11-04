@@ -19,6 +19,7 @@ type fake struct {
 	restoreCalls  int
 	applied       [][]string
 	failApplies   int
+	applyErr      error // returned by every apply, to model a device that refuses a command
 	sessions      []devices.BGPSession
 	rib           []string
 	onApply       func(f *fake)
@@ -43,6 +44,9 @@ func (f *fake) Snapshot(_ context.Context) (string, error) {
 
 func (f *fake) Apply(_ context.Context, cmds []string) error {
 	f.applyCalls++
+	if f.applyErr != nil {
+		return f.applyErr
+	}
 	if f.failApplies > 0 {
 		f.failApplies--
 		return errors.New("simulated apply failure")
@@ -127,6 +131,41 @@ func TestRolloutHappyPathAppliesCanaryThenRest(t *testing.T) {
 	}
 	if s1.restoreCalls != 0 || s2.restoreCalls != 0 {
 		t.Fatalf("no rollback expected on the happy path, got s1=%d s2=%d", s1.restoreCalls, s2.restoreCalls)
+	}
+}
+
+// A device-level rejection is deterministic: the same commands will be refused again. The engine must
+// therefore fail on the first refusal instead of retrying it, which is what a drill against the fabric
+// showed it doing: three identical refusals, a slower failure, and a noisier trail.
+func TestADeviceRejectionIsNotRetried(t *testing.T) {
+	s1, s2 := healthy("s1", "10.1.0.2"), healthy("s2", "10.1.0.1")
+	s1.applyErr = devices.ErrRejected
+
+	e := New([]devices.Device{s1, s2}, WithClock(fixedClock()), WithMaxRetries(3))
+	res, err := e.Run(context.Background(), twoDeviceChange())
+	if err == nil {
+		t.Fatal("a rejected apply must fail the rollout")
+	}
+	if s1.applyCalls != 1 {
+		t.Fatalf("the rejection was retried: %d apply attempt(s)", s1.applyCalls)
+	}
+	if res.Applied {
+		t.Fatalf("a rejected change must not be recorded as applied: %+v", res)
+	}
+	if s1.restoreCalls == 0 {
+		t.Fatal("a failed apply must still roll the device back")
+	}
+	if s2.applyCalls != 0 {
+		t.Fatalf("the run must stop at the canary, but s2 was applied %d time(s)", s2.applyCalls)
+	}
+	found := false
+	for _, ev := range res.Events {
+		if strings.Contains(ev.Message, "not retried") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("the trail must say the refusal was not retried: %+v", res.Events)
 	}
 }
 

@@ -29,6 +29,7 @@ import (
 
 	"github.com/juansanjose/virtual-datacenter/internal/devices"
 	"github.com/juansanjose/virtual-datacenter/internal/events"
+	"github.com/juansanjose/virtual-datacenter/internal/lease"
 	rollout "github.com/juansanjose/virtual-datacenter/internal/workflow"
 )
 
@@ -47,6 +48,45 @@ type Activities struct {
 	Intended string
 	// Quarantine is where quarantine markers live (empty means drift.DefaultQuarantineDir).
 	Quarantine string
+	// LeaseDir is where device leases live (empty means lease.DefaultDir).
+	LeaseDir string
+}
+
+// AcquireLeases takes the fabric's device leases for one rollout.
+//
+// This is the exclusion a deployment identity cannot provide: two *different* deployments of the same
+// fabric have different IDs, so nothing else would stop them from interleaving configuration commands
+// on one switch. The lease is taken before any device is read.
+func (a *Activities) AcquireLeases(ctx context.Context, owner string, ttl time.Duration, devs []string) error {
+	dir := a.LeaseDir
+	if dir == "" {
+		dir = lease.DefaultDir
+	}
+	got, err := lease.AcquireAll(dir, owner, ttl, devs, time.Now())
+	if err != nil {
+		// The refusal names the holder, which is the only useful form of "the fabric is busy".
+		return err
+	}
+	expires := time.Time{}
+	if len(got) > 0 {
+		expires = got[0].Expires
+	}
+	activity.GetLogger(ctx).Info("took the fabric leases", "owner", owner, "devices", devs, "expires", expires.UTC().Format(time.RFC3339))
+	return nil
+}
+
+// ReleaseLeases frees them. A failure here is reported rather than swallowed: a lease left behind
+// stops the next deployment until its TTL expires, and that is worth knowing immediately.
+func (a *Activities) ReleaseLeases(ctx context.Context, owner string, devs []string) error {
+	dir := a.LeaseDir
+	if dir == "" {
+		dir = lease.DefaultDir
+	}
+	if err := lease.Release(dir, owner, devs); err != nil {
+		return err
+	}
+	activity.GetLogger(ctx).Info("released the fabric leases", "owner", owner, "devices", devs)
+	return nil
 }
 
 func (a *Activities) device(name string) (devices.Device, error) {
@@ -184,6 +224,8 @@ type RolloutRequest struct {
 	Canary       string         `json:"canary,omitempty"`
 	MaxRetries   int            `json:"maxRetries,omitempty"`
 	VerifyWindow time.Duration  `json:"verifyWindow,omitempty"`
+	// LeaseTTL is how long this rollout may hold the fabric if it dies without releasing it.
+	LeaseTTL time.Duration `json:"leaseTtl,omitempty"`
 }
 
 // RolloutResult is the engine's result plus the workflow's own identity, so the
@@ -234,7 +276,33 @@ func RolloutWorkflow(ctx workflow.Context, req RolloutRequest) (RolloutResult, e
 	}
 	e := rollout.New(devs, opts...)
 
-	res, err := e.Run(wfContext{ctx: ctx}, req.Change)
+	// One writer per device, taken before anything reads a device and released after the rollout.
+	// Owner is the workflow ID, and it is stable across retries and replays, so a replayed workflow
+	// recognises its own lease instead of finding the fabric busy with itself.
+	owner := info.WorkflowExecution.ID
+	leaseCtx := workflow.WithActivityOptions(ctx, workflow.ActivityOptions{
+		StartToCloseTimeout: time.Minute,
+		RetryPolicy:         &temporal.RetryPolicy{MaximumAttempts: 1},
+	})
+	ttl := req.LeaseTTL
+	if ttl == 0 {
+		ttl = 15 * time.Minute
+	}
+	var res rollout.Result
+	var err error
+	if lerr := workflow.ExecuteActivity(leaseCtx, (*Activities).AcquireLeases, owner, ttl, req.Devices).Get(leaseCtx, nil); lerr != nil {
+		// The fabric is somebody else's right now. Report it as the outcome of this attempt rather
+		// than as an infrastructure failure: no device was read, and nothing needs cleaning up.
+		res.Skipped = true
+		res.Failures = []string{lerr.Error()}
+	} else {
+		res, err = e.Run(wfContext{ctx: ctx}, req.Change)
+		// Released before the event is written: holding the fabric while publishing a log line would
+		// keep the next deployment waiting for it.
+		if rerr := workflow.ExecuteActivity(leaseCtx, (*Activities).ReleaseLeases, owner, req.Devices).Get(leaseCtx, nil); rerr != nil {
+			res.Failures = append(res.Failures, "the fabric lease was not released: "+rerr.Error())
+		}
+	}
 	out := RolloutResult{Result: res, WorkflowID: info.WorkflowExecution.ID, RunID: info.WorkflowExecution.RunID}
 
 	// Report the outcome on the durable event path. Best effort by design, and

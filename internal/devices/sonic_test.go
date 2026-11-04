@@ -98,6 +98,39 @@ func TestSessionsParsesDowntimeStateNames(t *testing.T) {
 	}
 }
 
+// The drill that falsified the first version of looksLikeFailure: asked to remove a route that does
+// not exist, FRR prints its own message and exits 0. The transport therefore looks successful, and a
+// rollout was recorded as applied for a change the device had refused.
+func TestApplyFailsWhenTheDeviceRefusesACommandButVtyshExitsZero(t *testing.T) {
+	sc := &scripted{responses: map[string]string{
+		"-c configure terminal":               "",
+		"no ip route 10.55.55.0/24 blackhole": "% Refusing to remove a non-existent route\n",
+	}}
+	s := NewSonic("s1", "clab-netlab-s1").WithExecer(sc)
+
+	err := s.Apply(context.Background(), []string{"configure terminal", "no ip route 10.55.55.0/24 blackhole", "end"})
+	if err == nil {
+		t.Fatal("a refusal that vtysh exits 0 on must still be an error")
+	}
+	if !errors.Is(err, ErrRejected) {
+		t.Fatalf("a refusal must be ErrRejected, so callers do not retry it: %v", err)
+	}
+	if !strings.Contains(err.Error(), "Refusing to remove") {
+		t.Fatalf("the device's own words must survive into the error: %v", err)
+	}
+}
+
+// The other half of the rule, so it cannot be satisfied by failing everything: a device that says
+// nothing has accepted the commands.
+func TestApplySucceedsWhenTheDeviceSaysNothing(t *testing.T) {
+	sc := &scripted{responses: map[string]string{"-c configure terminal": ""}}
+	s := NewSonic("s1", "clab-netlab-s1").WithExecer(sc)
+
+	if err := s.Apply(context.Background(), []string{"configure terminal", "hostname s1", "end"}); err != nil {
+		t.Fatalf("a silent device is not a failure: %v", err)
+	}
+}
+
 func TestRestoreStripsVtyshBanner(t *testing.T) {
 	// The banner is what broke the first restore attempt: vtysh -f treats every
 	// line as configuration, so "Building configuration..." fails the whole file.

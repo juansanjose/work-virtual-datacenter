@@ -86,7 +86,7 @@ func (s *Sonic) Apply(ctx context.Context, commands []string) error {
 		return fmt.Errorf("apply on %s: %w: %s", s.name, err, firstLines(out, 5))
 	}
 	if looksLikeFailure(out) {
-		return fmt.Errorf("apply on %s: device reported an error: %s", s.name, firstLines(out, 5))
+		return fmt.Errorf("apply on %s: %w: %s", s.name, ErrRejected, firstLines(out, 5))
 	}
 	return nil
 }
@@ -120,7 +120,7 @@ func (s *Sonic) Restore(ctx context.Context, snapshot string) error {
 
 	out, err := s.vtysh(ctx, SessionArgs(cmds)...)
 	if looksLikeFailure(out) {
-		return fmt.Errorf("restore on %s: device rejected part of the snapshot: %s", s.name, firstLines(out, 5))
+		return fmt.Errorf("restore on %s: %w: %s", s.name, ErrRejected, firstLines(out, 5))
 	}
 	if err != nil {
 		return fmt.Errorf("restore on %s: %w: %s", s.name, err, firstLines(out, 3))
@@ -336,10 +336,22 @@ func (s *Sonic) exec(ctx context.Context, args ...string) (string, error) {
 	return s.execer.Exec(ctx, argv, "")
 }
 
+// looksLikeFailure reports whether the device refused something.
+//
+// The rule comes from FRR's own convention: every message it uses to reject a command starts with a
+// percent sign at the beginning of a line. The first version of this function matched a LIST of known
+// messages, and a drill falsified it within minutes: `no ip route 10.55.55.0/24 blackhole`, naming a
+// route that is not configured, makes FRR print
+//
+//	% Refusing to remove a non-existent route
+//
+// and exit 0. The list did not contain that sentence, so the transport reported success, the engine
+// logged "applied 3 command(s)", and a rollout was recorded as applied for a change the device had
+// refused. A rule derived from the device's convention does not need updating every time FRR learns a
+// new way to say no; a list of messages does.
 func looksLikeFailure(out string) bool {
-	lower := strings.ToLower(out)
-	for _, marker := range []string{"% unknown command", "% ambiguous command", "unknown command", "not running", "cannot find device", "invalid input"} {
-		if strings.Contains(lower, marker) {
+	for _, line := range strings.Split(out, "\n") {
+		if strings.HasPrefix(strings.TrimSpace(line), "% ") {
 			return true
 		}
 	}

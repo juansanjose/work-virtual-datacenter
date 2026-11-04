@@ -145,6 +145,9 @@ verify-python: ## prove the Python device adapter reaches the devices and agrees
 verify-deploy: ## prove the merge-triggered entry point: refusals, a deployment, and a replay
 	./bin/verify-deploy.sh
 
+verify-lease: ## prove the fabric lease: refusal without device contact, overlap, takeover
+	./bin/verify-lease.sh
+
 deploy-event: build ## deploy from a webhook event (needs --event/--signature; see docs/deployment.md)
 	@echo "usage: ./bin/vdc deploy --event EVENTS.json --signature-file SIG --secret-file /srv/vdc/webhook-secret [--dry-run] [--json]"
 

@@ -77,10 +77,15 @@ reviewed.
   implemented, and nothing here claims they passed. What runs instead is the inventory validator
   (`network/ansible/render.py`), the change validator in the rollout engine, the reviewed-bytes
   check, and the drift baseline.
-- **One change at a time is not enforced.** The workflow ID is per deployment, so replays and retries
-  are safe, but two *different* deployments targeting the same devices could run concurrently and
-  race. Serialization across changes needs a per-device lock or a single fabric-writer workflow, and
-  that is not built.
+- **One change at a time is enforced per device, not per fabric.** The deployment identity makes
+  replays safe; the *lease* makes two different deployments safe. A rollout takes `/srv/vdc/leases`
+  for every device it will touch before it reads one, and releases them when it is done, so two
+  deployments with different IDs and the same devices cannot interleave commands on a switch. What is
+  *not* enforced: a change whose device set only partly overlaps, or two changes that would each be
+  fine on their own but together are not (the lease is exclusion, not conflict detection), and a TTL
+  of 15 minutes means a rollout that dies wedges the fabric until then, unless an operator clears it.
+  The narrow window is recorded in `internal/lease/lease.go`: two processes taking over the *same
+  expired* lease at the same instant can both proceed.
 - **No metrics or dashboard.** The deployment record is JSON on stdout and the workflow history is in
   Temporal; there is no exported metric for "deployments refused", "deployments failed", or "time to
   converge".

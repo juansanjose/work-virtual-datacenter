@@ -58,7 +58,9 @@ the profiles this host can actually run, plus the evidence that they run.
 | `network/netlab/operator-ssh.j2` | the netlab step that makes the operator account able to drive FRR over SSH | live |
 | `docs/python-adapter.md` | what the adapter owns, what it deliberately does not, and the transport facts | current |
 | `docs/evidence/vdc-python-adapter.txt` | the SSH before/after, the cross-implementation agreement, and the Python write path converging a device | captured |
-| `internal/deploy/` + `vdc deploy` | the merge-triggered entry point: signed event, policy, reviewed-bytes and baseline checks, stable deployment identity | 14 unit tests + 16 checks |
+| `internal/deploy/` + `vdc deploy` | the merge-triggered entry point: signed event, policy, reviewed-bytes and baseline checks, stable deployment identity | 14 unit tests + 18 checks |
+| `internal/lease/` + `vdc lock` | one writer per device: taken by a rollout, visible to an operator, TTL-recoverable | 7 unit tests + 18 checks |
+| `docs/evidence/vdc-lease-and-refusal.txt` | the lease drill, and the device refusal the transport reported as success | captured |
 | `docs/deployment.md` | the entry point's policy, identity and order, and what still has to happen outside it | current |
 | `docs/evidence/vdc-deploy-entry.txt` | every refusal path, a real deployment, an idempotent replay, and the manifest-tamper hole it found | captured |
 | `docs/demos/exoscale-network-change.md` | use case 1's walkthrough, written against these artifacts rather than invented | current |

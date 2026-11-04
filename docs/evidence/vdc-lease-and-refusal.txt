@@ -1,0 +1,126 @@
+# One writer per device, and a refusal the transport called a success
+
+Run 2026-11-04 on servidor. Two things are recorded here, and the second one is why the first one's
+last check exists.
+
+## Part 1: the fabric lease (bin/verify-lease.sh, 11 steps)
+
+Proven: a lease an operator takes is visible to the rollouts; a rollout that finds the fabric leased
+refuses WITHOUT reading or writing a device (proved by hashing both devices' running configurations
+before and after, not by reading the message); a rollout does not steal an unexpired lease and cannot
+release somebody else's; after the release the fabric works again and a successful rollout leaves no
+lease behind; two *different* deployments of the same fabric cannot both hold it; an expired lease is
+taken over and the takeover names the previous owner; a change the device rejects fails at the canary,
+rolls back, and reports the device's own words; and the drill converges the fabric again on the way out.
+
+Three bugs in the drill itself, each worth keeping because the same mistake is easy to make again:
+
+1. The first version reused changes/add-prefix.yaml. A change ID that already has a completed
+   execution is a REPLAY: it returns the earlier outcome without starting a workflow, so it never
+   tries to take the fabric, and the check "the deployment refused" passed for the wrong reason. The
+   drill now generates fresh, unique change IDs.
+2. The drift injection in the deploy-entry drill added a static route that FRR silently refused, so
+   the baseline refusal was passing on drift left by an earlier drill. Injections now carry a positive
+   control: the drift must be visible in `vdc drift check` before the refusal is asserted.
+3. The lease drill changes a device on purpose and did not put it back, so the NEXT drill's baseline
+   check refused -- which looks like a fault in whatever ran second. Both drills now converge the
+   fabric through `vdc remediate` before returning.
+
+## Part 2: the device refusal that looked like success
+
+Found by step 10 of the lease drill, which asks the device to reject something. The rollout reported
+
+    applied 3 command(s) ... rollout complete     (applied=true)
+
+for a change the device had refused, because the check for a refusal was a LIST of known FRR messages
+and the device used a sentence that was not on it. The experiments, run directly against s1:
+
+    $ docker exec clab-netlab-s1 vtysh -c 'configure terminal' -c 'no ip route 10.55.55.0/24 blackhole' -c 'end'
+    % Refusing to remove a non-existent route
+    exit=0                                              <-- the transport says fine, the device says no
+
+    $ docker exec clab-netlab-s1 vtysh -c 'configure terminal' -c 'no ip route 10.1.0.0/30' -c 'end'
+    % Command incomplete: no ip route 10.1.0.0/30
+    exit=1                                              <-- why an exit-code check looked sufficient
+
+    $ docker exec clab-netlab-s1 vtysh -c 'no ip route 10.55.55.0/24 blackhole'
+    % Unknown command: no ip route 10.55.55.0/24 blackhole
+    exit=1
+
+The rule is now FRR's own convention -- a line starting with "% " is a refusal -- so a new FRR message
+does not need a new entry in a list. A refusal is also a sentinel (devices.ErrRejected) and is not
+retried, because the same commands will be refused again: the trail used to show three identical
+refusals and fail more slowly.
+
+After the fix, the same change produces:
+
+    apply rejected on s1: apply on s1: the device rejected a command: % Refusing to remove a non-existent route
+
+and the rollout rolls back, holds its baseline assertions, releases its lease, and reports failure.
+
+The Python adapter needs no output rule: it verifies by re-reading the configuration and comparing, so
+a refused command shows up as an intended line that is not there (measured: exit 2). That is a
+different mechanism with a different requirement -- the intended file has to contain the refused line.
+
+### The fix, on the live fabric
+
+    $ ./bin/vdc submit --change <change whose command s1 must refuse>
+    ... canary s1  the device rejected a command: % Refusing to remove a non-existent route
+    FAILURE: apply rejected on s1: ...
+    exit=2          (before the fix: exit=0, applied=true)
+
+## Part 3: the lease drill's raw log
+
+
+=== 0. build, worker, and this run's changes ===
+  PASS  bin/vdc built, worker restarted
+  PASS  generated fresh changes (run 1793794538)
+        no leases in /srv/vdc/leases
+
+=== 1. an operator takes the fabric ===
+        leased s1, s2 to maintenance:drill until 2026-11-04T12:20:42Z
+        s1     held     maintenance:drill since 2026-11-04T12:15:42Z, until 2026-11-04T12:20:42Z
+        s2     held     maintenance:drill since 2026-11-04T12:15:42Z, until 2026-11-04T12:20:42Z
+  PASS  the lease is visible
+
+=== 2-4. a deployment refuses, and does not touch a device ===
+        s1 before e48248a457588f42, s2 before ad5e861f31f1a635
+        leased by maintenance:drill since 2026-11-04T12:15:42Z (until 2026-11-04T12:20:42Z)
+  PASS  the deployment refused (exit 2)
+  PASS  the refusal names the holder
+  PASS  s1's running configuration is byte-identical
+  PASS  s2's running configuration is byte-identical
+
+=== 5. it did not steal the lease, and a foreign release is refused ===
+  PASS  the operator still holds it
+  PASS  a release by another owner is refused
+
+=== 6-7. after the release the fabric works, and a rollout leaks no lease ===
+        released s1, s2
+          canary-verify  s1     all assertions hold after the canary
+          final-verify          all assertions hold after the full rollout
+          done                  rollout complete
+  PASS  the deployment ran (exit 0)
+  PASS  no lease left behind after a successful rollout
+
+=== 8. two different deployments cannot both hold the fabric ===
+        attempt 1: c exit=2 d exit=0, refusals on a held lease: 1
+  PASS  the second deployment refused on the lease
+
+=== 9. an expired lease is taken over, and the takeover is recorded ===
+        s1     held     crashy-rollout since 2026-11-04T12:15:45Z, until 2026-11-04T12:15:47Z
+        leased s1 to deploy:drill-a until 2026-11-04T12:16:48Z
+        s1     held     deploy:drill-a since 2026-11-04T12:15:48Z, until 2026-11-04T12:16:48Z (taken over from crashy-rollout)
+  PASS  the takeover names the previous owner
+
+=== 10. a change the device rejects fails at the canary and rolls back ===
+        the device rejected a command: % Refusing to remove a non-existent route (type: wrapError, retryable: true): the device rejected a command
+  PASS  the rejected change failed (exit 2)
+  PASS  the device's own refusal is in the report
+  PASS  s1 was rolled back to its baseline
+  PASS  the failed rollout released the lease
+
+=== 11. the drill leaves the fabric converged ===
+  PASS  no drift: the next drill starts from the intended state
+
+fabric lease: 18 passed, 0 failed

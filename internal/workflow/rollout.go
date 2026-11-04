@@ -422,6 +422,13 @@ func (e *Engine) applyWithRetry(ctx context.Context, res *Result, stage Stage, s
 		}
 		last = err
 		e.event(res, stage, step.Device, fmt.Sprintf("apply attempt %d failed: %v", attempt, err))
+		// A device-level rejection is deterministic: the same commands will be refused again, so
+		// retrying only delays the failure and multiplies the evidence. A transport failure is not,
+		// and keeps its retries.
+		if errors.Is(err, devices.ErrRejected) {
+			e.event(res, stage, step.Device, "the device rejected a command, so this is not retried")
+			return fmt.Errorf("apply rejected on %s: %w", step.Device, err)
+		}
 	}
 	return fmt.Errorf("apply failed after %d attempt(s): %w", e.maxRetries+1, last)
 }

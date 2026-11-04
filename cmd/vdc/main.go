@@ -41,19 +41,41 @@ func usage() {
 	fmt.Fprint(os.Stderr, `vdc - virtual datacenter CLI
 
 usage:
+  # the fabric as it is, and a change run against it
   vdc fabric status [--inventory FILE]
   vdc verify        --change FILE [--inventory FILE]
   vdc rollout       --change FILE [--inventory FILE] [--canary DEVICE]
                     [--dry-run] [--json] [--max-retries N]
+  vdc session       --device DEVICE [--inventory FILE]   # one configuration session
 
-  # durable orchestration (Temporal). The worker owns the device drivers; submit
-  # starts the change as a workflow whose ID is the change ID, so a replayed
-  # submit returns the earlier execution's outcome instead of a second rollout.
+  # rendered artifacts, and the change they imply
+  vdc change-from-artifact [--manifest FILE] [--inventory FILE] [--out FILE]
+
+  # durable orchestration (Temporal). The worker owns the device drivers; a change
+  # becomes a workflow whose ID is the change ID, so a replayed submit returns the
+  # earlier execution's outcome instead of starting a second rollout.
   vdc worker        [--inventory FILE] [--address HOST:PORT] [--task-queue Q]
   vdc submit        --change FILE [--inventory FILE] [--canary DEVICE]
                     [--verify-window DUR] [--timeout DUR]
 
-exit codes: 0 ok, 1 error, 2 verification failed, 3 change failed validation
+  # the merge-triggered entry point: authenticate, decide, pin the artifacts to the
+  # commit, check the baseline, then deploy under the deployment identity
+  vdc deploy        --event FILE [--signature-file FILE] [--secret-file FILE]
+                    [--dry-run] [--json] [--allow-drift]
+
+  # who may write to a device right now (a rollout takes these itself)
+  vdc lock          list|take|release [--device DEVICE] [--owner WHO] [--ttl DUR]
+
+  # drift between the devices and the intended state
+  vdc drift         check|capture [--device DEVICE] [--inventory FILE]
+
+  # the durable event path
+  vdc events        tail [--subject SUBJECT]
+  vdc react         [--max N] [--max-attempts N] [--cooldown DUR]
+  vdc quarantine    list|show|clear [--device DEVICE]
+  vdc remediate     --device DEVICE [--inventory FILE]
+
+exit codes: 0 ok, 1 error, 2 verification failed, 3 refused (validation, policy or a held lease)
 `)
 }
 
@@ -93,6 +115,8 @@ func run(args []string) int {
 		return sessionCmd(args[1:])
 	case "deploy":
 		return deployCmd(args[1:])
+	case "lock":
+		return lockCmd(args[1:])
 	case "help", "-h", "--help":
 		usage()
 		return exitOK

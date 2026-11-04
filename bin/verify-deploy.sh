@@ -94,10 +94,18 @@ refusal tampered 3 "reviewed"
 cp "$BACKUP" "$MANIFEST"
 
 head1 "8. the baseline check refuses a fabric that already drifted"
-docker exec clab-netlab-s2 vtysh -c 'configure terminal' -c 'ip route 10.1.0.0/30 Null0' -c 'end' -c 'write memory' >/dev/null 2>&1
+# The injection has to be proved, not assumed. The first version of this check added a static route
+# and FRR silently refused it (exit 0, "% Refusing to remove a non-existent route"), so the check was
+# passing on drift an earlier drill had left behind. A fault injection without a positive control is a
+# check that cannot fail.
+docker exec clab-netlab-s2 vtysh -c 'configure terminal' -c 'router bgp 65002' -c 'neighbor 10.1.0.1 description drill-drift' -c 'end' -c 'write memory' >/dev/null 2>&1
+./bin/vdc drift check > "$TMP/drift.txt" 2>&1
+grep -q 'drill-drift' "$TMP/drift.txt" && ok "the injected drift is really there" || bad "the injected drift did not appear, so the refusal below would prove nothing"
+sed 's/^/        /' "$TMP/drift.txt"
 gen drifted --commit "$HEAD" --pr 42 --merged --base main
 refusal drifted 2 "baseline"
-docker exec clab-netlab-s2 vtysh -c 'configure terminal' -c 'no ip route 10.1.0.0/30 Null0' -c 'end' -c 'write memory' >/dev/null 2>&1
+./bin/vdc remediate --device s2 >/dev/null 2>&1
+if ./bin/vdc drift check >/dev/null 2>&1; then ok "the fabric is converged again before the deployment"; else bad "the fabric is still drifting, so the deployment below would prove nothing"; fi
 
 head1 "9. a valid merge event deploys the reviewed artifact"
 gen merged --commit "$HEAD" --pr 42 --merged --base main

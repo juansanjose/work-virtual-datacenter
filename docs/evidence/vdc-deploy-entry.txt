@@ -14,11 +14,16 @@ What is proven here:
 3. The bytes on disk must be the bytes in the commit the event names. Both halves are checked: the
    manifest against the commit, and the artifacts against the manifest.
 4. The baseline check refuses a fabric that has already drifted, because a change to a fabric that
-   is not where you think it is cannot be attributed to the change.
+   is not where you think it is cannot be attributed to the change. The drift is injected AND proved
+   present before the refusal is asserted: the first version of this check added a static route that
+   FRR silently refused (exit 0, "% Refusing to remove a non-existent route"), so the check was
+   passing on drift an earlier drill had left behind. A fault injection without a positive control is
+   a check that cannot fail.
 5. A valid merge event deploys the reviewed artifact, and the deployment's workflow ID IS its
    identity: deploy:<repo>:<commit>:<artifact revision>.
 6. Replaying the same event starts nothing ("already existed; nothing was started", exit 0) and the
    server holds exactly one execution for that deployment.
+7. The fabric is converged after the drill, so the next drill starts from the intended state.
 
 The bug this drill found in my own work: tampering with the MANIFEST deployed happily.
 
@@ -31,7 +36,7 @@ That is exactly the kind of hole a policy is supposed to close, and it is why th
 manifest itself first: it is the document that says which bytes were reviewed, so a manifest that is
 not in the commit is a claim without evidence. The refusal reads:
 
-    refused: artifacts/fabric-a/manifest.json differs from the version in commit d5a9b42e7277:
+    refused: artifacts/fabric-a/manifest.json differs from the version in commit fa6cd56696df:
     the manifest on disk is not the reviewed one
 
 ## Raw log
@@ -58,21 +63,26 @@ not in the commit is a claim without evidence. The refusal reads:
   PASS  wrongbranch refused
         refused: the event is a push to "refs/heads/topic", not to "refs/heads/main"
   PASS  push-topic refused
-        refused: superseded: the event names commit 000000000000 but the artifacts on disk come from d5a9b42e7277; re-render from the commit that merged them, or re-run the deployment for that commit
+        refused: superseded: the event names commit 000000000000 but the artifacts on disk come from fa6cd56696df; re-render from the commit that merged them, or re-run the deployment for that commit
   PASS  superseded refused
 
 === 7. the bytes on disk must be the bytes in the commit the event names ===
-        refused: artifacts/fabric-a/manifest.json differs from the version in commit d5a9b42e7277: the manifest on disk is not the reviewed one
+        refused: artifacts/fabric-a/manifest.json differs from the version in commit fa6cd56696df: the manifest on disk is not the reviewed one
   PASS  tampered refused
 
 === 8. the baseline check refuses a fabric that already drifted ===
+  PASS  the injected drift is really there
+        s2 drifted:
+          missing: neighbor 10.1.0.1 description s1
+          unexpected: neighbor 10.1.0.1 description drill-drift
         (re-render and reconcile first, or pass --allow-drift to document that you meant it)
   PASS  drifted refused
+  PASS  the fabric is converged again before the deployment
 
 === 9. a valid merge event deploys the reviewed artifact ===
         {
           "repository": "juansanjose/virtual-datacenter",
-          "commit": "d5a9b42e72777ec6b2e08296c844c11eba49bc76",
+          "commit": "fa6cd56696dfeb3db368631e2c1cef385cb0e877",
           "pullRequest": 42,
           "artifactRevision": "83c35d1+536f31682ed6",
           "artifacts": [
@@ -88,10 +98,10 @@ not in the commit is a claim without evidence. The refusal reads:
             }
           ],
           "changeId": "fabric-a/rendered-83c35d1-536f31682ed6",
-          "deploymentId": "deploy:juansanjose-virtual-datacenter:d5a9b42e7277:83c35d1-536f31682ed6",
-          "workflowId": "deploy:juansanjose-virtual-datacenter:d5a9b42e7277:83c35d1-536f3  PASS  deployment submitted (exit 0)
+          "deploymentId": "deploy:juansanjose-virtual-datacenter:fa6cd56696df:83c35d1-536f31682ed6",
+          "workflowId": "deploy:juansanjose-virtual-datacenter:fa6cd56696df:83c35d1-536f3  PASS  deployment submitted (exit 0)
   PASS  the record says applied
-  PASS  the workflow ID is the deployment identity (deploy:juansanjose-virtual-datacenter:d5a9b42e7277:83c35d1-536f31682ed6)
+  PASS  the workflow ID is the deployment identity (deploy:juansanjose-virtual-datacenter:fa6cd56696df:83c35d1-536f31682ed6)
   PASS  the fabric is converged afterwards
 
 === 10. replaying the same event starts nothing ===
@@ -99,4 +109,4 @@ not in the commit is a claim without evidence. The refusal reads:
   PASS  replay exits 0 (idempotent, not an error)
   PASS  exactly one workflow execution for that deployment
 
-deployment entry point: 16 passed, 0 failed
+deployment entry point: 18 passed, 0 failed
