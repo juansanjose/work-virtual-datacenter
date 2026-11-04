@@ -1,0 +1,59 @@
+# Fabric A reference (FRR) - BGP verification
+
+Run: 2026-11-04T00:35:50+00:00 on servidor (PVE 9.2.3, kernel 7.0.12-1-pve)
+Stack: containerlab 0.82.0, quay.io/frrouting/frr:10.2.1 (digest sha256:e47e67bd612030cb1bedee2bde85b73913f2ea021573b749deb21d94940f03c1)
+Command: bin/verify-frr-reference.sh
+
+```
+== containers ==
+  r1  running
+  r2  running
+== daemons ==
+  PASS  r1 bgpd running
+  PASS  r2 bgpd running
+== data plane (before blaming BGP) ==
+  PASS  r1 eth1 carries the /30
+  PASS  r2 eth1 carries the /30
+  PASS  r1 -> r2 ICMP over the clab link
+== r1 -> r2 ==
+  PASS  r1 session Established
+  PASS  r1 received 10.10.2.0/24 from r2
+== r2 -> r1 ==
+  PASS  r2 session Established
+  PASS  r2 received 10.10.1.0/24 from r1
+== prefix / path counts (from FRR's own summary line) ==
+  r1: Displayed 2 routes and 2 total paths
+  r2: Displayed 2 routes and 2 total paths
+
+RESULT: PASS
+```
+
+## Raw evidence: r1 (AS 65001) received RIB
+```
+Origin codes:  i - IGP, e - EGP, ? - incomplete
+RPKI validation codes: V valid, I invalid, N Not found
+
+     Network          Next Hop            Metric LocPrf Weight Path
+ *>  10.10.1.0/24     0.0.0.0                  0         32768 i
+ *>  10.10.2.0/24     10.20.0.2                0             0 65002 i
+
+Displayed 2 routes and 2 total paths
+```
+## Raw evidence: r2 (AS 65002) received RIB
+```
+Origin codes:  i - IGP, e - EGP, ? - incomplete
+RPKI validation codes: V valid, I invalid, N Not found
+
+     Network          Next Hop            Metric LocPrf Weight Path
+ *>  10.10.1.0/24     10.20.0.1                0             0 65001 i
+ *>  10.10.2.0/24     0.0.0.0                  0         32768 i
+
+Displayed 2 routes and 2 total paths
+```
+## Raw evidence: r1 bgp summary (PfxRcd proves inbound updates were accepted)
+```
+Neighbor        V         AS   MsgRcvd   MsgSent   TblVer  InQ OutQ  Up/Down State/PfxRcd   PfxSnt Desc
+10.20.0.2       4      65002         6         7        2    0    0 00:01:31            1        2 N/A
+
+Total number of neighbors 1
+```

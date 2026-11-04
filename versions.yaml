@@ -1,0 +1,115 @@
+# Pinned versions.
+#
+# Rule: nothing gets deployed from a value marked verified: false. Each entry
+# records HOW it was verified, because a version that was confirmed by reading a
+# registry digest is a different quality of fact from one confirmed by a running
+# process. Updated as gates clear, never in advance of them.
+
+host:
+  name: servidor
+  hypervisor: "Proxmox VE 9.2.3"
+  kernel: "7.0.12-1-pve"
+  cpus: 56
+  ram_gib_total: 125
+  ram_gib_available_measured: "8.5-10"      # blocks: concurrent lab + adopted cluster
+  storage:
+    lab_ssd:  { type: zfspool, total: "1.8TB", available: "1.66TB", verified: true }
+    local:    { type: dir,     available: "399GB", verified: true }
+    local_zfs: { type: zfspool, available: "399GB", verified: true }
+
+tooling:
+  docker:
+    version: "29.9.2"
+    verified: true
+    how: "docker --version on servidor"
+  containerlab:
+    version: "0.82.0"
+    verified: true
+    how: "installed from get.containerlab.dev; clab version; deployed a topology"
+  kubectl:
+    version: present
+    verified: true
+    how: "used against the adopted cluster"
+  helm:
+    version: present
+    verified: true
+    how: "helm list -A against the adopted cluster"
+  netlab:
+    version: TO-VERIFY
+    verified: false
+    note: "python 3.13.5 is PEP 668 externally-managed and pipx is absent; needs a venv before install"
+  ansible:
+    version: TO-VERIFY
+    verified: false
+
+# Fabric A / underlay
+network:
+  frr_image:
+    ref: "quay.io/frrouting/frr:10.2.1"
+    digest: "sha256:e47e67bd612030cb1bedee2bde85b73913f2ea021573b749deb21d94940f03c1"
+    verified: true
+    how: "docker pull + deployed as the Fabric A reference pair; bin/verify-frr-reference.sh passes"
+  sonic_vs_image:
+    ref: TO-VERIFY
+    verified: false
+    note: "sonicdev-microsoft.azurecr.io/docker-sonic-vs does not resolve anonymously from this host; no local image. Gate for the SONiC profile."
+
+# Adopted cluster (observed, not chosen)
+adopted_cluster:
+  kubeconfig: /root/kube/existing-cluster.conf
+  kubernetes:
+    cp: "v1.36.5"
+    workers: "v1.36.2"
+    verified: true
+    how: "kubectl get nodes -o wide"
+    consequence: "serves resource.k8s.io/v1, so DRANET/GPU-DRA can target this cluster"
+  cni:
+    name: calico
+    verified: true
+  storageclass:
+    present: false
+    verified: true
+    how: "kubectl get sc -> No resources found"
+    consequence: "no dynamic PVs: Temporal SQLite, JetStream file store and PVCs need a storage decision first"
+  releases:
+    cert-manager:   { chart: "cert-manager-v1.21.3",  app: "v1.21.3", verified: true }
+    gpu-operator:   { release: "gpu-operator-1782691915", chart: "gpu-operator-v26.3.3", app: "v26.3.3", verified: true }
+    slurm:          { chart: "slurm-1.2.4", ns: slurm, app: "26.05", verified: true }
+    slurm-operator: { chart: "slurm-operator-1.2.4", ns: slinky, app: "1.2.4", verified: true }
+
+# Hardware, with its owner today (Phase 0 finding, see docs/inventory.md)
+hardware:
+  t4_1: { id: "10de:1eb8", pci: "0000:3b:00.0", owner: "VM 101 (k8s-w1)", state: vfio_pci, verified: true }
+  t4_2: { id: "10de:1eb8", pci: "0000:d8:00.0", owner: host, driver: "615.71.09", vram_mib: 15360, verified: true }
+  connectx5: { id: "15b3:1017", pci: "0000:5e:00.0", owner: "VM 102 (k8s-w2)", state: vfio_pci, verified: true,
+               note: "no host-side mlx5 exists, so host-to-host verbs testing has no endpoint yet" }
+  i350: { id: "8086:1521", pci: ["0000:01:00.0", "0000:01:00.1"], verified: true }
+  x520_82599: { id: "8086:10fb", pci: ["0000:19:00.0", "0000:19:00.1"], owner: "host / VM 121", verified: true }
+
+# Software for the tracks, all still TO-VERIFY: the plan forbids guessing these,
+# and these are the exact places where the exported session had invented values.
+to_verify:
+  k3s: "target 1.36.x to match the adopted cluster's DRA-capable API"
+  kube-ovn: "pair the release-1.16 chart with the v1.16.15 image; v1.17.0 chart + image fails on --cert-manager-issuer-name"
+  nautobot: ""
+  netbox: ""
+  peering_manager: ""
+  temporal: "development server with file-backed SQLite, single instance"
+  nats: "JetStream, file storage, durable consumers"
+  kcli_ksushy: "test the KubeVirt provider against a real guest before any custom adapter"
+  kubevirt: ""
+  nico: "simulation-only site (Machine-a-Tron) first, guest-backed site second"
+  brave: ""
+  metal3_ironic: "evaluation candidate for Kubernetes-native provisioning"
+  atlahs: "pin spcl/atlahs with recursive submodules"
+  fake_gpu_operator: "run-ai/fake-gpu-operator, simulation profile only"
+  lustre: "TCP transport first; HPE CSI as static provisioning over a pre-created FS"
+  hpe_lustre_csi: "check the pinned Kubernetes compatibility matrix before use"
+  vllm: "first T4 baseline; choose model+precision against measured VRAM"
+  dynamo: "reviewed v1.6.0 matrix lists Ampere/Ada/Hopper/Blackwell, not Turing: experimental T4 only"
+  aicr: ""
+  nvcf: "control-plane sizing ~16 vCPU / 64 GiB per staging guidance; budget separately"
+  runai: "2.24 cluster services ~10 cores / 20 GiB / 50 GB; budget separately"
+  kai_scheduler: ""
+  kuberay: ""
+  hedgehog: "VLAB ~19 GiB RAM / 22 vCPU / 240 GB documented; budget separately from everything else"

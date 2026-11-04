@@ -1,0 +1,25 @@
+# This file MUST be in place before the image entrypoint (/usr/lib/frr/docker-start)
+# runs: the FRR image ships bgpd=no, and the entrypoint starts watchfrr from this
+# file at container start. An exec-time edit is too late (the daemon is already
+# not started), which is why it is bind-mounted rather than copied.
+zebra=yes
+bgpd=yes
+mgmtd=yes
+staticd=yes
+ospfd=no
+ospf6d=no
+ripd=no
+ripngd=no
+isisd=no
+pimd=no
+ldpd=no
+nhrpd=no
+eigrpd=no
+babeld=no
+sharpd=no
+pbrd=no
+bfdd=no
+fabricd=no
+vrrpd=no
+pathd=no
+watchfrr=yes

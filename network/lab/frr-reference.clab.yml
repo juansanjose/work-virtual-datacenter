@@ -1,0 +1,48 @@
+# Fabric A reference topology (FRR) -- deliberate baseline for Phase 2.
+#
+# Purpose: isolate topology / addressing / BGP faults without the SONiC variable.
+# SONiC remains the required fabric profile; this pair exists so that a failure
+# can be attributed to the topology (reproduced here) before blaming the SONiC
+# image or its netlab module coverage.
+#
+# Deploy:  clab deploy -t network/lab/frr-reference.clab.yml
+# Verify:  bin/verify-frr-reference.sh   (session up AND received RIB non-empty)
+# Destroy: clab destroy -t network/lab/frr-reference.clab.yml
+#
+# Three non-obvious requirements, all learned the hard way on 2026-11-04:
+#  1. /etc/frr is bind-mounted as a whole directory, not written at exec time.
+#     The FRR image's own entrypoint (/usr/lib/frr/docker-start) starts watchfrr
+#     from /etc/frr/daemons at container start, and it ships bgpd=no -- so an
+#     exec-time edit happens after bgpd was already left unstarted, and the
+#     container then reports "bgpd is not running" while the BGP config silently
+#     does nothing.
+#  2. `service integrated-vtysh-config` belongs in vtysh.conf, not frr.conf; a
+#     daemon parsing frr.conf rejects it ("No such command on config line N").
+#  3. The mounted files must be owned by frr:frr on the host (uid 100 / gid 101
+#     in this image: `docker run --rm --entrypoint getent quay.io/frrouting/frr:10.2.1 passwd frr`).
+#     Do the chown on the host, never in an exec: an exec that chowns and then
+#     runs `frrinit.sh reload` gets SIGKILLed (rc=137), the container restarts,
+#     and the restart destroys the veth endpoints containerlab just installed --
+#     which shows up much later as "No path to specified Neighbor" with eth1 gone.
+
+name: vdc-frr
+mgmt:
+  network: vdc-mgmt
+  ipv4-subnet: 172.30.30.0/24
+
+topology:
+  nodes:
+    r1:
+      kind: linux
+      image: quay.io/frrouting/frr:10.2.1
+      binds:
+        - frr/r1:/etc/frr
+    r2:
+      kind: linux
+      image: quay.io/frrouting/frr:10.2.1
+      binds:
+        - frr/r2:/etc/frr
+
+  links:
+    # r1:eth1 <-> r2:eth1, 10.20.0.0/30, eBGP 65001 <-> 65002.
+    - endpoints: ["r1:eth1", "r2:eth1"]

@@ -1,0 +1,60 @@
+# virtual-datacenter
+
+Practice environment for Go network automation and GPU infrastructure work
+(Exoscale network-change and Together AI inference-capacity requirements).
+
+`PLAN.md` is the full consolidated plan. This repository is its implementation:
+the profiles this host can actually run, plus the evidence that they run.
+
+## What is here now
+
+| Path | What it is | State |
+|---|---|---|
+| `PLAN.md` | consolidated plan (source of truth for scope) | imported 2026-11-04 |
+| `docs/inventory.md` | **verified** host/cluster/PCI/budget inventory | measured on servidor |
+| `docs/decisions.md` | governing decisions, including the ones the user set | current |
+| `inventory/lab.yaml` | machine-readable inventory (hosts, VMIDs, PCI, pools) | current |
+| `versions.yaml` | pinned versions, with a `verified` flag per entry | current |
+| `network/lab/frr-reference.clab.yml` | Fabric A reference topology (FRR pair) | **deployed and verified** |
+| `bin/verify-frr-reference.sh` | assertion script: session **and** received RIB | passing |
+| `docs/evidence/fabric-a-frr-bgp.txt` | captured evidence for the above | captured |
+
+Everything else in the plan is planned, not present. Nothing in this repository
+yet touches VMs 100-102, the running `k8s` cluster, or its GPU/Slurm workloads.
+
+## Design rules this repo follows
+
+1. **Centralized repository, independently runnable profiles.** One tree, but
+   every experiment is a profile that can be deployed and torn down on its own.
+   Centralizing is not the same as one permanently-running super-cluster.
+2. **Ownership is explicit.** The existing cluster (VMs 100-102) and its
+   GPU Operator, cert-manager and Slinky/Slurm installs are *adopted*, never
+   re-created. Lab capacity is disposable.
+3. **Assert the datapath, not the control plane.** A BGP session that is up can
+   carry zero routes; a NodeSet can hold a GPU while its queue is empty. Every
+   check in `bin/` asserts the observable effect, not the setup step.
+4. **No invented identifiers.** No image tag, chart URL or PCI address goes into
+   an executable file unverified. `versions.yaml` marks what has been confirmed.
+
+## Quick start
+
+```bash
+# Fabric A reference pairing (FRR), the baseline used to isolate topology
+# faults before the SONiC fabric is in play:
+clab deploy -t network/lab/frr-reference.clab.yml
+bin/verify-frr-reference.sh          # exits 0 only if routes were actually exchanged
+clab destroy -t network/lab/frr-reference.clab.yml
+```
+
+`bin/verify-frr-reference.sh` is deliberately not a "is it up" check: it fails if
+bgpd is not running, if the data-plane link is gone, if the session is not
+Established, or if the received RIB is empty. All four have been observed as
+separate failures on this host.
+
+## Known blockers
+
+See `docs/inventory.md` for measurement and `docs/decisions.md` for the ruling.
+The short version: this host has ~9-10 GiB RAM available while the pre-existing
+cluster (VMs 101/102) holds 96 GiB, so a lab cluster and that cluster cannot run
+at full size simultaneously. Hedgehog's documented VLAB mesh alone asks for
+~19 GiB. Capacity decisions come before component installs.
