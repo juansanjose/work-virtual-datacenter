@@ -81,7 +81,14 @@ starting a second rollout. Use a new change ID for a new rollout.
 make render            # validate the inventory, render it, install it as intended state
 make render-check      # do not write: exit 2 if the artifacts are stale
 make verify-render     # determinism, validation, diffs, staleness, rendered == running
+make change-from-artifact                       # manifest -> changes/rendered-<revision>.yaml
+./bin/vdc submit --change changes/rendered-<revision>.yaml   # deploy the reviewed artifact
 ```
+
+Removals are the exception to all of this: applying a configuration is additive, so a change
+generated from an artifact cannot take a line away. A removal goes in a hand-written change
+today (`changes/withdraw-link-prefix.yaml` is the worked example), and computing removals from
+the snapshot diff is the next piece of work. See `docs/rollout.md`.
 
 Details, including what validation catches and what is deliberately not implemented yet,
 are in `docs/rendering.md`. The short version: `inventory/fabric-a.yaml` is the source of

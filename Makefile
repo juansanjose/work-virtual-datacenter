@@ -133,6 +133,9 @@ render-check: ## exit 2 if the artifacts are stale relative to the inventory
 verify-render: ## prove determinism, validation, diffs and that the render matches the fabric
 	./bin/verify-render.sh
 
+change-from-artifact: build ## generate a change file from the rendered artifact manifest
+	./bin/vdc change-from-artifact --manifest artifacts/fabric-a/manifest.json
+
 quarantine-list: build ## devices taken out of automatic remediation
 	./bin/vdc quarantine list
 

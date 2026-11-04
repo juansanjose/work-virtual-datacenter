@@ -87,6 +87,8 @@ func run(args []string) int {
 		return quarantineCmd(args[1:])
 	case "drift":
 		return driftCmd(args[1:])
+	case "change-from-artifact":
+		return changeFromArtifactCmd(args[1:])
 	case "help", "-h", "--help":
 		usage()
 		return exitOK
@@ -130,6 +132,14 @@ func loadChange(path string) (workflow.Change, error) {
 	var ch workflow.Change
 	if err := yaml.Unmarshal(raw, &ch); err != nil {
 		return workflow.Change{}, fmt.Errorf("parse change %s: %w", path, err)
+	}
+	// A change generated from a rendered artifact is checked against that artifact here,
+	// where both the rollout and the submit path pass through: a change that claims to come
+	// from a reviewed artifact must not run if the artifact no longer matches. The failure is
+	// reported as a validation failure (exit 3) because that is what it is -- the change, as
+	// written, does not describe anything that can be deployed.
+	if err := workflow.VerifyProvenance(ch); err != nil {
+		return workflow.Change{}, fmt.Errorf("%w: %v", workflow.ErrValidation, err)
 	}
 	return ch, nil
 }
@@ -217,7 +227,9 @@ func verifyOnly(args []string) int {
 	ch, err := loadChange(*chPath)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "error:", err)
-		return exitError
+		// Through codeFor: a change that does not match the artifact it was generated from
+		// is a validation failure (exit 3), not a generic error, and callers script on it.
+		return codeFor(err)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
@@ -263,7 +275,9 @@ func rollout(args []string) int {
 	ch, err := loadChange(*chPath)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "error:", err)
-		return exitError
+		// Through codeFor: a change that does not match the artifact it was generated from
+		// is a validation failure (exit 3), not a generic error, and callers script on it.
+		return codeFor(err)
 	}
 
 	opts := []workflow.Option{workflow.WithMaxRetries(*retries), workflow.WithVerifyWindow(*window)}

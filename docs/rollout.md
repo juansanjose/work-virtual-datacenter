@@ -138,15 +138,70 @@ failures (the caller's mistake) *do* fail the workflow, so they are unmissable.
 development/testing, and nothing here is a production deployment claim. Activity
 retry policy is deliberately `MaximumAttempts: 1` so that retries live in the
 engine and every attempt appears in the evidence trail instead of being hidden by
-Temporal. Signals/queries, the NATS/JetStream event path and drift detection are
-not wired yet.
+Temporal. Signals and queries are not wired. The NATS/JetStream event path and drift
+detection are (`docs/events.md`); this document is about the rollout itself. A change does
+not have to be hand-written either: see "Changes generated from a rendered artifact" below.
 
 ## Try it
 
 ```bash
 make build                                   # bin/vdc
-make test-go                                 # 19 unit tests
+make test-go                                 # the Go unit tests
 make vdc-status                              # live state, read from the inventory
 make vdc-rollout                             # the happy path (canary + peer RIB assertion)
 make vdc-drill                               # the failed canary: rollback + baseline check
 ```
+
+## Changes generated from a rendered artifact
+
+A change does not have to be a hand-written command list. `vdc change-from-artifact` reads
+the artifact manifest and writes the change for you:
+
+```bash
+make render                                    # inventory -> artifact (and intended state)
+./bin/vdc change-from-artifact --manifest artifacts/fabric-a/manifest.json
+./bin/vdc submit --change changes/rendered-<revision>.yaml
+```
+
+- **Steps** are the rendered configuration for each device, transformed into one vtysh
+  configuration session by the same function the restore path uses, so "how to apply a
+  configuration" has exactly one implementation.
+- **Assertions** come from the inventory: every BGP session the device is supposed to have
+  must be established again. The file is reviewable, so a reviewer adds whatever else the
+  specific change needs.
+- **Provenance** records the manifest, the input revision and a sha256 per device, verified
+  at load time by both `rollout` and `submit`: an artifact edited after rendering, or a change
+  generated from a different revision, exits 3 instead of deploying. The reviewed bytes are
+  what gets applied, so a mismatch must stop the rollout rather than quietly apply whatever is
+  on disk at the moment it runs.
+- **Replay** is safe for free: the change ID is derived from the revision and the workflow ID
+  from the change ID, so submitting the same change twice yields one execution and the second
+  submission says `already has a workflow ...; not submitting again`.
+
+A change pinned to an older revision is not deployable while the artifacts have moved on,
+deliberately: regenerating from the current revision produces a new change ID, which is a new
+deployment, which is what is wanted.
+
+### Known limitation: applying is additive
+
+Applying a configuration does not remove lines the device holds and the artifact does not.
+Reverting the inventory converges the artifacts and the intended state, and the device keeps
+the extra line: measured, deploying the reverted artifact reported `applied=true` while drift
+still reported `unexpected: network 10.1.0.0/30`.
+
+Until removals are computed from the snapshot the rollout already takes (with an explicit rule
+for which lines are safe to negate, and assertions on the result), a removal is stated in a
+hand-written change where a human can review it. `changes/withdraw-link-prefix.yaml` is
+exactly that, and it converged the device back to the inventory.
+
+## Evidence
+
+- `docs/evidence/vdc-artifact-change.txt`: the whole cycle, raw, including both tamper
+  refusals, the peer's BGP table gaining the prefix, the replay refusal, and the demonstration
+  that deploying the reverted artifact does not remove the extra line.
+
+## Not proven here
+
+An artifact-generated change whose canary fails has not been exercised; the earlier canary
+drill used a hand-written change. The rollback path is the same code, but that is an argument,
+not evidence.

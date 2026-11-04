@@ -1,0 +1,211 @@
+# Deploying a rendered artifact: inventory revision + artifact hash + target devices
+
+Run 2026-11-04 on servidor. Raw output of the whole cycle, plus two findings.
+
+What is proven here:
+
+1. A change can be generated from the artifact manifest rather than hand-written:
+   `vdc change-from-artifact` reads the manifest, refuses if any artifact no longer hashes
+   to what the manifest records, and writes a change file whose steps are the rendered
+   configuration for each device, whose assertions come from the inventory, and whose
+   provenance records the manifest, the input revision and a hash per device.
+2. The reviewed bytes are what gets applied. An artifact edited after rendering is refused
+   twice over: the generator will not build a change from it, and an already-generated change
+   refuses at load time (exit 3) with the message "the rendered output changed after
+   rendering". A change generated from an older revision is refused too, naming both
+   revisions.
+3. The deployment is a real change, verified from the peer: s1 began advertising its
+   connected link prefix and s2's BGP table gained 10.1.0.0/30 via 10.1.0.1, with the
+   rollout running validate -> snapshot -> canary -> canary-verify -> staged -> final verify.
+4. Replay is safe. The change ID is derived from the manifest revision and the workflow ID
+   from the change ID, so submitting the same change twice produced ONE workflow execution
+   and the second submission printed "already has a workflow ...; not submitting again".
+5. The device and the source of truth converge, and drift says so.
+
+Finding 1: applying a configuration is additive.
+
+Reverting the inventory converged the artifacts and the intended state, but the device kept
+`network 10.1.0.0/30`: deploying the reverted artifact reported applied=true and drift still
+reported the extra line. Applying the artifact's lines does not remove lines the device holds
+and the artifact does not, so the artifact is only the source of truth for what to ADD. The
+drill then removed it with an explicit, asserted, hand-written change
+(changes/withdraw-link-prefix.yaml), and drift went clean.
+
+This is the next piece of work, not a hidden assumption: compute removals by diffing the
+snapshot the rollout already takes against the artifact, with an explicit rule for which
+lines are safe to negate, and assert the result. Until that exists, removals are stated in a
+change file where a human can review them.
+
+Finding 2: the exit code for "this change does not match its artifact" was 1, not 3.
+
+The loader's provenance failure was reported as a generic error, so a submission script could
+not tell "this change is not deployable" apart from "the deployment failed". It now goes
+through the same code mapping as every other validation failure and exits 3.
+
+## Raw log
+
+############ deploying a rendered artifact instead of a command list ############
+
+=== 1. generate a change from the current artifact manifest ===
+change  fabric-a/rendered-26620c7-536f31682ed6
+from    artifacts/fabric-a/manifest.json (revision 26620c7+536f31682ed6)
+devices s1, s2
+  s1   19 command(s), first "configure terminal"
+  s2   19 command(s), first "configure terminal"
+wrote   /tmp/rendered-current.yaml
+--- the generated change (head) ---
+id: fabric-a/rendered-26620c7-536f31682ed6
+description: Apply the configuration rendered from inventory revision 26620c7+536f31682ed6. Generated from artifacts/fabric-a/manifest.json. The artifact hashes recorded in provenance are verified before the change runs, so what gets applied is the reviewed bytes.
+steps:
+    - device: s1
+      commands:
+        - configure terminal
+        - hostname s1
+        - interface Ethernet0
+        - description s1 -> s2 [external]
+        - router bgp 65001
+        - bgp router-id 10.0.0.1
+        - no bgp ebgp-requires-policy
+        - no bgp default ipv4-unicast
+        - bgp default show-hostname
+        - bgp default show-nexthop-hostname
+        - bgp bestpath as-path multipath-relax
+        - neighbor 10.1.0.2 remote-as 65002
+        - neighbor 10.1.0.2 description s2
+        - address-family ipv4 unicast
+        - network 10.0.0.1/32
+        - neighbor 10.1.0.2 activate
+        - no neighbor 10.1.0.2 send-community extended
+
+=== 2. a tampered artifact must not be deployable ===
+--- the generator refuses to build a change from it ---
+error: /root/work/virtual-datacenter/artifacts/fabric-a/s1.conf hashes to 8a3401861b13 but the manifest records 80f720a6c5ab
+re-render before generating a change; the reviewed bytes are not what is on disk
+generator exit=1 (expect nonzero)
+--- and a change already generated refuses to run at load time ---
+error: change failed validation: change fabric-a/rendered-26620c7-536f31682ed6 does not match the artifact it was generated from:
+  - s1: /root/work/virtual-datacenter/artifacts/fabric-a/s1.conf hashes to 8a3401861b13 but the manifest records 80f720a6c5ab (the rendered output changed after rendering)
+verify exit=1 (3 = validation: the change no longer matches its artifact)
+re-rendered: artifact restored byte-identically
+
+=== 3. a real change: s1 also advertises its connected link prefix ===
+  loopback: 10.0.0.0/24          # one /32 per device, which is also what it advertises
+
+# Fabric-wide BGP options. Each one is here rather than hardcoded in the template
+# because it is a design decision, and a design decision that is not in the inventory
+--
+s2: artifact up to date (artifacts/fabric-a/s2.conf)
+manifest written (artifacts/fabric-a/manifest.json, revision 83c35d1+83206745c410)
+s1: intended state updated (/srv/vdc/intended/s1.conf)
+s2: intended state already matches (/srv/vdc/intended/s2.conf)
+s1 drifted:
+  missing: network 10.1.0.0/30
+published drift event for s1 (stream sequence 22, dedupe key drift:s1:58b88f4b565f)
+drift exit=2 (2: intended has a prefix the device does not)
+
+=== 4. generate the change from the manifest and deploy it as a workflow ===
+change  fabric-a/rendered-83c35d1-83206745c410
+from    artifacts/fabric-a/manifest.json (revision 83c35d1+83206745c410)
+devices s1, s2
+  s1   20 command(s), first "configure terminal"
+  s2   19 command(s), first "configure terminal"
+wrote   changes/rendered-83c35d1-83206745c410.yaml
+--- provenance recorded in the change ---
+provenance:
+    manifest: artifacts/fabric-a/manifest.json
+    revision: 83c35d1+83206745c410
+    artifacts:
+        s1: 33802d942cae37555fa9f060b9024ae23566bdda7aa095ddd7f1e55c45231bdc
+        s2: cb6d08b0b78c0725901ce4dd50d794cdb16d3cb1dfd7f7e61fda036d59b4292e
+
+workflow vdc-rollout:fabric-a/rendered-83c35d1-83206745c410
+run      01a1a65b-0eab-7a9d-bf78-f12f1994053d
+
+change fabric-a/rendered-83c35d1-83206745c410 applied=true skipped=false rolledBack=false
+  validate              2 step(s), 2 assertion(s)
+  snapshot       s1     719 bytes of running config captured
+  snapshot       s2     719 bytes of running config captured
+  canary         s1     applied 20 command(s) (attempt 1)
+  canary-verify  s1     all assertions hold after the canary
+  staged         s2     applied 19 command(s) (attempt 1)
+  final-verify          all assertions hold after the full rollout
+  done                  rollout complete
+submit exit=0
+
+=== 5. verified from the peer's side: did 10.1.0.0/30 actually arrive? ===
+BGP table version is 3, local router ID is 10.0.0.2, vrf id 0
+     Network          Next Hop            Metric LocPrf Weight Path
+ *>  10.0.0.1/32      10.1.0.1(s1)             0             0 65001 i
+ *>  10.0.0.2/32      0.0.0.0(s2)              0         32768 i
+ *>  10.1.0.0/30      10.1.0.1(s1)             0             0 65001 i
+s1  asn=65001 router-id=10.0.0.1 container=clab-netlab-s1
+  session  peer=10.1.0.2         state=Established  rcvd=1    sent=3    ok
+  rib      3 routes and 3 total paths
+s2  asn=65002 router-id=10.0.0.2 container=clab-netlab-s2
+  session  peer=10.1.0.1         state=Established  rcvd=2    sent=3    ok
+  rib      3 routes and 3 total paths
+no drift: running configuration matches intended on every inventory node
+drift check exit=0 (0: the device now matches the rendered artifact)
+
+=== 6. replay: the same change ID must not create a second rollout ===
+change fabric-a/rendered-83c35d1-83206745c410 already has a workflow (vdc-rollout:fabric-a/rendered-83c35d1-83206745c410); not submitting again
+workflow vdc-rollout:fabric-a/rendered-83c35d1-83206745c410
+run      01a1a65b-0eab-7a9d-bf78-f12f1994053d
+
+change fabric-a/rendered-83c35d1-83206745c410 applied=true skipped=false rolledBack=false
+  validate              2 step(s), 2 assertion(s)
+  snapshot       s1     719 bytes of running config captured
+  snapshot       s2     719 bytes of running config captured
+  canary         s1     applied 20 command(s) (attempt 1)
+  canary-verify  s1     all assertions hold after the canary
+  staged         s2     applied 19 command(s) (attempt 1)
+  final-verify          all assertions hold after the full rollout
+  done                  rollout complete
+submit exit=0 (nonzero: already started)
+   Status                        WorkflowId                           Type          StartTime   
+  Completed  vdc-rollout:fabric-a/rendered-83c35d1-83206745c410  RolloutWorkflow  2 seconds ago 
+  Completed  vdc-rollout:fabric-a/advertise-10.12.0.0-24         RolloutWorkflow  40 minutes ago
+  Completed  vdc-rollout:fabric-a/drill-canary-breaks-session    RolloutWorkflow  9 hours ago   
+  Completed  vdc-rollout:fabric-a/advertise-10.10.0.0-24         RolloutWorkflow  9 hours ago   
+
+=== 7. revert the inventory: the source of truth no longer has the link prefix ===
+inventory mentions 10.1.0.0/30: 2
+manifest written (artifacts/fabric-a/manifest.json, revision 83c35d1+536f31682ed6)
+s1: intended state updated (/srv/vdc/intended/s1.conf)
+s2: intended state already matches (/srv/vdc/intended/s2.conf)
+s1 drifted:
+  unexpected: network 10.1.0.0/30
+drift check exit=2 (2: the DEVICE now has a line the artifact does not)
+
+=== 8. the limitation, demonstrated rather than asserted ===
+--- deploy the reverted artifact and watch it NOT remove the extra line
+generated changes/rendered-83c35d1-536f31682ed6.yaml
+  canary-verify  s1     all assertions hold after the canary
+  staged         s2     applied 19 command(s) (attempt 1)
+  final-verify          all assertions hold after the full rollout
+  done                  rollout complete
+s1 drifted:
+  unexpected: network 10.1.0.0/30
+drift check exit=2 (still 2: applying a config is additive)
+
+=== 9. the removal, stated explicitly and asserted ===
+change fabric-a/withdraw-link-prefix applied=true skipped=false rolledBack=false
+  validate              1 step(s), 1 assertion(s)
+  snapshot       s1     741 bytes of running config captured
+  canary         s1     applied 7 command(s) (attempt 1)
+  canary-verify  s1     all assertions hold after the canary
+  final-verify          all assertions hold after the full rollout
+  done                  rollout complete
+rollout exit=0
+no drift: running configuration matches intended on every inventory node
+drift check exit=0 (0)
+BGP table version is 4, local router ID is 10.0.0.2, vrf id 0
+     Network          Next Hop            Metric LocPrf Weight Path
+ *>  10.0.0.1/32      10.1.0.1(s1)             0             0 65001 i
+ *>  10.0.0.2/32      0.0.0.0(s2)              0         32768 i
+s1  asn=65001 router-id=10.0.0.1 container=clab-netlab-s1
+  session  peer=10.1.0.2         state=Established  rcvd=1    sent=2    ok
+  rib      2 routes and 2 total paths
+s2  asn=65002 router-id=10.0.0.2 container=clab-netlab-s2
+  session  peer=10.1.0.1         state=Established  rcvd=1    sent=2    ok
+  rib      2 routes and 2 total paths

@@ -105,21 +105,12 @@ func (s *Sonic) Apply(ctx context.Context, commands []string) error {
 // that configuration, and a rollback that silently rolls nothing back is worse
 // than no rollback at all. The comparison below is what caught the `-f` failure.
 func (s *Sonic) Restore(ctx context.Context, snapshot string) error {
-	lines := configLines(snapshot)
-	if len(lines) == 0 {
+	cmds := ConfigSessionCommands(snapshot)
+	if len(cmds) == 0 {
 		return fmt.Errorf("restore on %s: snapshot contained no configuration lines", s.name)
 	}
-	args := []string{"-c", "configure terminal"}
-	for _, l := range lines {
-		switch l {
-		case "configure terminal", "end", "exit", "exit-address-family":
-			continue // context management is ours, not the snapshot's
-		}
-		args = append(args, "-c", l)
-	}
-	args = append(args, "-c", "end", "-c", "write memory")
 
-	out, err := s.vtysh(ctx, args...)
+	out, err := s.vtysh(ctx, SessionArgs(cmds)...)
 	if looksLikeFailure(out) {
 		return fmt.Errorf("restore on %s: device rejected part of the snapshot: %s", s.name, firstLines(out, 5))
 	}

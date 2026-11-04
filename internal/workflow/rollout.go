@@ -66,6 +66,9 @@ type Change struct {
 	// BGP needed about 90 seconds after a restore to come back, which is exactly
 	// the window in which "rolled back" would otherwise look like "healthy".
 	RollbackAssertions []Assertion `yaml:"rollbackAssertions,omitempty" json:"rollbackAssertions,omitempty"`
+	// Provenance is set when this change was generated from a rendered artifact. It is
+	// verified before the change runs; see VerifyProvenance.
+	Provenance *Provenance `yaml:"provenance,omitempty" json:"provenance,omitempty"`
 }
 
 // Event is one thing that happened, in order.

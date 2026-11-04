@@ -49,6 +49,9 @@ the profiles this host can actually run, plus the evidence that they run.
 | `bin/verify-render.sh` | determinism, validation, diffs, staleness, and that the render matches the fabric | 11/11 pass |
 | `docs/rendering.md` | the pipeline, the shared significance rule and the limits | current |
 | `docs/evidence/vdc-rendering.txt` | the proof script's output and the change loop, plus the failures found | captured |
+| `vdc change-from-artifact` + `internal/render/` | turns an artifact manifest into a change file with verified provenance | live |
+| `internal/workflow/provenance.go` | refuses a change that no longer matches the artifact it was generated from | 5 unit tests + live |
+| `docs/evidence/vdc-artifact-change.txt` | tamper refusals, a real prefix deployed and verified at the peer, replay refusal, the additive limitation | captured |
 | `docs/evidence/vdc-reaction-remediation.txt` | drift repaired, remediation quarantined after bounded attempts, duplicate reaction refused | captured |
 | `recovered/`, `docs/recovery.md` | config read out of the five stopped lab VMs (no VM started) | done |
 | `bin/inspect-stopped-vm-disk.sh` | zfs snapshot + read-only clone inspection helper | done |

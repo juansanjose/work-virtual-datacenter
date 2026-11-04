@@ -113,7 +113,10 @@ func submitCmd(args []string) int {
 	ch, err := loadChange(*chPath)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "error:", err)
-		return exitError
+		// Validation failures (including a change that no longer matches the artifact it was
+		// generated from) must exit 3, because a submission script needs to tell "this change
+		// is not deployable" apart from "the deployment failed".
+		return codeFor(err)
 	}
 
 	c, err := client.Dial(client.Options{HostPort: *addr, Namespace: *ns})

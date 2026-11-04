@@ -1,0 +1,31 @@
+id: fabric-a/withdraw-link-prefix
+description: >-
+  Remove the link-prefix advertisement that the artifact-driven rollout added.
+
+  This file exists, and is hand-written, because removals have to be stated explicitly
+  today: a change generated from a rendered artifact applies that artifact's lines, and
+  applying a configuration does not remove lines the device holds but the artifact does not.
+  So reverting the inventory converges the intended state and the artifacts, but the
+  device keeps the extra line until something says `no`.
+
+  Computing removals from the snapshot the rollout already takes, with a rule for which
+  lines are safe to negate, is the next piece of work. Until then this is the honest shape:
+  an explicit, reviewable, asserted change rather than a tool that guesses.
+steps:
+  - device: s1
+    commands:
+      - configure terminal
+      - router bgp 65001
+      - address-family ipv4 unicast
+      - no network 10.1.0.0/30
+      - exit-address-family
+      - end
+      - write memory
+assertions:
+  - device: s1
+    kind: bgp-established
+    peer: 10.1.0.2
+rollbackAssertions:
+  - device: s1
+    kind: bgp-established
+    peer: 10.1.0.2

@@ -34,6 +34,7 @@ import json
 import pathlib
 import subprocess
 import sys
+from typing import cast
 
 try:
     import yaml
@@ -72,7 +73,9 @@ def as_network(value, field: str, errors: list[str]):
     if net.version != 4:
         errors.append(f"{field}: {value!r} is IPv6; this fabric is IPv4")
         return None
-    return net
+    # The cast is for type checkers: ipaddress returns a union, and the version check above
+    # is what makes it IPv4. This fabric is IPv4 by deliberately refusing anything else.
+    return cast(ipaddress.IPv4Network, net)
 
 
 def as_interface(value, field: str, errors: list[str]):
@@ -84,7 +87,7 @@ def as_interface(value, field: str, errors: list[str]):
     if addr.version != 4:
         errors.append(f"{field}: {value!r} is IPv6; this fabric is IPv4")
         return None
-    return addr
+    return cast(ipaddress.IPv4Interface, addr)
 
 
 def validate(inv: dict) -> None:
@@ -195,6 +198,10 @@ def validate(inv: dict) -> None:
         ifaces = node.get("interfaces") or []
         if not ifaces:
             errors.append(f"{where}: no interfaces declared")
+        # The address ranges this device actually owns. A device's own addresses are its
+        # loopback and its interfaces, and nothing else is a legitimate advertisement, so
+        # this is collected here and used by the advertise check below.
+        node_iface_nets: list = []
         for i, intf in enumerate(ifaces):
             f = f"{where}.interfaces[{i}]"
             if not intf.get("name"):
@@ -209,6 +216,7 @@ def validate(inv: dict) -> None:
                 continue
             if addr.network.prefixlen not in VALID_MASKS:
                 errors.append(f"{f}.ipv4 {addr} uses a /{addr.network.prefixlen}; point-to-point links are /30 or /31")
+            node_iface_nets.append(addr.network)
             if "underlay" in pools and not addr.ip in pools["underlay"]:
                 errors.append(f"{f}.ipv4 {addr.ip} is outside pools.underlay {pools['underlay']}")
             if str(addr) in iface_addrs:
@@ -219,16 +227,25 @@ def validate(inv: dict) -> None:
         advertise = node.get("advertise") or []
         if not advertise:
             errors.append(f"{where}: advertise is empty; the fabric would announce nothing")
+        # The device may only advertise what it holds. Both halves are checked: the prefix
+        # must be inside declared space at all, and it must be one of this device's own
+        # networks (its loopback /32 or one of its interfaces). Advertising something a
+        # device does not hold is how a blackhole gets published.
+        owned = ([lbif.network] if lbif is not None else []) + list(node_iface_nets)
         for i, value in enumerate(advertise):
             net = as_network(value, f"{where}.advertise[{i}]", errors)
             if net is None:
                 continue
-            if "loopback" in pools and not (net == pools["loopback"] or net.subnet_of(pools["loopback"])):
-                errors.append(f"{where}.advertise[{i}] {net} is outside pools.loopback {pools['loopback']}")
-            if lbif is not None and net != lbif.network:
+            if pools and not any(net == p or net.subnet_of(p) for p in pools.values()):
                 errors.append(
-                    f"{where}.advertise[{i}] is {net} but the device's loopback is {lbif.network}; "
-                    "advertising what the device does not own is how a blackhole gets published"
+                    f"{where}.advertise[{i}] {net} is not inside any declared pool "
+                    f"({', '.join(f'{k} {v}' for k, v in sorted(pools.items()))})"
+                )
+            if not any(net == o or net.subnet_of(o) for o in owned):
+                errors.append(
+                    f"{where}.advertise[{i}] is {net}, which this device does not own: its own "
+                    f"addresses are {[str(o) for o in owned]}. Advertising what a device does not "
+                    "hold is how a blackhole gets published"
                 )
 
         peers = node.get("peers") or []
