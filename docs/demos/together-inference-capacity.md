@@ -136,6 +136,21 @@ is a manifest away once a registry exists. That deviation is stated here rather 
   scale-up from zero re-downloads about 1 GB because the cache is an `emptyDir`. A `proxmox-nfs` claim for
   the weights is the obvious next improvement.
 
+## 3c. Failure, deletion and upgrade (plan items 5 and 7)
+
+`tests/acceptance/inference-capacity/failure-and-upgrade.sh`, 13/13
+(`docs/evidence/together-failure-and-upgrade.txt`):
+
+- **deletion during a failed operation**: a capacity whose model does not exist fails for real (restarts > 0),
+  and deleting it mid-failure removes the object, the Deployment, the Service and the pod, and leaves no
+  orphaned claim. The half a cluster cannot produce easily, a `Delete` that errors, is a unit test: the
+  finalizer is **not** released, `Reconcile` returns the error, and the object carries `DeleteFailed`.
+  Releasing a finalizer on a failed teardown turns capacity into an orphan nothing points at.
+- **a schema upgrade with live objects**: an optional field was added to the CRD while a Ready object
+  existed; the object kept its status and endpoint, accepted the new field, kept reconciling
+  (`generation 2`, `observedGeneration 2`), and survived the CRD being reverted (Kubernetes prunes the
+  now-unknown field, which is why that is asserted rather than assumed).
+
 ## 4. The honest boundary of the GPU claim
 
 A single T4 validates real inference and recovery within its capacity. Multi-worker GPU failover,

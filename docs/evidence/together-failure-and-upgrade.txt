@@ -1,0 +1,53 @@
+# Use case 2 plan items 5 and 7: deletion during failure, and a live schema upgrade (2026-11-04)
+
+Commands: tests/acceptance/inference-capacity/failure-and-upgrade.sh
+          go test ./internal/capacity/controller -run TestDeletionKeepsTheFinalizerWhenTeardownFails
+Result:   13 passed, 0 failed, plus the unit test below
+
+## the cluster-level run
+  
+  == A. a failed operation, deleted mid-failure ==
+    created inference/doomsday
+    PASS  the object is mid-operation and not Ready (phase Provisioning)
+    PASS  the backend really is failing, not merely slow (1 pod(s), phase: Running , restarts: 1)
+      deleting mid-failure:
+      requested deletion of inference/doomsday: the finalizer removes the backend before the object goes
+    PASS  the object was removed, so the finalizer was released after compensation
+    PASS  no Deployment left behind by the failed operation
+    PASS  no Service left behind
+    PASS  no pod left behind
+    PASS  no orphaned PersistentVolumeClaim
+  
+  == B. a schema upgrade with a live object ==
+    created inference/survivor
+    PASS  a live object exists with status (phase Ready, observedGeneration 1)
+    PASS  the simulator is labelled simulated: true, as it must be
+      applying a schema change while the object lives: adding an optional spec.notes string
+      customresourcedefinition.apiextensions.k8s.io/inferencecapacities.inference.vdc.example.com configured
+    PASS  the live object kept its status across the schema change (Ready/simulator://inference/survivor)
+    PASS  the object accepts the field the upgrade added
+    PASS  reconcile kept tracking generations after the upgrade (gen 2, observed 2)
+    PASS  the object still exists after the CRD was reverted
+  
+  failure and upgrade acceptance: 13 passed, 0 failed
+
+## the half a cluster cannot easily produce: teardown that fails
+  A backend whose Delete returns an error is tested in the controller's unit suite, because making a
+  real API server refuse a delete is more machinery than the property needs:
+    === RUN   TestDeletionKeepsTheFinalizerWhenTeardownFails
+    --- PASS: TestDeletionKeepsTheFinalizerWhenTeardownFails (0.00s)
+    PASS
+    ok  	github.com/juansanjose/virtual-datacenter/internal/capacity/controller	0.029s
+  What it asserts: Reconcile returns the error rather than swallowing it, the finalizer is NOT released,
+  and the object carries DeleteFailed. Releasing the finalizer on a failed teardown would turn the
+  capacity into an orphan that nothing points at and nothing cleans up.
+
+## three flaws this run found in its own harness
+  1. 'the backend is failing rather than waiting' passed while the pod was Running with 0 restarts:
+     that is not evidence of failure, it is evidence of not being asked. The check now requires a
+     restart count above zero or a non-Running phase, and reports the numbers it judged on.
+  2. the leftover-pod check counted a pod in Terminating as a survivor, so a healthy cleanup failed.
+     It now waits for the namespace to settle and judges what is actually left.
+  3. the first schema-upgrade attempt reverted the CRD while the object carried the field the upgrade
+     had added; Kubernetes prunes an unknown field, which is worth knowing and is why the object is
+     asserted to survive the revert explicitly.

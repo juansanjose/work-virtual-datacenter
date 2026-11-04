@@ -362,3 +362,63 @@ func TestServiceObjectiveJudgesTheRecordedLatency(t *testing.T) {
 		})
 	}
 }
+
+// failingBackend is a backend whose teardown fails, which is the case the finalizer exists to handle: an
+// object whose resources were NOT removed must not be forgotten, or its capacity becomes an orphan that
+// nothing points at and nothing cleans up.
+type failingBackend struct {
+	deletes int
+	err     error
+}
+
+func (f *failingBackend) Name() string { return "vllm" }
+func (f *failingBackend) Ensure(context.Context, backend.Request) (backend.State, error) {
+	return backend.State{Phase: "Provisioning"}, nil
+}
+func (f *failingBackend) Delete(context.Context, backend.Request) error {
+	f.deletes++
+	return f.err
+}
+
+func TestDeletionKeepsTheFinalizerWhenTeardownFails(t *testing.T) {
+	obj := capacityObject("qwen-small", 1, 1, 1, api.BackendVLLM)
+	obj.SetFinalizers([]string{api.Finalizer})
+	now := metav1.Now()
+	obj.SetDeletionTimestamp(&now)
+	dyn := newDynamic(obj)
+
+	failing := &failingBackend{err: fmt.Errorf("the API server refused the delete")}
+	r := &Reconciler{Dynamic: dyn, Adapters: Adapters{VLLM: failing}, Now: func() time.Time { return time.Now().UTC() }}
+
+	err := r.Reconcile(context.Background(), ns, "qwen-small")
+	if err == nil {
+		t.Fatal("a failed teardown must be reported, not swallowed: the caller has to retry it")
+	}
+	if failing.deletes != 1 {
+		t.Errorf("Delete called %d times, want 1", failing.deletes)
+	}
+	u, gerr := dyn.Resource(api.GVR).Namespace(ns).Get(context.Background(), "qwen-small", metav1.GetOptions{})
+	if gerr != nil {
+		t.Fatalf("the object vanished although teardown failed: %v", gerr)
+	}
+	found := false
+	for _, f := range u.GetFinalizers() {
+		if f == api.Finalizer {
+			found = true
+		}
+	}
+	if !found {
+		t.Error("the finalizer was released although the backend was not removed: the capacity is now an orphan")
+	}
+	conds, _, _ := unstructured.NestedSlice(u.Object, "status", "conditions")
+	sawFailure := false
+	for _, c := range conds {
+		m := c.(map[string]interface{})
+		if m["type"] == api.CondDeleted && m["status"] == "False" && m["reason"] == "DeleteFailed" {
+			sawFailure = true
+		}
+	}
+	if !sawFailure {
+		t.Error("no DeleteFailed condition: a failed compensation must be visible on the object")
+	}
+}

@@ -218,6 +218,9 @@ acceptance-inference-ray: ## the same contract served by Ray Serve through KubeR
 acceptance-inference-latency: ## a declared p95 objective, measured and enforced (9 checks, one model load)
 	tests/acceptance/inference-capacity/latency.sh
 
+acceptance-inference-failure: ## deletion mid-failure, a failed teardown, and a live CRD upgrade (13 checks, fast)
+	tests/acceptance/inference-capacity/failure-and-upgrade.sh
+
 inference-up: ## deploy vLLM on the T4, prove inference, kill the worker, prove it comes back
 	./bin/inference-backend-up.sh
 

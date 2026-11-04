@@ -23,6 +23,7 @@ behind it.
 | 12, use case 1 | Exoscale network change: NetBox to verified peer | `bin/netbox-routing-policy-drill.sh` 12/12 |
 | extra | Peering Manager profile, seeded with the fabric's peering | `docs/evidence/vdc-peering-manager.txt` |
 | 11 | Retirement: audited, and the decision to keep the archive recorded with its numbers | `bin/verify-retirement.sh` 61/61, `bin/retire-labs.sh` refuses the unvalidated, `docs/retirement.md` |
+| 12, use case 2 (failure/upgrade) | Deletion during a failed operation leaves nothing behind; a failed teardown keeps its finalizer; a live CRD schema upgrade preserves objects and status | `tests/acceptance/.../failure-and-upgrade.sh` 13/13, one controller unit test |
 | 12, use case 2 (latency) | A declared p95 objective, measured under a declared workload, recorded on the object, and enforced by the controller | `tests/acceptance/inference-capacity/latency.sh` 9/9, `docs/evidence/together-latency-objective.txt` |
 | 12, use case 2 (two backends) | The same contract served by vLLM and by Ray Serve through KubeRay, with KubeRay installed and pinned | `tests/acceptance/inference-capacity/ray.sh` 13/13, `docs/evidence/together-ray-backend.txt` |
 | 12, use case 2 | The declarative contract and its controller: submit, reconcile, serve, scale, refuse, survive a restart, delete | `tests/acceptance/inference-capacity/run.sh` 22/22, `docs/evidence/together-inference-capacity.txt` |
@@ -30,13 +31,13 @@ behind it.
 
 ## Next, in order (none of these need a decision from the user)
 
-1. **Phase 12, use case 2's remaining gaps.** Latency is measured and enforced, both backends serve, and
-   the ADR and walkthrough exist. Not done: an API/state upgrade exercise (there is one version by
-   design) and deletion *during* a failed operation (deletion is exercised on a healthy object only).
-2. **Phase 5/5A/5B, virtual bare metal.** Redfish against a real KubeVirt guest (`ksushy`), then the
+1. **Phase 5/5A/5B, virtual bare metal.** Redfish against a real KubeVirt guest, then the NVIDIA Infra
+   Controller and BRAVE profiles. This is the largest remaining block and it changes a cluster that is in
+   use, so it starts with a KubeVirt install and a guest, not with the profiles.
+2. **Phase 7, Lustre.** Redfish against a real KubeVirt guest (`ksushy`), then the
    NVIDIA Infra Controller and BRAVE profiles. Heavy: KubeVirt on the adopted cluster is a real change
    to a cluster that is in use (see the standing rules in `docs/operating-mode.md`).
-3. **Phase 7, Lustre.** HPE CSI with static provisioning over a pre-created filesystem. The host has
+ HPE CSI with static provisioning over a pre-created filesystem. The host has
    no Lustre today; this starts with deciding whether a lab filesystem is worth the disk.
 
 ## Gated: needs a decision that is not mine
