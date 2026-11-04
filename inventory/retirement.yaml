@@ -30,6 +30,7 @@ assets:
     backup_location: "ZFS snapshots lab-ssd/vm-<id>-disk-0@retire-20261104 and lab-ssd/vm-<id>-cloudinit@retire-20261104; VM config in recovered/vm-configs/"
     validation_required_before_delete: true
 
+    replacement_verified: "Fabric A BGP and Fabric B acceptance (docs/evidence/fabric-a-netlab-sonic-bgp.txt, docs/evidence/fabric-b-acceptance.txt); the kube-ovn configuration itself lives in /root/work/kube-ovn (git)"
   - id: 111
     name: kovn-w1
     state: stopped
@@ -45,6 +46,7 @@ assets:
     replacement: "reproducible from inventory/lab.yaml"
     backup_location: "ZFS snapshots lab-ssd/vm-<id>-disk-0@retire-20261104 and lab-ssd/vm-<id>-cloudinit@retire-20261104; VM config in recovered/vm-configs/"
     validation_required_before_delete: true
+    replacement_verified: "Fabric A BGP and Fabric B acceptance (docs/evidence/fabric-a-netlab-sonic-bgp.txt, docs/evidence/fabric-b-acceptance.txt); the kube-ovn configuration itself lives in /root/work/kube-ovn (git) and this lab is reproducible from inventory/lab.yaml, of which this VM is one member"
 
   - id: 112
     name: kovn-w2
@@ -59,6 +61,7 @@ assets:
     replacement: "reproducible from inventory/lab.yaml"
     backup_location: "ZFS snapshots lab-ssd/vm-<id>-disk-0@retire-20261104 and lab-ssd/vm-<id>-cloudinit@retire-20261104; VM config in recovered/vm-configs/"
     validation_required_before_delete: true
+    replacement_verified: "Fabric A BGP and Fabric B acceptance (docs/evidence/fabric-a-netlab-sonic-bgp.txt, docs/evidence/fabric-b-acceptance.txt); the kube-ovn configuration itself lives in /root/work/kube-ovn (git) and this lab is reproducible from inventory/lab.yaml, of which this VM is one member"
 
   - id: 113
     name: kovn-tor
@@ -78,6 +81,7 @@ assets:
     backup_location: "ZFS snapshots lab-ssd/vm-<id>-disk-0@retire-20261104 and lab-ssd/vm-<id>-cloudinit@retire-20261104; VM config in recovered/vm-configs/"
     validation_required_before_delete: true
 
+    replacement_verified: "docs/evidence/fabric-b-acceptance.txt: the netlab fabric now performs the BGP exercise that this row named as its condition for becoming a delete candidate"
   - id: 120
     name: kd-cp1
     state: stopped
@@ -154,3 +158,35 @@ archive:
   verify_command: "zfs list -t snapshot | grep -c retire-20261104"
   vm_configs: "recovered/vm-configs/vm-<id>-<name>.conf (7 files)"
   prerequisite_for_delete: true
+
+# ---------------------------------------------------------------------------------------------------
+# The Phase 11 decision (2026-11-04). The plan asks for this to be finished or for the reason to be
+# stated. This is the reason, with the measurement that supports it.
+decision:
+  taken: "2026-11-04"
+  verdict: "keep the archive, delete nothing"
+  audit: "bin/verify-retirement.sh, 61 checks, 0 failures (docs/evidence/vdc-retirement.txt)"
+  reclaimed_if_deleted: "26.08 GiB of thin volumes across all seven assets (12.36 the kube-ovn lab, 13.72 the DRA lab)"
+  pool_headroom: "1.54 TB available on lab-ssd"
+  why: >-
+    The VMs are stopped, so they cost no RAM and no CPU, and the whole archive occupies 26.08 GiB of a
+    pool with 1.54 TB free. Deleting them would buy about 1.6% of the pool and would lose the only
+    bootable copy of both labs: the ZFS snapshots that make the restore possible do not survive
+    destroying the volumes they belong to. The inventories' own rule is validation before deletion, and
+    half of the set is not validated: the DRA/KubeVirt lab (120-122) is replaced by a DRA capability
+    that exists on the adopted cluster but has not been exercised from this repository. Deleting the
+    half that IS validated (110-113) would leave an inventory that is half-migrated and half-archived,
+    which is more confusing than the state it replaces.
+  what_was_done_instead: >-
+    The archive stopped being a claim and became a check: 61 assertions that every asset, volume,
+    snapshot, captured configuration and claimed disk size still matches the host, that the captured
+    configurations are byte-identical to the live ones, that no VM on the host is unclassified, and
+    that the adopted cluster is still running. The audit is read-only, so it cannot repair what it
+    checks.
+  trigger_to_revisit:
+    - "a RAM or disk constraint that actually bites (the GPU phases need RAM, not disk)"
+    - "a DRA exercise running from this repository against the adopted cluster, which would validate 120-122"
+    - "a decision that the kube-ovn lab is no longer a useful fallback, which is the one thing 110-113 still are"
+  if_revisited: >-
+    bin/retire-labs.sh would do it: it refuses unless the audit passes and refuses any asset whose
+    replacement is not marked verified above, so the deletion cannot be separated from the evidence.

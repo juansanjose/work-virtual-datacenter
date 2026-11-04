@@ -209,6 +209,12 @@ peering-manager-sessions: ## derive the fabric's BGP sessions from Peering Manag
 verify-peering-manager: ## does Peering Manager drive the fabric, or only describe it? (12 checks)
 	./bin/verify-peering-manager-source.sh
 
+verify-retirement: ## audit the retirement archive against this host (read-only, 61 checks)
+	./bin/verify-retirement.sh
+
+retire-labs: ## what would be destroyed and what is refused; nothing is deleted without --apply
+	./bin/retire-labs.sh
+
 gates: ## list the open compatibility/availability gates
 	@echo "Open gates (see docs/inventory.md + versions.yaml):"
 	@echo "  1. RAM: VMs 101/102 hold 96 GiB -> the large GPU stacks (Hedgehog/run:ai/NVCF) have no room; never granted permission to shrink them"

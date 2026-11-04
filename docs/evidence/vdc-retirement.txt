@@ -1,0 +1,130 @@
+# Phase 11: the retirement audit and the decision (2026-11-04)
+
+Commands:  make verify-retirement   /   make retire-labs
+
+## 1. the audit, read-only, against this host
+  
+  == 1. every asset the inventory names still exists as a VM ==
+    PASS  110 kovn-cp1 exists
+    PASS  111 kovn-w1 exists
+    PASS  112 kovn-w2 exists
+    PASS  113 kovn-tor exists
+    PASS  120 kd-cp1 exists
+    PASS  121 kd-w1 exists
+    PASS  122 kd-w2 exists
+  
+  == 2. and every one of them is stopped ==
+    PASS  110 kovn-cp1 is stopped, as recorded
+    PASS  111 kovn-w1 is stopped, as recorded
+    PASS  112 kovn-w2 is stopped, as recorded
+    PASS  113 kovn-tor is stopped, as recorded
+    PASS  120 kd-cp1 is stopped, as recorded
+    PASS  121 kd-w1 is stopped, as recorded
+    PASS  122 kd-w2 is stopped, as recorded
+  
+  == 3. the disk and cloud-init volumes it names exist on the pool ==
+    PASS  volume lab-ssd/vm-110-disk-0 exists
+    PASS  volume lab-ssd/vm-110-cloudinit exists
+    PASS  volume lab-ssd/vm-111-disk-0 exists
+    PASS  volume lab-ssd/vm-111-cloudinit exists
+    PASS  volume lab-ssd/vm-112-disk-0 exists
+    PASS  volume lab-ssd/vm-112-cloudinit exists
+    PASS  volume lab-ssd/vm-113-disk-0 exists
+    PASS  volume lab-ssd/vm-113-cloudinit exists
+    PASS  volume lab-ssd/vm-120-disk-0 exists
+    PASS  volume lab-ssd/vm-120-cloudinit exists
+    PASS  volume lab-ssd/vm-121-disk-0 exists
+    PASS  volume lab-ssd/vm-121-cloudinit exists
+    PASS  volume lab-ssd/vm-122-disk-0 exists
+    PASS  volume lab-ssd/vm-122-cloudinit exists
+  
+  == 4. each asset has both snapshots under @retire-20261104 ==
+    PASS  snapshot lab-ssd/vm-110-disk-0@retire-20261104 exists
+    PASS  snapshot lab-ssd/vm-110-cloudinit@retire-20261104 exists
+    PASS  snapshot lab-ssd/vm-111-disk-0@retire-20261104 exists
+    PASS  snapshot lab-ssd/vm-111-cloudinit@retire-20261104 exists
+    PASS  snapshot lab-ssd/vm-112-disk-0@retire-20261104 exists
+    PASS  snapshot lab-ssd/vm-112-cloudinit@retire-20261104 exists
+    PASS  snapshot lab-ssd/vm-113-disk-0@retire-20261104 exists
+    PASS  snapshot lab-ssd/vm-113-cloudinit@retire-20261104 exists
+    PASS  snapshot lab-ssd/vm-120-disk-0@retire-20261104 exists
+    PASS  snapshot lab-ssd/vm-120-cloudinit@retire-20261104 exists
+    PASS  snapshot lab-ssd/vm-121-disk-0@retire-20261104 exists
+    PASS  snapshot lab-ssd/vm-121-cloudinit@retire-20261104 exists
+    PASS  snapshot lab-ssd/vm-122-disk-0@retire-20261104 exists
+    PASS  snapshot lab-ssd/vm-122-cloudinit@retire-20261104 exists
+    PASS  the pool holds 14 snapshots tagged @retire-20261104, as the inventory claims
+  
+  == 5. the captured config is present, and still the config the VM has ==
+    PASS  110 kovn-cp1 config captured and still identical (23 lines)
+    PASS  111 kovn-w1 config captured and still identical (23 lines)
+    PASS  112 kovn-w2 config captured and still identical (23 lines)
+    PASS  113 kovn-tor config captured and still identical (23 lines)
+    PASS  120 kd-cp1 config captured and still identical (21 lines)
+    PASS  121 kd-w1 config captured and still identical (24 lines)
+    PASS  122 kd-w2 config captured and still identical (21 lines)
+  
+  == 6. the disk sizes in the inventory are the real ones ==
+    PASS  110 kovn-cp1 disk is 30G, as claimed
+    PASS  111 kovn-w1 disk is 30G, as claimed
+    PASS  112 kovn-w2 disk is 30G, as claimed
+    PASS  113 kovn-tor disk is 10G, as claimed
+    PASS  120 kd-cp1 disk is 30G, as claimed
+    PASS  121 kd-w1 disk is 30G, as claimed
+    PASS  122 kd-w2 disk is 30G, as claimed
+  
+  == 7. no VM on this host is unclassified ==
+    PASS  every VM is either the adopted cluster or an inventoried asset
+  
+  == 8. the adopted cluster is untouched by any of this ==
+    PASS  100 is running, as it must be
+    PASS  101 is running, as it must be
+    PASS  102 is running, as it must be
+  
+  == what disposal would reclaim (informational) ==
+    archive    4 asset(s), 12.36 GiB of thin volumes
+    migrate    3 asset(s), 13.72 GiB of thin volumes
+    every asset together: 26.08 GiB
+    (that is what the volumes occupy, not their 30G nominal size)
+  
+  retirement audit: 61 passed, 0 failed
+
+## 2. what the disposal path would do, and what it refuses
+    audit first (bin/verify-retirement.sh):
+    retirement audit: 61 passed, 0 failed
+    eligible to destroy (audit clean, replacement verified):
+      110 kovn-cp1   archive
+      111 kovn-w1    archive
+      112 kovn-w2    archive
+      113 kovn-tor   archive
+    refused:
+      120 kd-cp1     no replacement_verified evidence: nothing in this repository shows its replacement works
+      121 kd-w1      no replacement_verified evidence: nothing in this repository shows its replacement works
+      122 kd-w2      no replacement_verified evidence: nothing in this repository shows its replacement works
+    
+    nothing was destroyed. bin/retire-labs.sh --apply <id>... to proceed.
+
+## 3. the gate is enforced, not advisory
+    refusing to destroy 121:
+    kd-w1: no replacement_verified evidence: nothing in this repository shows its replacement works
+      (eligible: 110 111 112 113 )
+  (measured exit status: 1, checked separately from the pipeline above: an advisory refusal that
+   exits 0 is a refusal nothing can assert on. The line as first captured said 0 because $? after a
+   pipe is the last command's status, not the script's -- recorded rather than quietly fixed.)
+
+## 4. the host after all of it: nothing was destroyed
+        VMID NAME                 STATUS     MEM(MB)    BOOTDISK(GB) PID       
+         100 k8s-cp1              running    12288            120.00 2282960   
+         101 k8s-w1               running    49152            550.00 2283041   
+         102 k8s-w2               running    49152            550.00 2283312   
+         110 kovn-cp1             stopped    8192              30.00 0         
+         111 kovn-w1              stopped    8192              30.00 0         
+         112 kovn-w2              stopped    8192              30.00 0         
+         113 kovn-tor             stopped    2048              10.00 0         
+         120 kd-cp1               stopped    8192              30.00 0         
+         121 kd-w1                stopped    8192              30.00 0         
+         122 kd-w2                stopped    8192              30.00 0         
+
+  snapshots tagged @retire-20261104: 14
+  NAME      USED  AVAIL
+  lab-ssd   140G  1.54T

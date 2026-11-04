@@ -22,19 +22,17 @@ behind it.
 | 10 (partly) | Fabric B: two spines, two leaves, eBGP | `bin/verify-fabric-b.sh` 35/35 |
 | 12, use case 1 | Exoscale network change: NetBox to verified peer | `bin/netbox-routing-policy-drill.sh` 12/12 |
 | extra | Peering Manager profile, seeded with the fabric's peering | `docs/evidence/vdc-peering-manager.txt` |
+| 11 | Retirement: audited, and the decision to keep the archive recorded with its numbers | `bin/verify-retirement.sh` 61/61, `bin/retire-labs.sh` refuses the unvalidated, `docs/retirement.md` |
 | extra | Peering Manager as an input: the sessions the fabric must have, checked against both sources and the live devices | `bin/verify-peering-manager-source.sh` 12/12 with a positive control |
 
 ## Next, in order (none of these need a decision from the user)
 
-1. **Phase 11, cleanup.** The retirement plan exists; the VMs are stopped and snapshotted but not
-   destroyed, and `inventory/retirement.yaml` says what each one is waiting for. Finish it or state
-   explicitly why not.
-2. **Phase 12, use case 2.** Together AI: declarative inference capacity and recovery. The T4 is in
+1. **Phase 12, use case 2.** Together AI: declarative inference capacity and recovery. The T4 is in
    VM 101, so this needs Phase 9 first — which is gated (see below).
-3. **Phase 5/5A/5B, virtual bare metal.** Redfish against a real KubeVirt guest (`ksushy`), then the
+2. **Phase 5/5A/5B, virtual bare metal.** Redfish against a real KubeVirt guest (`ksushy`), then the
    NVIDIA Infra Controller and BRAVE profiles. Heavy: KubeVirt on the adopted cluster is a real change
    to a cluster that is in use (see the standing rules in `docs/operating-mode.md`).
-4. **Phase 7, Lustre.** HPE CSI with static provisioning over a pre-created filesystem. The host has
+3. **Phase 7, Lustre.** HPE CSI with static provisioning over a pre-created filesystem. The host has
    no Lustre today; this starts with deciding whether a lab filesystem is worth the disk.
 
 ## Gated: needs a decision that is not mine
