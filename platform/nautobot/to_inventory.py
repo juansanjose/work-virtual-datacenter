@@ -182,7 +182,8 @@ def main():
             "management_ipv4": management,
             "loopback": {"interface": loop_iface["name"], "ipv4": loop_addr},
             "interfaces": node_interfaces,
-            "advertise": [loop_addr],
+            # Authored, like its NetBox twin; the loopback is only the fallback.
+            "advertise": facts.get("advertise") or [loop_addr],
             "peers": node_peers,
         })
 

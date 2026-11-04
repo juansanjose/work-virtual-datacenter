@@ -57,6 +57,29 @@ and every artifact on disk hash to what the commit contains.
 C is why "the source of truth" is not a figure of speech here: the same change engine, reading NetBox
 instead of the YAML file, produces the reviewed bytes and can install the baseline the drift check uses.
 
+**D. A routing-policy change authored in NetBox, applied and verified at the peer**
+(`bin/netbox-routing-policy-drill.sh`, `docs/evidence/vdc-netbox-routing-policy.txt`, 12 checks):
+
+| Step | What happened |
+|---|---|
+| Author | `platform/netbox/set-advertise.py s1 10.0.0.1/32 10.1.0.0/30` — the change is made through NetBox's API, not by editing a device or a file |
+| Snapshot | `netbox/20261104T190121+bc44718e98e4`, recorded in `artifacts/netbox/snapshot.json` |
+| Render | the artifact for s1 gains `network 10.1.0.0/30` (19 → 20 significant lines); `render-from-netbox` installs the intended state from the same inventory |
+| Change file | `vdc change-from-artifact --manifest artifacts/netbox-render/fabric-a/manifest.json` → `changes/rendered-netbox-policy.yaml`, change `fabric-a/rendered-1d36163-bc44718e98e4` |
+| Rollout | canary s1 (20 commands) → all assertions hold → staged s2 → complete |
+| Peer | s2's BGP table: `*>  10.1.0.0/30   10.1.0.1(s1)  0  0 65001 i` — the datapath, not the session state |
+| Revert | authoring the old advertisement in NetBox, re-deriving, re-rendering and rolling out removes it: s2 no longer has the prefix, and drift is clean |
+
+This is the plan's use case 1 in the form it asks for: the change is defined in the inventory system,
+the input revision is snapshotted, the artifact is reviewable, and the result is verified where it
+matters.
+
+The drill found a real defect on its first run, which is why it exists: NetBox refused every API write
+to the device with `the specified IP address (192.168.121.101/24) is not assigned to this device`,
+because the seed had written `oob_ip` straight to the ORM and bypassed that validation. The seed now
+gives each device a `mgmt_only` port carrying the management address, which is both valid by NetBox's
+own rules and the same shape the Nautobot profile has to use.
+
 ## What the demo does
 
 ```bash

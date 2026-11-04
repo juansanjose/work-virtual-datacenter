@@ -111,7 +111,8 @@ def main():
     for dev in devices:
         for iface in get(f"/api/dcim/interfaces/?device_id={dev['id']}&limit=0", tok)["results"]:
             interfaces[iface["id"]] = {"device": dev["name"], "name": iface["name"],
-                                       "type": iface["type"]["value"], "description": iface.get("description", "")}
+                                       "type": iface["type"]["value"], "description": iface.get("description", ""),
+                                       "mgmt_only": iface.get("mgmt_only")}
             ips = get(f"/api/ipam/ip-addresses/?interface_id={iface['id']}&limit=0", tok)["results"]
             if len(ips) > 1:
                 problems.append(f"{dev['name']}:{iface['name']} has {len(ips)} addresses; the inventory models one")
@@ -142,7 +143,10 @@ def main():
             problems.append(f"{dev['name']} has no out-of-band address (the management address)")
         mine = [i for i in interfaces.values() if i["device"] == dev["name"]]
         loops = [i for i in mine if i["type"] == "virtual"]
-        ports = sorted([i for i in mine if i["type"] != "virtual"], key=lambda i: i["name"])
+        # A management-only port is not a fabric port: it carries the out-of-band address and nothing
+        # else, so counting it would invent a peer for it.
+        ports = sorted([i for i in mine if i["type"] != "virtual" and not i.get("mgmt_only")],
+                       key=lambda i: i["name"])
         if len(loops) != 1:
             problems.append(f"{dev['name']} has {len(loops)} virtual interfaces; expected exactly one loopback")
             continue
@@ -185,7 +189,10 @@ def main():
             "management_ipv4": (dev.get("oob_ip") or {}).get("address"),
             "loopback": {"interface": loop["name"], "ipv4": addresses.get(loop_id)},
             "interfaces": node_interfaces,
-            "advertise": [addresses.get(loop_id)],
+            # The advertised prefixes are authored data: what the device says about itself is a policy
+            # decision, so it comes from the source of truth rather than being inferred from the
+            # loopback. Falling back to the loopback keeps an inventory without it valid.
+            "advertise": ctx.get("advertise") or [addresses.get(loop_id)],
             "peers": node_peers,
         }
         nodes.append(node)

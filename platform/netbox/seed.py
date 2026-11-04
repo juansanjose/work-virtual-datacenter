@@ -104,8 +104,19 @@ for node in inv["nodes"]:
         },
     )
 
-    # Management address, recorded on the device as its out-of-band address.
+    # Management address. NetBox validates that a device's out-of-band address is assigned to *that
+    # device*, so it needs an interface to live on; the seed writing oob_ip straight to the ORM hid
+    # that, and NetBox then refused every API write to the device with "the specified IP address is not
+    # assigned to this device". A mgmt_only port carrying it satisfies the rule and mirrors how the
+    # Nautobot profile has to model the same fact.
+    mgmt_port, _ = Interface.objects.get_or_create(
+        device=dev, name="mgmt0",
+        defaults={"type": "1000base-t", "mgmt_only": True, "description": "management"},
+    )
     mgmt = IPAddress.objects.get_or_create(address=node["management_ipv4"])[0]
+    if mgmt.assigned_object_id != mgmt_port.pk:
+        mgmt.assigned_object = mgmt_port
+        mgmt.save()
     if dev.oob_ip_id != mgmt.pk:
         dev.oob_ip = mgmt
         dev.save()
@@ -120,6 +131,9 @@ for node in inv["nodes"]:
         "role": node["role"],
         "container": node["container"],
         "router_id": node["router_id"],
+        # What the node advertises is a routing-policy decision, not something to infer: it is stored
+        # here so a change to it can be authored in NetBox and reach the fabric through the renderer.
+        "advertise": node["advertise"],
     }
     dev.save()
 

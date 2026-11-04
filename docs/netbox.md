@@ -80,6 +80,13 @@ digests and the pool directory are in `docs/evidence/vdc-netbox.txt`.
 5. **Deleting the claim before the pod does not work.** The `pvc-protection` finalizer holds the claim
    while a pod mounts it, so the delete hangs instead of failing. Unrelated to NetBox but hit here
    first.
+6. **A seed can write a state its own API rejects.** The seed set `oob_ip` at the ORM level, which
+   skips validation; NetBox then refused *every* API write to those devices with `the specified IP
+   address (192.168.121.101/24) is not assigned to this device`. The cause is a rule worth knowing:
+   an out-of-band address must be assigned to an interface of that device. A `mgmt_only` port carrying
+   it satisfies the rule, and is the same shape the Nautobot profile needs for the same fact. The
+   lesson generalises: an ORM seed can create rows the REST API will not accept back, so exercise a
+   write through the API, not only a read.
 
 Also worth knowing: the deployment's own order matters. `kubectl create secret` into a namespace that
 does not exist yet fails with `NotFound`, and the only later symptom is
@@ -137,6 +144,14 @@ that was not the one written.
 5. both devices' running configurations are byte-identical throughout: the drill edits the inventory,
    never the fabric
 6. after the revert the derived inventory matches again and `vdc drift check` is still clean
+
+And the change the plan actually asks for, authored in NetBox and taken to the peer
+(`bin/netbox-routing-policy-drill.sh`, 12 checks, `docs/evidence/vdc-netbox-routing-policy.txt`): add
+`10.1.0.0/30` to s1's advertisements through the API, snapshot the new revision, render it (the
+artifact goes from 19 to 20 significant lines), generate the change from the manifest, roll it out
+canary-first, see it in s2's BGP table as `10.1.0.0/30 via 10.1.0.1`, then author the old value back
+and watch the engine converge in the other direction. The walkthrough is in
+`docs/demos/exoscale-network-change.md`, chain entry D.
 
 ## Not done
 

@@ -1,0 +1,54 @@
+# A routing-policy change authored in NetBox, applied and verified at the peer (2026-11-04)
+
+Run:  ./bin/netbox-routing-policy-drill.sh
+
+Use case 1 as the plan states it: define the change in the inventory system, snapshot the input
+revision, render it, review the artifact, apply it, and verify where it matters. Nothing here edits
+a device or a configuration file by hand until the engine applies the rendered artifact.
+
+  == 0. the starting state ==
+          s2's BGP table, before:
+            BGP table version is 12, local router ID is 10.0.0.2, vrf id 0
+                 Network          Next Hop            Metric LocPrf Weight Path
+             *>  10.0.0.1/32      10.1.0.1(s1)             0             0 65001 i
+             *>  10.0.0.2/32      0.0.0.0(s2)              0         32768 i
+    PASS  the fabric starts clean (drift check exit 0)
+  == 1. the change is authored in NetBox, through the API ==
+    PASS  NetBox now says s1 advertises 10.0.0.1/32 and 10.1.0.0/30
+  == 2. the source of truth yields a new revision ==
+    PASS  a new inventory snapshot was taken
+          revision netbox/20261104T190121+bc44718e98e4
+    PASS  the derived inventory carries the new advertisement
+  == 3. rendering shows the change as a reviewable difference ==
+    PASS  the rendered artifact for s1 carries 10.1.0.0/30
+                    20:  network 10.1.0.0/30
+  == 4. a change file is generated from the artifact manifest ==
+    PASS  the engine generated a change from the rendered bytes
+          change  fabric-a/rendered-1d36163-bc44718e98e4
+          from    artifacts/netbox-render/fabric-a/manifest.json (revision 1d36163+bc44718e98e4)
+          devices s1, s2
+            s1   20 significant line(s), sha256 33802d942cae
+            s2   19 significant line(s), sha256 cb6d08b0b78c
+          wrote   changes/rendered-netbox-policy.yaml
+  == 5. the rollout applies it, canary first ==
+    PASS  the rollout completed
+            canary         s1     applied 20 command(s) (attempt 1)
+            canary-verify  s1     all assertions hold after the canary
+            staged         s2     applied 19 command(s) (attempt 1)
+            done                  rollout complete
+  == 6. the peer sees it: the datapath, not the control plane ==
+    PASS  s2's BGP table contains 10.1.0.0/30
+           *>  10.1.0.0/30      10.1.0.1(s1)             0             0 65001 i
+    PASS  the fabric now matches the intended state rendered from NetBox
+  == 7. reverting the source of truth takes the change back out ==
+    PASS  the revert rollout completed
+    PASS  s2 no longer has 10.1.0.0/30: the engine converges in both directions
+    PASS  the fabric is clean again
+  
+  netbox routing-policy drill: 12 passed, 0 failed
+
+## the input revision, as recorded
+   {"api": "http://127.0.0.1:8080", "counts": {"addresses": 6, "cables": 1, "devices": 2, "interfaces": 6, "pools": 3}, "fetched_at": "2026-11-04T19:07:21Z", "inventory_sha256": "1bbe8ff98e8710337bb99f2083bd838a3f83e117c05d6998edc44d0436a32476", "newest_object_change": "2026-11-04T19:01:37.027128Z", "revision": "netbox/20261104T190137+1bbe8ff98e87", "source": "netbox", "written_path": "artifacts/netbox/inventory.json"}
+
+## the artifact difference that was reviewed (s1)
+  (absent from the committed artifact, present in the one rendered from the changed source of truth)

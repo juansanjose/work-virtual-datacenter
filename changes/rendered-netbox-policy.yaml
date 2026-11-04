@@ -1,0 +1,80 @@
+id: fabric-a/rendered-1d36163-bc44718e98e4
+description: Apply the configuration rendered from inventory revision 1d36163+bc44718e98e4. Generated from artifacts/netbox-render/fabric-a/manifest.json. The artifact hashes recorded in provenance are verified before the change runs, so what gets applied is the reviewed bytes.
+steps:
+    - device: s1
+      config: |
+        !
+        hostname s1
+        !
+        interface Ethernet0
+         description s1 -> s2 [external]
+        exit
+        !
+        router bgp 65001
+         bgp router-id 10.0.0.1
+         no bgp ebgp-requires-policy
+         no bgp default ipv4-unicast
+         bgp default show-hostname
+         bgp default show-nexthop-hostname
+         bgp bestpath as-path multipath-relax
+         neighbor 10.1.0.2 remote-as 65002
+         neighbor 10.1.0.2 description s2
+         !
+         address-family ipv4 unicast
+          network 10.0.0.1/32
+          network 10.1.0.0/30
+          neighbor 10.1.0.2 activate
+          no neighbor 10.1.0.2 send-community extended
+         exit-address-family
+        exit
+        !
+    - device: s2
+      config: |
+        !
+        hostname s2
+        !
+        interface Ethernet0
+         description s2 -> s1 [external]
+        exit
+        !
+        router bgp 65002
+         bgp router-id 10.0.0.2
+         no bgp ebgp-requires-policy
+         no bgp default ipv4-unicast
+         bgp default show-hostname
+         bgp default show-nexthop-hostname
+         bgp bestpath as-path multipath-relax
+         neighbor 10.1.0.1 remote-as 65001
+         neighbor 10.1.0.1 description s1
+         !
+         address-family ipv4 unicast
+          network 10.0.0.2/32
+          neighbor 10.1.0.1 activate
+          no neighbor 10.1.0.1 send-community extended
+         exit-address-family
+        exit
+        !
+assertions:
+    - device: s1
+      kind: bgp-established
+      peer: 10.1.0.2
+      prefix: ""
+    - device: s2
+      kind: bgp-established
+      peer: 10.1.0.1
+      prefix: ""
+rollbackAssertions:
+    - device: s1
+      kind: bgp-established
+      peer: 10.1.0.2
+      prefix: ""
+    - device: s2
+      kind: bgp-established
+      peer: 10.1.0.1
+      prefix: ""
+provenance:
+    manifest: artifacts/netbox-render/fabric-a/manifest.json
+    revision: 1d36163+bc44718e98e4
+    artifacts:
+        s1: 33802d942cae37555fa9f060b9024ae23566bdda7aa095ddd7f1e55c45231bdc
+        s2: cb6d08b0b78c0725901ce4dd50d794cdb16d3cb1dfd7f7e61fda036d59b4292e

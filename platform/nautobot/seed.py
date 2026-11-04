@@ -163,6 +163,9 @@ for node in inv["nodes"]:
             "role": node["role"],
             "container": node["container"],
             "router_id": node["router_id"],
+            # Advertised prefixes are a routing-policy decision, stored rather than inferred, so a
+            # change to them can be authored here and reach the fabric through the renderer.
+            "advertise": node["advertise"],
         }}
         dev.save()
 
