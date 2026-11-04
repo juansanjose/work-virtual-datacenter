@@ -163,9 +163,11 @@ make render                                    # inventory -> artifact (and inte
 ./bin/vdc submit --change changes/rendered-<revision>.yaml
 ```
 
-- **Steps** are the rendered configuration for each device, transformed into one vtysh
-  configuration session by the same function the restore path uses, so "how to apply a
-  configuration" has exactly one implementation.
+- **Steps** are the rendered configuration for each device. The engine reconciles each one
+  against the device's current configuration -- adding the intended lines and taking away what
+  the artifact does not contain -- and the transform from configuration to vtysh session is the
+  same function the restore path uses, so "how to apply a configuration" has exactly one
+  implementation.
 - **Assertions** come from the inventory: every BGP session the device is supposed to have
   must be established again. The file is reviewable, so a reviewer adds whatever else the
   specific change needs.
@@ -182,26 +184,50 @@ A change pinned to an older revision is not deployable while the artifacts have 
 deliberately: regenerating from the current revision produces a new change ID, which is a new
 deployment, which is what is wanted.
 
-### Known limitation: applying is additive
+### Removals: taking away what the artifact does not contain
 
-Applying a configuration does not remove lines the device holds and the artifact does not.
-Reverting the inventory converges the artifacts and the intended state, and the device keeps
-the extra line: measured, deploying the reverted artifact reported `applied=true` while drift
-still reported `unexpected: network 10.1.0.0/30`.
+The artifact is the source of truth in both directions. When a configuration step runs, the
+engine reconciles it against the snapshot it already took: the intended lines are applied, and
+configuration the device holds that the intended configuration does not account for is taken
+away. The same reconciliation runs in the restore path, so a rollback also removes what a change
+added.
 
-Until removals are computed from the snapshot the rollout already takes (with an explicit rule
-for which lines are safe to negate, and assertions on the result), a removal is stated in a
-hand-written change where a human can review it. `changes/withdraw-link-prefix.yaml` is
-exactly that, and it converged the device back to the inventory.
+The rules are deliberately conservative, because a configuration session cannot be undone:
+
+- **Families, not lines.** A line belongs to a *family* (`neighbor <addr> <keyword>`,
+  `bgp <option>`, `description`, or the whole line). A current line whose family the intended
+  configuration mentions is left alone, so a changed value is overwritten by the intended line
+  rather than negated with its old value as an argument. Two different prefixes are two
+  families, so each can be withdrawn on its own.
+- **Never a block opener.** `no interface Ethernet0` would tear down an interface, and silence
+  about a block is not a statement that the block should go.
+- **Never a negation.** Negating a negation is a different statement, not the removal of one.
+- **A removal carries its context.** Measured on this fabric: a bare `no network 10.1.0.0/30`
+  at the global configuration level is rejected with `% Unknown command`, because `network`
+  only exists inside `router bgp` -> `address-family ipv4 unicast`. Each removal block therefore
+  begins with `end` + `configure terminal` and then enters the block the line lives under,
+  derived from the running configuration's indentation.
+
+Verified live: a prefix advertised from an artifact was withdrawn by the artifact (canary applied
+24 commands instead of 19, the device and the peer both lost the prefix, drift clean), and a
+changed value was overwritten with no removal block at all.
+`docs/evidence/vdc-reconcile.txt` has the raw log, including the failure that found the context
+bug and the rollback that followed it.
+
+A removal can still be stated explicitly in a hand-written change when a human wants to be that
+specific; `changes/withdraw-link-prefix.yaml` remains the worked example of that form.
 
 ## Evidence
 
 - `docs/evidence/vdc-artifact-change.txt`: the whole cycle, raw, including both tamper
-  refusals, the peer's BGP table gaining the prefix, the replay refusal, and the demonstration
-  that deploying the reverted artifact does not remove the extra line.
+  refusals, the peer's BGP table gaining the prefix, and the replay refusal.
+- `docs/evidence/vdc-reconcile.txt`: the withdrawal of that prefix by the artifact itself, the
+  changed value that was overwritten rather than negated, the `Unknown command` failure that
+  found the missing context, and the rollback that followed it.
 
 ## Not proven here
 
-An artifact-generated change whose canary fails has not been exercised; the earlier canary
-drill used a hand-written change. The rollback path is the same code, but that is an argument,
-not evidence.
+An artifact-generated change whose canary fails has not been exercised deliberately; the canary
+drill uses a hand-written change. One did fail in the reconcile drill (the `Unknown command`
+above), and the engine's rollback and the baseline assertions behaved, so the path has been seen
+working rather than only argued about.

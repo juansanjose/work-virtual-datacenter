@@ -105,7 +105,15 @@ func (s *Sonic) Apply(ctx context.Context, commands []string) error {
 // that configuration, and a rollback that silently rolls nothing back is worse
 // than no rollback at all. The comparison below is what caught the `-f` failure.
 func (s *Sonic) Restore(ctx context.Context, snapshot string) error {
-	cmds := ConfigSessionCommands(snapshot)
+	// Read where the device is now, so a restore can also take away what appeared since the
+	// snapshot was taken. Without this, a rollback of a change that ADDED configuration
+	// leaves the addition behind: measured, the device kept an advertised prefix and drift
+	// still reported it after a "successful" restore.
+	current, err := s.Snapshot(ctx)
+	if err != nil {
+		return fmt.Errorf("restore on %s: cannot read the current configuration to reconcile against it: %w", s.name, err)
+	}
+	cmds := ApplySession(current, snapshot)
 	if len(cmds) == 0 {
 		return fmt.Errorf("restore on %s: snapshot contained no configuration lines", s.name)
 	}

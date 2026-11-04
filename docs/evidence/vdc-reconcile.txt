@@ -1,0 +1,144 @@
+# Reconciling, not just applying: the artifact as the source of truth in both directions
+
+Run 2026-11-04 on servidor. Raw output of the whole cycle, plus the bug the live fabric found.
+
+What is proven here:
+
+1. The artifact path converges in BOTH directions. A prefix advertised from the rendered
+   artifact was later withdrawn by the rendered artifact: no hand-written change, no manual
+   `no`, and `changes/withdraw-link-prefix.yaml` (the workaround from the previous iteration)
+   was not used.
+2. The withdrawal is visible in three independent places: the canary applied 24 commands
+   instead of 19 (the extra five are the removal block), s1's running configuration no longer
+   contains `network 10.1.0.0/30`, and s2's BGP table no longer contains the prefix.
+3. A changed value is overwritten, never negated. Deploying a changed interface description
+   applied 19 commands -- no removal block -- and the device took the new value. That is the
+   case where a wrong removal would tear a statement down and rebuild it, on a live session.
+4. The same reconciliation runs in the restore path, so a rollback also takes away what a
+   change added. The log below contains a real rollback: the first withdrawal attempt failed
+   (see the bug), the engine restored both devices, and the baseline assertions held again.
+
+The bug the live fabric found: a removal must carry its context.
+
+The first implementation emitted the negations at the global configuration level, right after
+`configure terminal`. FRR rejected it:
+
+    error: apply failed after 3 attempt(s): apply on s1: exit status 1:
+    % Unknown command: no network 10.1.0.0/30
+
+because `network` only exists inside `router bgp` -> `address-family ipv4 unicast`. A unit test
+would not have caught this: the command is right, its position is wrong. Removals now carry the
+chain of block openers the line lives under, derived from the running configuration's
+indentation, and each removal block begins with `end` + `configure terminal` so it starts from
+the global level rather than wherever the previous lines left the session.
+
+The failure mode was correct while it lasted, which is worth noting: the apply failed loudly,
+the engine rolled back, the rollback re-established the baseline assertions, and drift kept
+reporting the difference. Nothing was silently half-applied.
+
+A second refinement, from reasoning about the same class of mistake: `family()` now treats
+`description <text>` and `bgp <option> <value>` as one family per key, so a changed value is
+overwritten rather than negated with its old text as an argument. `no description s1 -> s2
+[external]` is not a command worth sending.
+
+## Raw log
+
+############ the artifact path converges in both directions ############
+
+=== A. forward: add the link prefix to the source of truth and deploy the artifact ===
+s1: intended state updated (/srv/vdc/intended/s1.conf)
+s2: intended state already matches (/srv/vdc/intended/s2.conf)
+  snapshot       s2     719 bytes of running config captured
+  canary         s1     applied 20 command(s) (attempt 1)
+  canary-verify  s1     all assertions hold after the canary
+  staged         s2     applied 19 command(s) (attempt 1)
+  final-verify          all assertions hold after the full rollout
+  done                  rollout complete
+--- s2's BGP table:
+ *>  10.1.0.0/30      10.1.0.1(s1)             0             0 65001 i
+no drift: running configuration matches intended on every inventory node
+
+=== B. reverse: take it out of the source of truth and deploy the artifact again ===
+--- this is the case that failed before: no hand-written change, no manual 'no'
+s1: intended state updated (/srv/vdc/intended/s1.conf)
+s2: intended state already matches (/srv/vdc/intended/s2.conf)
+generated changes/rendered-83c35d1-536f31682ed6.yaml
+error: apply failed after 3 attempt(s): apply on s1: exit status 1: % Unknown command: no network 10.1.0.0/30
+  canary         s1     apply attempt 2 failed: apply on s1: exit status 1: % Unknown command: no network 10.1.0.0/30
+  canary         s1     apply attempt 3 failed: apply on s1: exit status 1: % Unknown command: no network 10.1.0.0/30
+  rollback              restoring 2 device(s)
+  rollback       s2     restored last known-good configuration
+  rollback       s1     restored last known-good configuration
+  rollback              baseline assertions hold again: the fabric is serviceable
+  canary         s1     apply failed after 3 attempt(s): apply on s1: exit status 1: % Unknown command: no network 10.1.0.0/30
+  FAILURE: apply failed after 3 attempt(s): apply on s1: exit status 1: % Unknown command: no network 10.1.0.0/30
+--- s2's BGP table (the prefix must be gone):
+  occurrences: 1
+--- s1's own config:
+  occurrences: 1
+s1 drifted:
+  unexpected: network 10.1.0.0/30
+drift exit=2
+
+=== B again, with the removal carrying its context ===
+state before: device has the stray prefix, the source of truth does not
+  s1 config occurrences: 1
+  s1 drifted:
+    unexpected: network 10.1.0.0/30
+
+change  fabric-a/rendered-83c35d1-536f31682ed6
+from    artifacts/fabric-a/manifest.json (revision 83c35d1+536f31682ed6)
+devices s1, s2
+  s1   19 significant line(s) of rendered configuration
+  s2   19 significant line(s) of rendered configuration
+wrote   changes/rendered-83c35d1-536f31682ed6.yaml
+deploying changes/rendered-83c35d1-536f31682ed6.yaml
+change fabric-a/rendered-83c35d1-536f31682ed6 applied=true skipped=false rolledBack=false
+  validate              2 step(s), 2 assertion(s)
+  snapshot       s1     741 bytes of running config captured
+  snapshot       s2     719 bytes of running config captured
+  canary         s1     applied 24 command(s) (attempt 1)
+  canary-verify  s1     all assertions hold after the canary
+  staged         s2     applied 19 command(s) (attempt 1)
+  final-verify          all assertions hold after the full rollout
+  done                  rollout complete
+
+--- the device itself:
+  s1 config occurrences: 0
+  s2 BGP table occurrences: 0
+no drift: running configuration matches intended on every inventory node
+  drift exit=0
+s1  asn=65001 router-id=10.0.0.1 container=clab-netlab-s1
+  session  peer=10.1.0.2         state=Established  rcvd=1    sent=2    ok
+  rib      2 routes and 2 total paths
+s2  asn=65002 router-id=10.0.0.2 container=clab-netlab-s2
+  session  peer=10.1.0.1         state=Established  rcvd=1    sent=2    ok
+  rib      2 routes and 2 total paths
+
+=== C. revert the description: the same path, the other direction ===
+s1: intended state updated (/srv/vdc/intended/s1.conf)
+s2: intended state already matches (/srv/vdc/intended/s2.conf)
+  s1   19 significant line(s) of rendered configuration
+  s2   19 significant line(s) of rendered configuration
+wrote   changes/rendered-83c35d1-536f31682ed6.yaml
+deploying changes/rendered-83c35d1-536f31682ed6.yaml
+  snapshot       s1     715 bytes of running config captured
+  snapshot       s2     719 bytes of running config captured
+  canary         s1     applied 19 command(s) (attempt 1)
+  canary-verify  s1     all assertions hold after the canary
+  staged         s2     applied 19 command(s) (attempt 1)
+  final-verify          all assertions hold after the full rollout
+  done                  rollout complete
+ description s1 -> s2 [external]
+no drift: running configuration matches intended on every inventory node
+drift exit=0
+
+=== D. final state ===
+s1  asn=65001 router-id=10.0.0.1 container=clab-netlab-s1
+  session  peer=10.1.0.2         state=Established  rcvd=1    sent=2    ok
+  rib      2 routes and 2 total paths
+s2  asn=65002 router-id=10.0.0.2 container=clab-netlab-s2
+  session  peer=10.1.0.1         state=Established  rcvd=1    sent=2    ok
+  rib      2 routes and 2 total paths
+no devices quarantined
+inventory vs committed: 0 line(s) of diff

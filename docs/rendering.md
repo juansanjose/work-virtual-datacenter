@@ -103,9 +103,9 @@ it. See `docs/events.md`.
 - **No Batfish and no pyATS.** Nothing here claims a pre-change analysis or a parser-based
   state check has run; they are not implemented.
 - **One fabric, one device kind, IPv4.** Fabric A, SONiC/FRR, IPv4.
-- **Two config deltas exercised end to end.** An interface description, chosen because it is
-  meaningful and safe, and a BGP prefix advertisement deployed from the rendered artifact
-  itself (`docs/evidence/vdc-artifact-change.txt`). The rollout engine now takes a rendered
-  artifact rather than a command list. What it cannot do yet is take a line away: applying a
-  configuration is additive, so removing configuration is stated explicitly in a change file
-  today. That is written down in `docs/rollout.md` rather than left to be discovered.
+- **Both directions exercised end to end.** An interface description (a changed value) and a BGP
+  prefix advertisement that was deployed and then withdrawn by the rendered artifact itself
+  (`docs/evidence/vdc-artifact-change.txt`, `docs/evidence/vdc-reconcile.txt`). The engine
+  reconciles a configuration step against the device, so the artifact is the source of truth for
+  what to add and for what to take away; the rules for what may be negated, and why they are that
+  narrow, are in `docs/rollout.md`.

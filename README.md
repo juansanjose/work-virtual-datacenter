@@ -52,6 +52,8 @@ the profiles this host can actually run, plus the evidence that they run.
 | `vdc change-from-artifact` + `internal/render/` | turns an artifact manifest into a change file with verified provenance | live |
 | `internal/workflow/provenance.go` | refuses a change that no longer matches the artifact it was generated from | 5 unit tests + live |
 | `docs/evidence/vdc-artifact-change.txt` | tamper refusals, a real prefix deployed and verified at the peer, replay refusal, the additive limitation | captured |
+| `internal/devices/reconcile.go` | the family and safe-negation rules, and the session that converges a device in both directions | 7 unit tests + live |
+| `docs/evidence/vdc-reconcile.txt` | the artifact withdrawing a prefix, a changed value overwritten rather than negated, and the `Unknown command` failure that found the missing context | captured |
 | `docs/evidence/vdc-reaction-remediation.txt` | drift repaired, remediation quarantined after bounded attempts, duplicate reaction refused | captured |
 | `recovered/`, `docs/recovery.md` | config read out of the five stopped lab VMs (no VM started) | done |
 | `bin/inspect-stopped-vm-disk.sh` | zfs snapshot + read-only clone inspection helper | done |

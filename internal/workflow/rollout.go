@@ -39,9 +39,15 @@ const (
 )
 
 // Step is one device's configuration change.
+//
+// A step carries either an explicit command list or a whole configuration. The configuration
+// form is what a change generated from a rendered artifact uses, and it is the one that lets
+// the engine work out what has to be taken away as well as what has to be added: a command
+// list says what to do, a configuration says what the device should BE.
 type Step struct {
 	Device   string   `yaml:"device" json:"device"`
-	Commands []string `yaml:"commands" json:"commands"`
+	Commands []string `yaml:"commands,omitempty" json:"commands,omitempty"`
+	Config   string   `yaml:"config,omitempty" json:"config,omitempty"`
 }
 
 // Assertion is a check that the change actually took effect somewhere.
@@ -229,7 +235,7 @@ func (e *Engine) Run(ctx context.Context, ch Change) (Result, error) {
 		return res, fmt.Errorf("%w: %v", ErrValidation, err)
 	}
 
-	if err := e.applyWithRetry(ctx, &res, StageCanary, canaryStep); err != nil {
+	if err := e.applyWithRetry(ctx, &res, StageCanary, canaryStep, snapshots[canaryStep.Device]); err != nil {
 		if rerr := e.rollback(ctx, &res, ch, snapshots); rerr != nil {
 			res.Failures = append(res.Failures, rerr.Error())
 		}
@@ -259,7 +265,7 @@ func (e *Engine) Run(ctx context.Context, ch Change) (Result, error) {
 		if !ok {
 			continue
 		}
-		if err := e.applyWithRetry(ctx, &res, StageStaged, step); err != nil {
+		if err := e.applyWithRetry(ctx, &res, StageStaged, step, snapshots[step.Device]); err != nil {
 			if rerr := e.rollback(ctx, &res, ch, snapshots); rerr != nil {
 				res.Failures = append(res.Failures, rerr.Error())
 			}
@@ -344,8 +350,11 @@ func (e *Engine) validate(ch Change) error {
 		if _, ok := e.devices[s.Device]; !ok {
 			return fmt.Errorf("step targets unknown device %q (not in the inventory)", s.Device)
 		}
-		if len(s.Commands) == 0 {
-			return fmt.Errorf("step for %q has no commands", s.Device)
+		switch {
+		case len(s.Commands) == 0 && s.Config == "":
+			return fmt.Errorf("step for %q has neither commands nor a configuration", s.Device)
+		case len(s.Commands) > 0 && s.Config != "":
+			return fmt.Errorf("step for %q has both commands and a configuration; one of them is the truth and the engine will not guess which", s.Device)
 		}
 	}
 	if len(ch.Assertions) == 0 {
@@ -394,12 +403,21 @@ func (e *Engine) stepFor(ch Change, device string) (Step, bool) {
 	return Step{}, false
 }
 
-func (e *Engine) applyWithRetry(ctx context.Context, res *Result, stage Stage, step Step) error {
+func (e *Engine) applyWithRetry(ctx context.Context, res *Result, stage Stage, step Step, current string) error {
+	// A configuration step is reconciled against where the device is now: the configuration is
+	// the intended state, so what it does not contain has to go as well as what it does.
+	cmds := step.Commands
+	if step.Config != "" {
+		cmds = devices.ApplySession(current, step.Config)
+	}
+	if len(cmds) == 0 {
+		return fmt.Errorf("nothing to apply on %s", step.Device)
+	}
 	var last error
 	for attempt := 1; attempt <= e.maxRetries+1; attempt++ {
-		err := e.devices[step.Device].Apply(ctx, step.Commands)
+		err := e.devices[step.Device].Apply(ctx, cmds)
 		if err == nil {
-			e.event(res, stage, step.Device, fmt.Sprintf("applied %d command(s) (attempt %d)", len(step.Commands), attempt))
+			e.event(res, stage, step.Device, fmt.Sprintf("applied %d command(s) (attempt %d)", len(cmds), attempt))
 			return nil
 		}
 		last = err

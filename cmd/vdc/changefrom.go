@@ -79,12 +79,14 @@ func changeFromArtifactCmd(args []string) int {
 			fmt.Fprintln(os.Stderr, "error:", err)
 			return exitError
 		}
-		cmds := devices.ConfigSessionCommands(string(cfg))
-		if len(cmds) == 0 {
+		if len(devices.ConfigSessionCommands(string(cfg))) == 0 {
 			fmt.Fprintf(os.Stderr, "error: the rendered artifact for %s contains no configuration to apply\n", a.Device)
 			return exitError
 		}
-		steps = append(steps, workflow.Step{Device: a.Device, Commands: cmds})
+		// The configuration itself, not a prepared command list: the engine reconciles it
+		// against the device, so what the artifact does not contain is taken away as well as
+		// what it does. A command list can only ever say what to add.
+		steps = append(steps, workflow.Step{Device: a.Device, Config: string(cfg)})
 		hashes[a.Device] = got
 	}
 	sort.Slice(steps, func(i, j int) bool { return steps[i].Device < steps[j].Device })
@@ -137,7 +139,7 @@ func changeFromArtifactCmd(args []string) int {
 	fmt.Printf("from    %s (revision %s)\n", *manifestPath, m.Revision)
 	fmt.Printf("devices %s\n", strings.Join(m.Devices(), ", "))
 	for _, st := range steps {
-		fmt.Printf("  %-4s %s\n", st.Device, devices.DescribeCommands(st.Commands))
+		fmt.Printf("  %-4s %d significant line(s) of rendered configuration\n", st.Device, len(devices.SignificantLines(st.Config)))
 	}
 	fmt.Printf("wrote   %s\n", outPath)
 	return exitOK

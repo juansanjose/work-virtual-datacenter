@@ -1,7 +1,5 @@
 package devices
 
-import "fmt"
-
 // ConfigSessionCommands returns the vtysh command list that applies a configuration in one
 // session: the session's own context lines, then the configuration's significant lines,
 // then `end` and a write so the change survives a reload.
@@ -41,12 +39,4 @@ func SessionArgs(cmds []string) []string {
 		args = append(args, "-c", c)
 	}
 	return args
-}
-
-// DescribeCommands is a short human summary of a command list, for error messages.
-func DescribeCommands(cmds []string) string {
-	if len(cmds) == 0 {
-		return "no commands"
-	}
-	return fmt.Sprintf("%d command(s), first %q", len(cmds), cmds[0])
 }

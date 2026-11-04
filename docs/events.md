@@ -151,9 +151,11 @@ key, so the explicit path is the honest trade.
 
 ## What is still not done
 
-- **Remediation is automatic, but its repair set is one action.** It restores the
-  captured intended configuration. Anything that needs a different fix (a reload, a
-  reboot, a rollback to an older revision) is not in the workflow.
+- **Remediation is automatic, but its repair set is one action.** It restores the captured
+  intended configuration. Anything that needs a different fix (a reload, a reboot, a rollback to
+  an older revision) is not in the workflow. The restore reconciles rather than only adding:
+  configuration the intended state does not account for is taken away, so a device that drifted
+  by gaining a line converges as well as one whose value changed.
 - **One remediation per observation, not per device.** Two *different* observations
   of the same device can run concurrently; the quarantine marker is what bounds a
   device that keeps failing.
