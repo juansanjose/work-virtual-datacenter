@@ -113,6 +113,8 @@ func run(args []string) int {
 		return changeFromArtifactCmd(args[1:])
 	case "session":
 		return sessionCmd(args[1:])
+	case "inference":
+		return inferenceCmd(args[1:])
 	case "deploy":
 		return deployCmd(args[1:])
 	case "lock":

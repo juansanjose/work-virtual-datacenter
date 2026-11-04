@@ -300,3 +300,12 @@ inference_backend:
     strategy Recreate because the GPU is a singleton; gpu-memory-utilization 0.60 because the T4 is also
     the VM's display device. The API contract (api/crd.yaml) validates but has no controller yet, so
     nothing reconciles an InferenceCapacity: the CRD is installed only for validation runs.
+
+inference_capacity_controller:
+  api: inference.vdc.example.com/v1alpha1 InferenceCapacity (api/crd.yaml, typed view in api/v1alpha1)
+  controller: internal/capacity/controller, binary `bin/vdc inference controller`, unit vdc-inference.service
+  backends: "vllm (implemented, digest-pinned), simulator (implemented, always labelled), ray (refused, not implemented)"
+  kubernetes_libs: k8s.io/client-go v0.34.1, k8s.io/api v0.34.1, k8s.io/apimachinery v0.34.1 (dynamic client, no codegen)
+  verified: 2026-11-04, tests/acceptance/inference-capacity/run.sh 22 passed 0 failed
+  measured: time to ready 423s on first worker; about 1 GB of weights re-downloaded per scale-up from zero
+  deviation: runs from the host, not as a pod, because the lab has no image registry (InClusterConfig supported)

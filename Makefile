@@ -209,6 +209,9 @@ peering-manager-sessions: ## derive the fabric's BGP sessions from Peering Manag
 verify-peering-manager: ## does Peering Manager drive the fabric, or only describe it? (12 checks)
 	./bin/verify-peering-manager-source.sh
 
+acceptance-inference: ## use case 2 end to end: submit, serve, scale, refuse, restart, delete (22 checks)
+	tests/acceptance/inference-capacity/run.sh
+
 inference-up: ## deploy vLLM on the T4, prove inference, kill the worker, prove it comes back
 	./bin/inference-backend-up.sh
 

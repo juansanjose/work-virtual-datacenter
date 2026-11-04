@@ -7,7 +7,7 @@ controller that joins them is next, and nothing below pretends otherwise.
 
 ```bash
 bin/inference-backend-up.sh          # deploy vLLM on the T4, serve, kill it, serve again
-kubectl apply --dry-run=server -f use-cases/together-inference-capacity/api/crd.yaml
+kubectl apply --dry-run=server -f api/crd.yaml
 ```
 
 ## 1. The backend, measured on the T4
@@ -45,7 +45,7 @@ reported a false failure: it waited 10 minutes and the pull alone consumed them.
 
 ## 2. The API contract
 
-`use-cases/together-inference-capacity/api/crd.yaml` defines `InferenceCapacity` (`inference.vdc.example.com/v1alpha1`,
+`api/crd.yaml` defines `InferenceCapacity` (`inference.vdc.example.com/v1alpha1`,
 short name `icap`). It is the contract the controller will implement, and it was written so that the
 hard parts are visible in the schema rather than in controller code:
 
@@ -71,16 +71,61 @@ The CRD was then **removed again**, because a CustomResourceDefinition with no c
 objects and silently does nothing, and leaving one installed would be exactly the kind of decorative
 API this project is supposed to avoid.
 
-## 3. What is not built
+## 3. The controller, and what the acceptance proves
 
-The controller. `use-cases/together-inference-capacity/internal/controller/` does not exist yet, and
-until it does:
+`tests/acceptance/inference-capacity/run.sh`, **22 checks, 0 failures**
+(`docs/evidence/together-inference-capacity.txt`):
 
-- nothing reconciles an `InferenceCapacity`; the backend is deployed by a script
-- no scale, delete, or insufficient-capacity path exists
-- nothing measures latency before and after a placement decision, so no rebalance policy is claimed
-- the two adapter contract (vLLM and KubeRay/Ray Serve behind one API) is a schema decision so far,
-  not an implementation
+| step | what it proves |
+|---|---|
+| submit one object, wait | it reconciles into serving capacity: phase `Ready`, one ready worker, endpoint reported, `observedGeneration` caught up with `generation`, `Ready` condition with reason `Ready` |
+| inference through the Service the controller created | `PONG!` came back over the Service the controller made, not over a hand-written manifest |
+| scale to zero | the Deployment is scaled to 0, status reports 0 ready, and **no pod in the namespace holds a GPU any more** |
+| scale back to one | capacity comes back to `Ready` with one worker |
+| ask for two | `InsufficientCapacity` with `requested 2 GPU(s) for 2 worker(s), 1 available on nodes matching nvidia.com/gpu.product=Tesla-T4`, and **no two-worker Deployment was created** |
+| restart the controller | deployments 1 before / 1 after, services 1 before / 1 after, object still reconciled: a restart duplicates nothing |
+| delete | the object is removed (so the finalizer was released), and the Deployment and Service are gone |
+
+Two things this run caught in the harness rather than in the controller, both worth knowing:
+
+- **Waiting for `phase == Ready` is not waiting for capacity.** After scaling to zero, phase is `Ready`
+  with 0 of 0 workers, so a check that reads only the phase is satisfied instantly by the state it was
+  supposed to recover from. The step now waits for `ready == 1`.
+- **`kubectl exec` without `-i` attaches no stdin**, so a completion probe written as
+  `python3 - <<PROGRAM` reads nothing and looks like a model returning no tokens. The probes pass the
+  program with `-c` and the prompt in argv.
+
+A unit test also caught a controller bug worth naming: the deployment merge indexed `Containers[0]` on an
+existing Deployment, which panics on any Deployment that is not ours (no containers). In a controller that
+is a crash loop on one bad object that takes every other object's reconcile with it. The merge now
+replaces the template when it cannot compare.
+
+## 3a. Where it lives, and why there
+
+`api/v1alpha1/` (types and parsing), `api/crd.yaml`, `internal/capacity/backend/` (the `Adapter` seam, the
+vLLM adapter, the labelled simulator), `internal/capacity/controller/` (reconcile loop and GPU
+accounting), `cmd/vdc/inference.go` (controller / once / submit / status / delete), and
+`tests/acceptance/inference-capacity/run.sh`.
+
+The packages are at the repository root because Go's `internal/` rule forbids `cmd/` from importing them
+anywhere else, and the plan asks for `api/` and `internal/controller/` at the root in any case.
+
+It runs as `platform/systemd/vdc-inference.service` (`Restart=always`, logging to
+`/srv/vdc/inference-controller.log`), not as a pod, because **this lab has no image registry to push to**.
+The binary reads `rest.InClusterConfig` first and falls back to a kubeconfig, so deploying it in-cluster
+is a manifest away once a registry exists. That deviation is stated here rather than buried.
+
+## 3b. Still not built, and not claimed
+
+- **The Ray Serve adapter.** `spec.backend: ray` is refused with `BackendUnavailable` rather than quietly
+  served by vLLM. The seam exists; the second implementation does not.
+- **The latency measurement and the rebalance decision** (plan item 6). `spec.serviceObjective.p95LatencyMs`
+  is accepted and carried, but nothing measures against it yet, so no placement policy is compared and no
+  rebalance is claimed.
+- **Multi-GPU placement, fragmentation and fleet utilisation.** One GPU.
+- **Time to ready is 423s**, dominated by vLLM compiling kernels and loading weights on a T4, and every
+  scale-up from zero re-downloads about 1 GB because the cache is an `emptyDir`. A `proxmox-nfs` claim for
+  the weights is the obvious next improvement.
 
 ## 4. The honest boundary of the GPU claim
 

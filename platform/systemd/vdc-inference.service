@@ -1,0 +1,23 @@
+[Unit]
+Description=InferenceCapacity controller (use case 2): reconciles InferenceCapacity objects onto a backend
+Documentation=file:///root/work/virtual-datacenter/docs/demos/together-inference-capacity.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# The binary reads in-cluster credentials first and falls back to this kubeconfig, so the same build runs
+# here and as a pod once the lab has a registry to push an image to.
+Environment=KUBECONFIG=/root/kube/existing-cluster.conf
+WorkingDirectory=/root/work/virtual-datacenter
+ExecStart=/root/work/virtual-datacenter/bin/vdc inference controller -namespace inference -interval 10s
+# A controller that dies and stays dead leaves objects reconciled by nobody, which looks like the platform
+# doing nothing rather than the platform being broken. Restarting is what makes its absence visible in
+# `systemctl status` instead of in a missing status field.
+Restart=always
+RestartSec=10
+StandardOutput=append:/srv/vdc/inference-controller.log
+StandardError=append:/srv/vdc/inference-controller.log
+
+[Install]
+WantedBy=multi-user.target
