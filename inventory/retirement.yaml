@@ -27,7 +27,7 @@ assets:
     snapshots: none
     dependencies: "kubeconfig /root/.kube/kovn-lab.yaml points at 192.168.1.110:6443 (unreachable while stopped)"
     replacement: "docs/migration.md + the adopted cluster's documented CNI baseline"
-    backup_location: "none yet — archive the disk before any delete"
+    backup_location: "ZFS snapshots lab-ssd/vm-<id>-disk-0@retire-20261104 and lab-ssd/vm-<id>-cloudinit@retire-20261104; VM config in recovered/vm-configs/"
     validation_required_before_delete: true
 
   - id: 111
@@ -43,7 +43,7 @@ assets:
     snapshots: none
     dependencies: "part of the kube-ovn lab (with 110, 112, 113)"
     replacement: "reproducible from inventory/lab.yaml"
-    backup_location: "none yet — archive the disk before any delete"
+    backup_location: "ZFS snapshots lab-ssd/vm-<id>-disk-0@retire-20261104 and lab-ssd/vm-<id>-cloudinit@retire-20261104; VM config in recovered/vm-configs/"
     validation_required_before_delete: true
 
   - id: 112
@@ -57,7 +57,7 @@ assets:
     snapshots: none
     dependencies: "part of the kube-ovn lab (with 110, 111, 113)"
     replacement: "reproducible from inventory/lab.yaml"
-    backup_location: "none yet — archive the disk before any delete"
+    backup_location: "ZFS snapshots lab-ssd/vm-<id>-disk-0@retire-20261104 and lab-ssd/vm-<id>-cloudinit@retire-20261104; VM config in recovered/vm-configs/"
     validation_required_before_delete: true
 
   - id: 113
@@ -75,7 +75,7 @@ assets:
     snapshots: none
     dependencies: "kube-ovn lab router; no running dependency"
     replacement: "network/netlab topology (Phase 2)"
-    backup_location: "none yet — archive the disk before any delete"
+    backup_location: "ZFS snapshots lab-ssd/vm-<id>-disk-0@retire-20261104 and lab-ssd/vm-<id>-cloudinit@retire-20261104; VM config in recovered/vm-configs/"
     validation_required_before_delete: true
 
   - id: 120
@@ -93,7 +93,7 @@ assets:
     snapshots: none
     dependencies: "kubeconfig /root/.kube/kd-lab.yaml points at 192.168.1.120:6443 (unreachable while stopped)"
     replacement: "ideas/infiniband/experiments/dra-k8s/ + this repo's evidence"
-    backup_location: "none yet — archive the disk before any delete"
+    backup_location: "ZFS snapshots lab-ssd/vm-<id>-disk-0@retire-20261104 and lab-ssd/vm-<id>-cloudinit@retire-20261104; VM config in recovered/vm-configs/"
     validation_required_before_delete: true
 
   - id: 121
@@ -109,7 +109,7 @@ assets:
     snapshots: none
     dependencies: "hostpci 0000:19:00.1; part of the DRA/KubeVirt lab"
     replacement: "ideas/infiniband/experiments/dra-k8s/ + this repo's evidence"
-    backup_location: "none yet — archive the disk before any delete"
+    backup_location: "ZFS snapshots lab-ssd/vm-<id>-disk-0@retire-20261104 and lab-ssd/vm-<id>-cloudinit@retire-20261104; VM config in recovered/vm-configs/"
     validation_required_before_delete: true
 
   - id: 122
@@ -123,10 +123,34 @@ assets:
     snapshots: none
     dependencies: "part of the DRA/KubeVirt lab (with 120, 121)"
     replacement: "ideas/infiniband/experiments/dra-k8s/ + this repo's evidence"
-    backup_location: "none yet — archive the disk before any delete"
+    backup_location: "ZFS snapshots lab-ssd/vm-<id>-disk-0@retire-20261104 and lab-ssd/vm-<id>-cloudinit@retire-20261104; VM config in recovered/vm-configs/"
     validation_required_before_delete: true
 
 # Assets deliberately NOT classified here:
 #   - VMs 100/101/102 (k8s-cp1/w1/w2): the adopted primary cluster. Not retirement candidates.
 #   - ideas/infiniband/experiments/dra-k8s/: source material to migrate FROM, not to delete.
 #   - The Slurm/Temporal/NATS state under /srv/vdc and the Slurm PVC on the Proxmox pool: live.
+
+# The archive that retires the "archive the disk first" blocker.
+#
+# Taken 2026-11-04 with the VMs stopped, so the filesystems were clean: 14 ZFS snapshots, one per disk
+# and cloud-init volume of the seven VMs, at `@retire-20261104`. They cost 0B each because a snapshot of
+# a volume nothing is writing to only records the reference; the pool's used space did not move
+# (136G -> 135G, ordinary variance).
+#
+#   verify:  zfs list -t snapshot | grep retire-20261104        (expect 14)
+#   inspect: zfs clone lab-ssd/vm-113-disk-0@retire-20261104 lab-ssd/clone-test
+#            (then mount read-only / boot a throwaway VM; never roll back the original)
+#   restore: zfs rollback <vol>@retire-20261104                 (destroys later writes: last resort)
+#
+# Snapshots do NOT survive `zfs destroy` of their volume, so the delete step for any VM must be paired
+# with a decision about the snapshot: keep the snapshot (and the volume with it) or accept losing the
+# only archive. The clinic for the retired labs' own disposal is Phase 11, not this file.
+archive:
+  taken: "2026-11-04"
+  tag: "@retire-20261104"
+  count: 14
+  cost: "0B per snapshot at capture time"
+  verify_command: "zfs list -t snapshot | grep -c retire-20261104"
+  vm_configs: "recovered/vm-configs/vm-<id>-<name>.conf (7 files)"
+  prerequisite_for_delete: true
