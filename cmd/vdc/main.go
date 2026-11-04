@@ -46,6 +46,13 @@ usage:
   vdc rollout       --change FILE [--inventory FILE] [--canary DEVICE]
                     [--dry-run] [--json] [--max-retries N]
 
+  # durable orchestration (Temporal). The worker owns the device drivers; submit
+  # starts the change as a workflow whose ID is the change ID, so a replayed
+  # submit returns the earlier execution's outcome instead of a second rollout.
+  vdc worker        [--inventory FILE] [--address HOST:PORT] [--task-queue Q]
+  vdc submit        --change FILE [--inventory FILE] [--canary DEVICE]
+                    [--verify-window DUR] [--timeout DUR]
+
 exit codes: 0 ok, 1 error, 2 verification failed, 3 change failed validation
 `)
 }
@@ -66,6 +73,10 @@ func run(args []string) int {
 		return verifyOnly(args[1:])
 	case "rollout":
 		return rollout(args[1:])
+	case "worker":
+		return workerCmd(args[1:])
+	case "submit":
+		return submitCmd(args[1:])
 	case "help", "-h", "--help":
 		usage()
 		return exitOK

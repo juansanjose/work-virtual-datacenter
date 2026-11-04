@@ -1,0 +1,108 @@
+# Durable orchestration: rollout as a Temporal workflow
+
+Run: 2026-11-04T01:57:16+00:00 on servidor. Temporal CLI 1.10.0 (server 1.32.2) started as a single dev instance
+with FILE-BACKED SQLite on the Proxmox storage pool:
+```
+total 123
+drwxr-xr-x 2 root root      5 Nov  4 01:55 .
+drwxr-xr-x 3 root root      3 Nov  4 01:48 ..
+-rw-r--r-- 1 root root    733 Nov  4 01:55 drill-workflow.log
+-rw-r--r-- 1 root root 868352 Nov  4 01:55 temporal.db
+-rw-r--r-- 1 root root  34980 Nov  4 01:55 worker.log
+NAME                USED  MOUNTPOINT
+lab-ssd/vdc-state   232K  /srv/vdc
+SERVING
+```
+## 1. happy path as a workflow (durable idempotency key = the change ID)
+```
+   Status                       WorkflowId                          Type          StartTime  
+  Completed  vdc-rollout:fabric-a/drill-canary-breaks-session  RolloutWorkflow  3 minutes ago
+  Completed  vdc-rollout:fabric-a/advertise-10.10.0.0-24       RolloutWorkflow  4 minutes ago
+```
+## 2. the workflow history (activities actually invoked, then completion)
+```
+    1  2026-11-04T01:53:01Z  WorkflowExecutionStarted  
+    5  2026-11-04T01:53:01Z  ActivityTaskScheduled     
+    7  2026-11-04T01:53:01Z  ActivityTaskCompleted     
+   11  2026-11-04T01:53:01Z  ActivityTaskScheduled     
+   13  2026-11-04T01:53:02Z  ActivityTaskCompleted     
+   17  2026-11-04T01:53:02Z  ActivityTaskScheduled     
+   19  2026-11-04T01:53:02Z  ActivityTaskCompleted     
+   23  2026-11-04T01:53:02Z  ActivityTaskScheduled     
+   25  2026-11-04T01:53:02Z  ActivityTaskCompleted     
+   29  2026-11-04T01:53:02Z  ActivityTaskScheduled     
+   31  2026-11-04T01:53:02Z  ActivityTaskCompleted     
+   35  2026-11-04T01:53:02Z  ActivityTaskScheduled     
+   37  2026-11-04T01:53:02Z  ActivityTaskCompleted     
+   41  2026-11-04T01:53:02Z  WorkflowExecutionCompleted
+```
+## 3. a replayed submit must NOT start a second rollout
+```
+change fabric-a/advertise-10.10.0.0-24 already has a workflow (vdc-rollout:fabric-a/advertise-10.10.0.0-24); not submitting again
+workflow vdc-rollout:fabric-a/advertise-10.10.0.0-24
+run      01a1a442-771d-7d09-a2af-189b8c9682b1
+
+change fabric-a/advertise-10.10.0.0-24 applied=true skipped=false rolledBack=false
+  validate              1 step(s), 2 assertion(s)
+```
+(the run ID printed is the ORIGINAL execution's: the replayed submit returned the recorded
+ outcome instead of touching the fabric again)
+
+## 4. Kill the worker mid-rollout (the plan's acceptance test)
+The drill workflow was submitted, then its worker was killed ~30s in.
+Workflow state with NO worker running:
+```
+  Running    vdc-rollout:fabric-a/drill-canary-breaks-session  RolloutWorkflow  35 seconds ago
+```
+A second worker was started; it resumed the SAME execution (note the WorkerID change and the
+durable timers, i.e. workflow.Sleep, not wall-clock sleeps):
+```
+2026/11/04 01:55:26 DEBUG ExecuteActivity Namespace default TaskQueue vdc-fabric-a WorkerID 3055266@servidor@ WorkflowType RolloutWorkflow WorkflowID vdc-rollout:fabric-a/drill-canary-breaks-session RunID 01a1a442-c8b3-72f8-a0de-df765c6805ae Attempt 1 ActivityID 598 ActivityType Sessions
+2026/11/04 01:55:26 DEBUG ExecuteActivity Namespace default TaskQueue vdc-fabric-a WorkerID 3055266@servidor@ WorkflowType RolloutWorkflow WorkflowID vdc-rollout:fabric-a/drill-canary-breaks-session RunID 01a1a442-c8b3-72f8-a0de-df765c6805ae Attempt 1 ActivityID 604 ActivityType Sessions
+2026/11/04 01:55:26 DEBUG NewTimer Namespace default TaskQueue vdc-fabric-a WorkerID 3055266@servidor@ WorkflowType RolloutWorkflow WorkflowID vdc-rollout:fabric-a/drill-canary-breaks-session RunID 01a1a442-c8b3-72f8-a0de-df765c6805ae Attempt 1 TimerID 610 Duration 2s
+2026/11/04 01:55:28 DEBUG ExecuteActivity Namespace default TaskQueue vdc-fabric-a WorkerID 3055266@servidor@ WorkflowType RolloutWorkflow WorkflowID vdc-rollout:fabric-a/drill-canary-breaks-session RunID 01a1a442-c8b3-72f8-a0de-df765c6805ae Attempt 1 ActivityID 615 ActivityType Sessions
+2026/11/04 01:55:28 DEBUG ExecuteActivity Namespace default TaskQueue vdc-fabric-a WorkerID 3055266@servidor@ WorkflowType RolloutWorkflow WorkflowID vdc-rollout:fabric-a/drill-canary-breaks-session RunID 01a1a442-c8b3-72f8-a0de-df765c6805ae Attempt 1 ActivityID 621 ActivityType Sessions
+2026/11/04 01:55:28 DEBUG NewTimer Namespace default TaskQueue vdc-fabric-a WorkerID 3055266@servidor@ WorkflowType RolloutWorkflow WorkflowID vdc-rollout:fabric-a/drill-canary-breaks-session RunID 01a1a442-c8b3-72f8-a0de-df765c6805ae Attempt 1 TimerID 627 Duration 2s
+2026/11/04 01:55:30 DEBUG ExecuteActivity Namespace default TaskQueue vdc-fabric-a WorkerID 3055266@servidor@ WorkflowType RolloutWorkflow WorkflowID vdc-rollout:fabric-a/drill-canary-breaks-session RunID 01a1a442-c8b3-72f8-a0de-df765c6805ae Attempt 1 ActivityID 632 ActivityType Sessions
+2026/11/04 01:55:30 DEBUG ExecuteActivity Namespace default TaskQueue vdc-fabric-a WorkerID 3055266@servidor@ WorkflowType RolloutWorkflow WorkflowID vdc-rollout:fabric-a/drill-canary-breaks-session RunID 01a1a442-c8b3-72f8-a0de-df765c6805ae Attempt 1 ActivityID 638 ActivityType Sessions
+```
+Final state of both workflows, and the outcome the submitter received:
+```
+   Status                       WorkflowId                          Type          StartTime  
+  Completed  vdc-rollout:fabric-a/drill-canary-breaks-session  RolloutWorkflow  3 minutes ago
+  Completed  vdc-rollout:fabric-a/advertise-10.10.0.0-24       RolloutWorkflow  4 minutes ago
+workflow vdc-rollout:fabric-a/drill-canary-breaks-session
+run      01a1a442-c8b3-72f8-a0de-df765c6805ae
+
+change fabric-a/drill-canary-breaks-session applied=false skipped=false rolledBack=true
+  validate              1 step(s), 1 assertion(s)
+  snapshot       s1     776 bytes of running config captured
+  canary         s1     applied 5 command(s) (attempt 1)
+  canary-verify         s1: session to 10.1.0.2 is Idle
+  rollback              restoring 1 device(s)
+  rollback       s1     restored last known-good configuration
+  rollback              baseline assertions hold again: the fabric is serviceable
+  failed         s1     canary verification failed; later stages were not started
+  FAILURE: s1: session to 10.1.0.2 is Idle
+```
+## 5. Fabric health after the workflow's own rollback
+```
+fabric fabric-a (provider netlab, management docker-exec)
+
+s1  asn=65001 router-id=10.0.0.1 container=clab-netlab-s1
+  address  Ethernet0    10.1.0.1/30
+  address  Loopback0    10.0.0.1/32
+  address  lo           127.0.0.1/8
+  address  eth0@if242   192.168.121.101/24
+  session  peer=10.1.0.2         state=Established  rcvd=1    sent=3    ok
+  rib      3 routes and 3 total paths
+
+s2  asn=65002 router-id=10.0.0.2 container=clab-netlab-s2
+  address  lo           127.0.0.1/8
+  address  eth0@if241   192.168.121.102/24
+  address  Ethernet0    10.1.0.2/30
+  address  Loopback0    10.0.0.2/32
+  session  peer=10.1.0.1         state=Established  rcvd=2    sent=3    ok
+  rib      3 routes and 3 total paths
+exit=0
+```

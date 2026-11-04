@@ -30,6 +30,9 @@ the profiles this host can actually run, plus the evidence that they run.
 | `docs/rollout.md` | how the engine works, and its measured limits | current |
 | `internal/devices/sonic.go` | SONiC driver: snapshot, apply, restore, sessions, RIB | tested + live |
 | `bin/install-go.sh` | pinned, checksum-verified Go toolchain install | done |
+| `internal/temporalwf/` | the same engine as a Temporal workflow: activities do all device I/O | **verified, incl. a worker kill mid-rollout** |
+| `bin/temporal-dev.sh` | Temporal dev server, file-backed SQLite on the `lab-ssd` pool | running |
+| `docs/evidence/fabric-a-temporal.txt` | workflow history, durable dedupe, worker-kill drill | captured |
 | `recovered/`, `docs/recovery.md` | config read out of the five stopped lab VMs (no VM started) | done |
 | `bin/inspect-stopped-vm-disk.sh` | zfs snapshot + read-only clone inspection helper | done |
 
@@ -76,6 +79,14 @@ make test-go                         # unit tests, no devices needed
 make vdc-status                      # live sessions/RIB per inventory node
 make vdc-rollout                      # advertise a prefix; asserts on the PEER's RIB
 make vdc-drill                        # canary failure -> rollback -> baseline re-checked
+
+# Durable orchestration: the same engine as a Temporal workflow. The workflow ID is
+# the change ID, so a replayed submit returns the earlier outcome instead of a
+# second rollout, and a killed worker resumes instead of losing the change.
+bin/temporal-dev.sh                  # dev server, SQLite on lab-ssd (/srv/vdc/temporal.db)
+make worker                          # in another shell: owns the device drivers
+make vdc-submit                      # submit changes/add-prefix.yaml as a workflow
+make temporal-history                # the recorded history
 ```
 
 `bin/verify-frr-reference.sh` is deliberately not a "is it up" check: it fails if

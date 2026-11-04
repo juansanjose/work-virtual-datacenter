@@ -1,0 +1,166 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"os"
+	"strings"
+	"time"
+
+	"go.temporal.io/api/serviceerror"
+	"go.temporal.io/sdk/client"
+	"go.temporal.io/sdk/worker"
+
+	"github.com/juansanjose/virtual-datacenter/internal/devices"
+	"github.com/juansanjose/virtual-datacenter/internal/temporalwf"
+)
+
+const defaultTemporalAddress = "127.0.0.1:7233"
+
+// workerCmd runs the Temporal worker: it owns the device drivers, so it is the
+// only process that touches the fabric.
+func workerCmd(args []string) int {
+	fs := flag.NewFlagSet("worker", flag.ContinueOnError)
+	inv := fs.String("inventory", defaultInventory, "fabric inventory file")
+	addr := fs.String("address", defaultTemporalAddress, "Temporal frontend")
+	ns := fs.String("namespace", "default", "Temporal namespace")
+	queue := fs.String("task-queue", temporalwf.TaskQueue, "task queue")
+	if err := fs.Parse(args); err != nil {
+		return exitError
+	}
+
+	fab, devs, err := loadFabric(*inv)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "error:", err)
+		return exitError
+	}
+	drivers := map[string]devices.Device{}
+	for _, d := range devs {
+		drivers[d.Name()] = d
+	}
+
+	c, err := client.Dial(client.Options{HostPort: *addr, Namespace: *ns})
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "error: cannot reach Temporal at %s: %v\n", *addr, err)
+		return exitError
+	}
+	defer c.Close()
+
+	w := worker.New(c, *queue, worker.Options{})
+	w.RegisterWorkflow(temporalwf.RolloutWorkflow)
+	w.RegisterActivity(&temporalwf.Activities{Devices: drivers})
+
+	fmt.Printf("worker: fabric=%s queue=%s temporal=%s devices=%v\n", fab.Name, *queue, *addr, fab.NodeNames())
+	if err := w.Run(worker.InterruptCh()); err != nil {
+		fmt.Fprintln(os.Stderr, "error:", err)
+		return exitError
+	}
+	return exitOK
+}
+
+// submitCmd starts the rollout as a Temporal workflow and waits for its result.
+//
+// The workflow ID is the change ID, with a reject-duplicate policy, so a replayed
+// submit (a retried webhook, a re-run after a crash) returns the *existing*
+// execution's outcome instead of starting a second rollout. That is the durable
+// version of the engine's in-process idempotency.
+func submitCmd(args []string) int {
+	fs := flag.NewFlagSet("submit", flag.ContinueOnError)
+	inv := fs.String("inventory", defaultInventory, "fabric inventory file")
+	chPath := fs.String("change", "", "change file to roll out")
+	canary := fs.String("canary", "", "device to try first (default: first step)")
+	addr := fs.String("address", defaultTemporalAddress, "Temporal frontend")
+	ns := fs.String("namespace", "default", "Temporal namespace")
+	queue := fs.String("task-queue", temporalwf.TaskQueue, "task queue")
+	window := fs.Duration("verify-window", 90*time.Second, "how long verification may keep re-checking")
+	retries := fs.Int("max-retries", 2, "per-device apply retries")
+	wait := fs.Duration("timeout", 20*time.Minute, "how long to wait for the workflow")
+	if err := fs.Parse(args); err != nil {
+		return exitError
+	}
+	if *chPath == "" {
+		usage()
+		return exitError
+	}
+
+	fab, _, err := loadFabric(*inv)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "error:", err)
+		return exitError
+	}
+	ch, err := loadChange(*chPath)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "error:", err)
+		return exitError
+	}
+
+	c, err := client.Dial(client.Options{HostPort: *addr, Namespace: *ns})
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "error: cannot reach Temporal at %s: %v\n", *addr, err)
+		return exitError
+	}
+	defer c.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), *wait)
+	defer cancel()
+
+	wfID := temporalwf.WorkflowIDFor(ch.ID)
+	opts := client.StartWorkflowOptions{
+		ID:                                       wfID,
+		TaskQueue:                                *queue,
+		WorkflowIDReusePolicy:                    temporalwf.DuplicatePolicy(),
+		WorkflowExecutionErrorWhenAlreadyStarted: true,
+	}
+	req := temporalwf.RolloutRequest{
+		Change:       ch,
+		Devices:      fab.NodeNames(),
+		Canary:       *canary,
+		MaxRetries:   *retries,
+		VerifyWindow: *window,
+	}
+
+	run, err := c.ExecuteWorkflow(ctx, opts, temporalwf.RolloutWorkflow, req)
+	if err != nil {
+		var already *serviceerror.WorkflowExecutionAlreadyStarted
+		if errors.As(err, &already) {
+			// Durable dedupe: report what the earlier execution did, and touch nothing.
+			fmt.Printf("change %s already has a workflow (%s); not submitting again\n", ch.ID, wfID)
+			run = c.GetWorkflow(ctx, wfID, "")
+		} else {
+			fmt.Fprintln(os.Stderr, "error: cannot submit workflow:", err)
+			return exitError
+		}
+	}
+
+	var res temporalwf.RolloutResult
+	if err := run.Get(ctx, &res); err != nil {
+		fmt.Fprintln(os.Stderr, "error: workflow did not complete:", err)
+		return exitError
+	}
+	fmt.Printf("workflow %s\nrun      %s\n\n", res.WorkflowID, res.RunID)
+	fmt.Print(res.Summary())
+
+	if len(res.Failures) == 0 {
+		return exitOK
+	}
+	// Map the recorded outcome to an exit code without re-deriving it.
+	joined := ""
+	for _, f := range res.Failures {
+		joined += f + " "
+	}
+	if containsAny(joined, "failed validation", "targets unknown device", "has no assertions") {
+		return exitValidation
+	}
+	return exitVerify
+}
+
+func containsAny(haystack string, needles ...string) bool {
+	for _, n := range needles {
+		if strings.Contains(haystack, n) {
+			return true
+		}
+	}
+	return false
+}

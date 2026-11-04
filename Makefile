@@ -81,6 +81,22 @@ vdc-drill: build ## failed-canary drill: must roll back and leave the fabric hea
 
 verify-all: verify-frr ## run every available assertion
 
+temporal-dev: ## start the Temporal dev server with file-backed SQLite on lab-ssd
+	./bin/temporal-dev.sh
+
+worker: build ## run the Temporal worker (the only process that touches devices)
+	./bin/vdc worker --inventory inventory/fabric-a.yaml
+
+vdc-submit: build ## submit a change as a Temporal workflow (durable idempotency key)
+	./bin/vdc submit --change changes/add-prefix.yaml
+
+vdc-submit-drill: build ## submit the failing-canary drill as a workflow
+	./bin/vdc submit --change changes/drill-canary-breaks-session.yaml --verify-window 120s
+
+temporal-history: ## show the recorded workflow history (the durable evidence)
+	temporal workflow list --limit 10
+	temporal workflow show --workflow-id vdc-rollout:fabric-a/advertise-10.10.0.0-24 | tail -25
+
 gates: ## list the open compatibility/availability gates
 	@echo "Open gates (see docs/inventory.md + versions.yaml):"
 	@echo "  1. SONiC VS image not obtainable from this host -> Fabric A SONiC profile blocked"

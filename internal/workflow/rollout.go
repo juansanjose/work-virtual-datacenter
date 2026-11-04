@@ -118,6 +118,15 @@ func WithClock(f func() time.Time) Option { return func(e *Engine) { e.now = f }
 // what unit tests want.
 func WithVerifyWindow(d time.Duration) Option { return func(e *Engine) { e.verifyWindow = d } }
 
+// WithSleeper replaces the wait primitive. Temporal workflow code must not block
+// on wall time: a workflow is replayed from its history, so a real sleep would be
+// re-issued with different timings. workflow.Sleep is the durable equivalent and is
+// injected here. The function blocks and is expected to return early when the
+// workflow is cancelled.
+func WithSleeper(f func(context.Context, time.Duration)) Option {
+	return func(e *Engine) { e.sleep = f }
+}
+
 // Engine runs changes against a fixed set of devices.
 type Engine struct {
 	devices      map[string]devices.Device
@@ -127,6 +136,7 @@ type Engine struct {
 	applied      map[string]bool
 	now          func() time.Time
 	verifyWindow time.Duration
+	sleep        func(context.Context, time.Duration)
 }
 
 // New builds an engine. Device order is the order they are given in, so staged
@@ -296,19 +306,28 @@ func (e *Engine) settle(ctx context.Context, ch Change) []string {
 	if e.verifyWindow <= 0 {
 		return e.verify(ctx, ch)
 	}
-	deadline := time.Now().Add(e.verifyWindow)
+	deadline := e.now().Add(e.verifyWindow)
 	var bad []string
 	for {
 		bad = e.verify(ctx, ch)
-		if len(bad) == 0 || time.Now().After(deadline) {
+		if len(bad) == 0 || e.now().After(deadline) {
 			return bad
 		}
-		select {
-		case <-ctx.Done():
-			return append(bad, "verification window ended early: "+ctx.Err().Error())
-		case <-time.After(2 * time.Second):
+		if err := ctx.Err(); err != nil {
+			return append(bad, "verification window ended early: "+err.Error())
 		}
+		e.wait(ctx, 2*time.Second)
 	}
+}
+
+// wait pauses between verification attempts, using the injected sleeper when there
+// is one (Temporal supplies workflow.Sleep).
+func (e *Engine) wait(ctx context.Context, d time.Duration) {
+	if e.sleep != nil {
+		e.sleep(ctx, d)
+		return
+	}
+	time.Sleep(d)
 }
 
 func (e *Engine) validate(ch Change) error {

@@ -85,19 +85,61 @@ have reported "rolled back" while the network was still down.
 
 ## Limits, stated rather than implied
 
-- **Idempotency is per process.** The engine will not re-apply a change it already
-  applied *in the same run*, which covers a retried event inside one workflow. A
-  durable dedupe key that survives a process restart needs the persistence layer
-  (Temporal + a state store), which is the next step; today a re-run of `vdc
-  rollout` from a shell re-applies the change. The commands themselves are
-  idempotent, so this is a correctness gap in *tracking*, not a compounding
-  misconfiguration.
+- **Idempotency is per process in `vdc rollout`** (the plain CLI path): it will not
+  re-apply a change it already applied *in the same run*. A durable key that
+  survives a process restart is provided by the Temporal path below, where the
+  workflow ID *is* the change ID.
 - **Management is `docker exec` + vtysh**, the path this fabric was verified with.
   The netlab-deployed containers do run sshd, so an SSH/Netmiko-style adapter is
   possible, but it has not been tested and is therefore not claimed.
 - **One protocol.** Everything asserted here is BGP. There is no drift detection
   against intended state yet, and no telemetry/event pipeline (NATS/JetStream) in
   this path.
+
+## Durable orchestration (Temporal)
+
+The same engine runs as a Temporal workflow, which is what makes the rollout
+survivable rather than merely repeatable.
+
+```bash
+bin/temporal-dev.sh          # dev server, FILE-BACKED SQLite on lab-ssd (/srv/vdc/temporal.db)
+make worker                  # the worker owns the device drivers
+make vdc-submit              # submit a change as a workflow
+make temporal-history        # the recorded history
+```
+
+**What runs where.** Workflow code is orchestration only: deterministic, no file
+access, no wall-clock sleeps, no device I/O. Every device interaction
+(`Snapshot`, `Apply`, `Restore`, `Sessions`, `RIB`) is an activity in the worker
+process. On replay, the workflow re-derives its decisions from recorded activity
+results instead of re-running the change. The engine is shared unchanged: the
+workflow injects `workflow.Now` as its clock and `workflow.Sleep` as its wait, and
+a small adapter presents the workflow context as a `context.Context` (a Temporal
+workflow context is deliberately not one).
+
+**Durable idempotency.** The workflow ID is `vdc-rollout:<change ID>` with a
+reject-duplicate policy, so a replayed submit (a retried webhook, a re-run after a
+crash) returns the *earlier execution's outcome* instead of starting a second
+rollout. Measured: the second `vdc submit` of the same change printed
+`already has a workflow ...; not submitting again` and the original run ID.
+
+**Survives a worker kill.** Measured end to end (`docs/evidence/fabric-a-temporal.txt`):
+the drill workflow was submitted, its worker was killed ~30 s in, and the workflow
+sat `Running` with no worker. A second worker picked up the *same* execution
+(different WorkerID, using durable timers) and finished it: canary applied once,
+verification failed, rollback restored the baseline, "the fabric is serviceable".
+
+**Outcome-as-data.** A verification failure is returned inside the workflow result,
+not as a workflow error, because the whole point is to report exactly what
+happened; a failed workflow makes its payload awkward to retrieve. Validation
+failures (the caller's mistake) *do* fail the workflow, so they are unmissable.
+
+**Scope.** Single dev instance, SQLite, one node: the plan scopes Temporal to
+development/testing, and nothing here is a production deployment claim. Activity
+retry policy is deliberately `MaximumAttempts: 1` so that retries live in the
+engine and every attempt appears in the evidence trail instead of being hidden by
+Temporal. Signals/queries, the NATS/JetStream event path and drift detection are
+not wired yet.
 
 ## Try it
 

@@ -78,6 +78,18 @@ network:
     version: "installed via ansible-galaxy"
     verified: true
     how: "required by netlab: ansible-core >= 2.10 no longer ships the docker connection plugin"
+  temporal:
+    version: "CLI 1.10.0 (server 1.32.2, UI 2.56.1)"
+    verified: true
+    how: "gh release download temporalio/cli v1.10.0, sha256 checked against the release's checksums.txt; server started and reported SERVING"
+    run_as: "bin/temporal-dev.sh (single dev instance, no production claim)"
+  temporal_persistence:
+    backend: sqlite
+    file: /srv/vdc/temporal.db
+    verified: true
+    how: "temporal server start-dev --db-filename; file exists on the lab-ssd zfspool (dataset lab-ssd/vdc-state)"
+    why_here: "durable lab state lives on the Proxmox storage pool, so it is snapshotted with the lab instead of with /root"
+    scope: "development/testing only, single instance, per the plan"
 
 # Adopted cluster (observed, not chosen)
 adopted_cluster:
