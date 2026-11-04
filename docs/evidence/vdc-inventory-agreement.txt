@@ -2,15 +2,15 @@
 
 Command:  make verify-inventory-agreement
 
-NetBox and Nautobot are seeded from the same fixture by two scripts, and both can now be read
-back as an inventory. This compares the two readings, and the last part is the point: the drill
-changes a value in one profile only and requires the comparison to notice.
+NetBox and Nautobot are seeded from the same fixture by two scripts, and both can be read back as
+an inventory. This compares the two readings; the last part is the point: the drill changes a
+value in one profile only and requires the comparison to notice.
 
   == 1. both profiles yield an inventory ==
     PASS  NetBox derived an inventory
-          revision netbox/20261104T183223+1bbe8ff98e87
+          revision netbox/1bbe8ff98e87
     PASS  Nautobot derived an inventory
-          revision nautobot/20261104T184417+1bbe8ff98e87
+          revision nautobot/1bbe8ff98e87
   == 2. the two inventories are the same statement ==
           0 difference(s)
     PASS  the two profiles describe the same fabric, field for field
@@ -32,21 +32,19 @@ changes a value in one profile only and requires the comparison to notice.
   
   inventory agreement: 9 passed, 0 failed
 
-## what each profile read (the snapshots)
+## what each profile read (the snapshots, content-addressed)
   netbox:
     {
       "api": "http://127.0.0.1:8080",
       "counts": {
-        "addresses": 4,
+        "addresses": 6,
         "cables": 1,
         "devices": 2,
-        "interfaces": 4,
+        "interfaces": 6,
         "pools": 3
       },
-      "fetched_at": "2026-11-04T18:46:28Z",
       "inventory_sha256": "1bbe8ff98e8710337bb99f2083bd838a3f83e117c05d6998edc44d0436a32476",
-      "newest_object_change": "2026-11-04T18:32:23.866977Z",
-      "revision": "netbox/20261104T183223+1bbe8ff98e87",
+      "revision": "netbox/1bbe8ff98e87",
       "source": "netbox",
       "written_path": "artifacts/netbox/inventory.json"
     }
@@ -58,10 +56,8 @@ changes a value in one profile only and requires the comparison to notice.
         "interfaces": 6,
         "pools": 3
       },
-      "fetched_at": "2026-11-04T18:46:25Z",
       "inventory_sha256": "1bbe8ff98e8710337bb99f2083bd838a3f83e117c05d6998edc44d0436a32476",
-      "newest_object_change": "2026-11-04T18:44:17.910462Z",
-      "revision": "nautobot/20261104T184417+1bbe8ff98e87",
+      "revision": "nautobot/1bbe8ff98e87",
       "source": "nautobot",
       "written_path": "artifacts/nautobot/inventory.json"
     }
@@ -72,7 +68,7 @@ changes a value in one profile only and requires the comparison to notice.
                       non-null generic owner, which is a lot of machinery for four values)
   per-device facts    NetBox: a JSON custom field on the device (4.7 removed local context data)
                       Nautobot: the device's own local_config_context_data JSON field
-  management address  NetBox: the device's out-of-band address
+  management address  NetBox: the device's out-of-band address, carried on a mgmt_only interface
                       Nautobot: no oob_ip, so a mgmt_only interface carries it and primary_ip4
                       points at it
   peers               NetBox: the cable's terminations
