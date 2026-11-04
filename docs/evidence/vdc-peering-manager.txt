@@ -1,6 +1,6 @@
-# Peering Manager: the third profile, for routing policy and peer data (2026-11-04)
+# Peering Manager: the third profile, seeded with this fabric's peering (2026-11-04)
 
-Run:  ./bin/deploy-peering-manager.sh
+Run:  ./bin/deploy-peering-manager.sh --seed
 
 ## image actually running (by digest, not tag)
   peering-manager-94bb5d6c5-ggtzp	peeringmanager/peering-manager:v1.11.1	docker.io/peeringmanager/peering-manager@sha256:dbb0f83ab86299be4e9020c1780abed4cf07328ab74c505bb96752119937f152
@@ -9,24 +9,31 @@ Run:  ./bin/deploy-peering-manager.sh
 
 ## storage: the database is on the Proxmox pool, like every other profile
   NAME              STATUS   VOLUME                                     CAPACITY   ACCESS MODES   STORAGECLASS   VOLUMEATTRIBUTESCLASS   AGE
-  data-postgres-0   Bound    pvc-8990b08e-e16f-4b2e-b208-1b0453b1e0f5   2Gi        RWO            proxmox-nfs    <unset>                 19m
+  data-postgres-0   Bound    pvc-8990b08e-e16f-4b2e-b208-1b0453b1e0f5   2Gi        RWO            proxmox-nfs    <unset>                 22m
   /srv/k8s/peering-manager-data-postgres-0-pvc-8990b08e-e16f-4b2e-b208-1b0453b1e0f5
 
-## start-up: migrations and the superuser the entrypoint creates
+## the run: deploy -> migrate -> superuser -> seed -> read back through the API
+    SEED fabric=fabric-a autonomous_systems=2 routers=2 sessions=2 session_note=created
+    SEED as 65001 s1 (spine, fabric-a)
+    SEED as 65002 s2 (spine, fabric-a)
+    SEED router s1 hostname=192.168.121.101 local_as=AS65001 - s1 (spine, fabric-a) status=enabled
+    SEED router s2 hostname=192.168.121.102 local_as=AS65002 - s2 (spine, fabric-a) status=enabled
+    SEED session s1: 10.1.0.1/30 -> 10.1.0.2/32 AS65002 Private Peering enabled
+    SEED session s2: 10.1.0.2/30 -> 10.1.0.1/32 AS65001 Private Peering enabled
+    SEED problems=none
+    reading the peering back through the API
+      PASS  /api/peering/autonomous-systems/ count=2
+      PASS  /api/peering/direct-peering-sessions/ count=2
+      PASS  /api/devices/routers/ count=2
+      session via s1: 10.1.0.1/30 -> 10.1.0.2/32 remote_as=65002 status={'value': 'enabled', 'label': 'Enabled'}
+      session via s2: 10.1.0.2/30 -> 10.1.0.1/32 remote_as=65001 status={'value': 'enabled', 'label': 'Enabled'}
+
+## start-up, from the container's own log
   🗜  Applying database migrations
-    Apply all migrations: admin, auth, bgp, contenttypes, core, devices, django_rq, extras, messaging, net, peering, peeringdb, sessions, social_django, taggit, users, utils, webhooks
   💡 Superuser Username: admin, E-Mail: admin@lab.invalid
   ✅ Initialisation is done.
+  192.168.1.61 - - [04/Nov/2026:19:34:42 +0000] "GET /login/ HTTP/1.1" 200 3895 "-" "kube-probe/1.36"
 
-## the API answers with the generated token (not the image's published default)
-     /api/status/ -> ok
-     /api/peering/autonomous-systems/ -> 0
-
-## the readiness probe, from the container's own log
-  192.168.1.61 - - [04/Nov/2026:19:31:42 +0000] "GET /login/ HTTP/1.1" 200 3895 "-" "kube-probe/1.36"
-  192.168.1.61 - - [04/Nov/2026:19:31:56 +0000] "GET /login/ HTTP/1.1" 200 3895 "-" "kube-probe/1.36"
-
-## what is NOT seeded yet
-  autonomous-systems count is 0: the profile runs and its API authenticates, but this fabric's
-  two ASNs and their session have not been loaded into it. That is the next step, and it is not
-  claimed here.
+## idempotence: a second seed adds nothing
+  (the seed keys on asn, on router name and on router+peer address, so a re-run reports
+   session_note=already present and the counts stay at 2/2/2)

@@ -58,14 +58,48 @@ Two traps, both hit here:
 - the second deploy run was a no-op apart from a restart, because the rendered configuration hash
   matched what the cluster already had
 
+## What it holds
+
+Seeded from the same fixture as the other profiles (`bin/deploy-peering-manager.sh --seed`), verified
+through the API:
+
+| object | what it is |
+|---|---|
+| two autonomous systems | AS65001 `s1 (spine, fabric-a)`, AS65002 `s2 (spine, fabric-a)` |
+| two routers | `s1` at `192.168.121.101` with local AS 65001, `s2` at `.102` with 65002, platform SONiC |
+| two direct peering sessions | `s1: 10.1.0.1/30 -> 10.1.0.2/32 AS65002` and its mirror, relationship **Private Peering**, status `enabled` |
+| one relationship | `bgp.Relationship` "Private Peering" — a session's `relationship` is a foreign key, not a string |
+
+One session row per direction, because that is how the model works: a session is described from a
+router outward, so s1's row is what s1 does with s2 and s2's row is its own record of the same wire.
+
+## Verified
+
+`./bin/deploy-peering-manager.sh --seed`, 2026-11-04, exit 0
+(`docs/evidence/vdc-peering-manager.txt`):
+
+- the deployment rolled out and the pod serves `GET /login/` with 200 (its own access log)
+- the entrypoint applied migrations across 18 apps and created the superuser
+- the seed created 2 autonomous systems, 2 routers and 2 sessions with `problems=none`
+- the API answers to the generated token: `autonomous-systems=2`,
+  `direct-peering-sessions=2`, `routers=2`, and each session names both addresses, the remote AS and
+  `enabled`
+- the Postgres claim is bound on `proxmox-nfs`, its directory visible on the host under
+  `/srv/k8s/peering-manager-data-postgres-0-pvc-*`
+
+Model facts read out of the pinned image rather than assumed, each of which cost a cycle: a session
+carries both sides (`local_autonomous_system`/`local_ip_address` and `autonomous_system`/`ip_address`);
+`status` is a choice field; `relationship` is a `ForeignKey` into **`bgp.Relationship`** (name, slug,
+colour) and assigning `"private"` raises `ValueError: ... must be a "Relationship" instance`; and a
+`Router` needs name, hostname and status before it can hold a local AS.
+
 ## Not done
 
-- **No peering data is loaded.** The autonomous-systems list is empty: this profile runs, its API
-  authenticates, and its schema is migrated, but the fabric's two ASNs (65001, 65002) and the session
-  between `10.1.0.1` and `10.1.0.2` have not been seeded into it. That is the next step for this
-  profile, and it is not claimed here.
 - **Nothing reads it yet.** No part of the change engine consults Peering Manager, so routing policy
-  lives in `inventory/fabric-a.yaml` and in the rendered artifacts, not here. The reason to seed it is
+  lives in `inventory/fabric-a.yaml` and in the rendered artifacts, not here. The reason to seed it was
   to have the peering described in a system built for it before deciding whether the engine should read
-  it.
-- **PeeringDB sync is off** (no external network access from the lab, and nothing here needs it).
+  it — that decision has not been made.
+- **Live session state is not polled.** Peering Manager can poll BGP session state through NAPALM; the
+  routers are recorded with the SONiC platform but no polling credentials, so `bgp_state` is empty and
+  the fabric's real session state still comes from `vtysh` in `bin/verify-netlab-sonic-bgp.sh`.
+- **PeeringDB sync is off** (no external access from the lab, and nothing here needs it).

@@ -107,7 +107,36 @@ ready=$(kubectl -n "$NS" get pods -l app=peering-manager --field-selector=status
 kubectl -n "$NS" get pods -o wide | sed 's/^/  /'
 [ -n "$ready" ] || { say "Peering Manager is not ready; logs:"; kubectl -n "$NS" logs deploy/peering-manager --tail=30 | sed 's/^/  /'; exit 1; }
 
+if [ "${1:-}" = "--seed" ]; then
+  say "seeding from inventory/fabric-a.yaml"
+  # Re-select the pod: a rollover during this run would leave the earlier choice terminating.
+  pod=$(kubectl -n "$NS" get pods -l app=peering-manager --field-selector=status.phase=Running \
+    -o jsonpath='{.items[?(@.status.containerStatuses[0].ready==true)].metadata.name}' 2>/dev/null | awk '{print $1}')
+  [ -n "$pod" ] || pod="$ready"
+  python3 -c "import json,yaml; json.dump(yaml.safe_load(open('inventory/fabric-a.yaml')), open('/tmp/fabric-a.json','w'))"
+  kubectl -n "$NS" cp /tmp/fabric-a.json "$pod:/tmp/fabric-a.json" -c peering-manager >/dev/null
+  kubectl -n "$NS" cp platform/peering-manager/seed.py "$pod:/tmp/seed.py" -c peering-manager >/dev/null
+  kubectl -n "$NS" exec "$pod" -c peering-manager -- /opt/peering-manager/venv/bin/python \
+    /opt/peering-manager/manage.py shell -c "exec(open('/tmp/seed.py').read())" 2>&1 \
+    | tee /tmp/peering-manager-seed.out | sed 's/^/  /'
+  seed_rc=${PIPESTATUS[0]}
+  if [ "$seed_rc" -ne 0 ]; then
+    say "the seed did not complete (exit $seed_rc): the peering was not loaded"
+    exit "$seed_rc"
+  fi
+
+  say "reading the peering back through the API"
+  kubectl -n "$NS" cp platform/peering-manager/verify-api.py "$pod:/tmp/verify-api.py" -c peering-manager >/dev/null
+  # Passed as an environment variable rather than written to a file, so the token does not linger in
+  # the container's filesystem after the check.
+  kubectl -n "$NS" exec "$pod" -c peering-manager -- env TOKEN="$(cat "$SECRET_DIR/api-token")" \
+    /opt/peering-manager/venv/bin/python /tmp/verify-api.py 2>&1 | sed 's/^/  /'
+  api_rc=${PIPESTATUS[0]}
+fi
+
 say "where the data lives"
 kubectl -n "$NS" get pvc | sed 's/^/  /'
 ls -d /srv/k8s/peering-manager-* 2>/dev/null | sed 's/^/  pool: /'
 say "reach it: kubectl -n $NS port-forward svc/peering-manager 8002:80   (admin password: $SECRET_DIR/admin-password)"
+# With --seed the script exits with the API check's status.
+exit "${api_rc:-0}"
