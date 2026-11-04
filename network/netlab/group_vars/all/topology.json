@@ -1,0 +1,235 @@
+{
+  "netlab_provider": "clab",
+  "netlab_name": "netlab",
+  "hosts": {
+    "s1": {
+      "loopback": [
+        "10.0.0.1"
+      ],
+      "ipv4": [
+        "10.0.0.1",
+        "10.1.0.1"
+      ]
+    },
+    "s2": {
+      "loopback": [
+        "10.0.0.2"
+      ],
+      "ipv4": [
+        "10.0.0.2",
+        "10.1.0.2"
+      ]
+    }
+  },
+  "netlab_hosts": {
+    "s1": {
+      "loopback": [
+        "10.0.0.1"
+      ],
+      "ipv4": [
+        "10.0.0.1",
+        "10.1.0.1"
+      ]
+    },
+    "s2": {
+      "loopback": [
+        "10.0.0.2"
+      ],
+      "ipv4": [
+        "10.0.0.2",
+        "10.1.0.2"
+      ]
+    }
+  },
+  "paths_validate": [
+    "/root/.venvs/netlab/lib/python3.13/site-packages/netsim/validate"
+  ],
+  "paths_plugin": [
+    "/root/work/virtual-datacenter/network/netlab",
+    "/root/.netlab"
+  ],
+  "paths_custom": {
+    "dirs": [
+      "/root/work/virtual-datacenter/network/netlab",
+      "/root/.netlab",
+      "/root/.venvs/netlab/lib/python3.13/site-packages/netsim/extra"
+    ],
+    "extra_dirs": [
+      "/root/.venvs/netlab/lib/python3.13/site-packages/netsim/ansible/templates"
+    ],
+    "files": [
+      "{{custom_config}}/{{inventory_hostname}}.{{netlab_device_type}}-{{node_provider}}.j2",
+      "{{custom_config}}/{{inventory_hostname}}.{{netlab_device_type}}.j2",
+      "{{custom_config}}/{{inventory_hostname}}.j2",
+      "{{custom_config}}/{{inventory_hostname}}.cfg",
+      "{{custom_config}}/{{netlab_device_type}}-{{node_provider}}.j2",
+      "{{custom_config}}/{{netlab_device_type}}.j2",
+      "{{custom_config}}/{{ansible_network_os}}-{{node_provider}}.j2",
+      "{{custom_config}}/{{ansible_network_os}}.j2",
+      "{{custom_config}}.{{inventory_hostname}}.{{netlab_device_type}}.j2",
+      "{{custom_config}}.{{inventory_hostname}}.{{ansible_network_os}}.j2",
+      "{{custom_config}}.{{inventory_hostname}}.j2",
+      "{{custom_config}}.{{netlab_device_type}}.j2",
+      "{{custom_config}}.{{ansible_network_os}}.j2",
+      "{{custom_slash_config}}/{{netlab_device_type}}-{{node_provider}}.j2",
+      "{{custom_slash_config}}/{{netlab_device_type}}.j2",
+      "{{custom_slash_config}}/{{ansible_network_os}}-{{node_provider}}.j2",
+      "{{custom_slash_config}}/{{ansible_network_os}}.j2",
+      "{{custom_config}}.j2"
+    ],
+    "tasks": [
+      "{{ custom_config }}/deploy-{{ inventory_hostname }}.yml",
+      "{{ custom_config }}/deploy.{{ netlab_device_type }}-{{ node_provider }}.yml",
+      "{{ custom_config }}/deploy.{{ netlab_device_type }}.yml",
+      "{{ custom_config }}/deploy.{{ ansible_network_os }}-{{ node_provider }}.yml",
+      "{{ custom_config }}/deploy.{{ ansible_network_os }}.yml",
+      "{{ custom_config }}/deploy.yml"
+    ],
+    "f_files": [
+      "{custom_config}/{inventory_hostname}.{netlab_device_type}-{node_provider}.j2",
+      "{custom_config}/{inventory_hostname}.{netlab_device_type}.j2",
+      "{custom_config}/{inventory_hostname}.j2",
+      "{custom_config}/{inventory_hostname}.cfg",
+      "{custom_config}/{netlab_device_type}-{node_provider}.j2",
+      "{custom_config}/{netlab_device_type}.j2",
+      "{custom_config}/{ansible_network_os}-{node_provider}.j2",
+      "{custom_config}/{ansible_network_os}.j2",
+      "{custom_config}.{inventory_hostname}.{netlab_device_type}.j2",
+      "{custom_config}.{inventory_hostname}.{ansible_network_os}.j2",
+      "{custom_config}.{inventory_hostname}.j2",
+      "{custom_config}.{netlab_device_type}.j2",
+      "{custom_config}.{ansible_network_os}.j2",
+      "{custom_slash_config}/{netlab_device_type}-{node_provider}.j2",
+      "{custom_slash_config}/{netlab_device_type}.j2",
+      "{custom_slash_config}/{ansible_network_os}-{node_provider}.j2",
+      "{custom_slash_config}/{ansible_network_os}.j2",
+      "{custom_config}.j2"
+    ],
+    "f_tasks": [
+      "{ custom_config }/deploy-{ inventory_hostname }.yml",
+      "{ custom_config }/deploy.{ netlab_device_type }-{ node_provider }.yml",
+      "{ custom_config }/deploy.{ netlab_device_type }.yml",
+      "{ custom_config }/deploy.{ ansible_network_os }-{ node_provider }.yml",
+      "{ custom_config }/deploy.{ ansible_network_os }.yml",
+      "{ custom_config }/deploy.yml"
+    ]
+  },
+  "paths_deploy": {
+    "dirs": [
+      "/root/.venvs/netlab/lib/python3.13/site-packages/netsim/ansible/tasks"
+    ],
+    "tasks_generic": [
+      "deploy-config/{{ netlab_device_type }}-{{ node_provider }}.yml",
+      "deploy-config/{{ netlab_device_type }}.yml",
+      "deploy-config/{{ ansible_network_os }}-{{ node_provider }}.yml",
+      "deploy-config/{{ ansible_network_os }}.yml"
+    ],
+    "files": [
+      "{{ netlab_device_type }}/{{ config_module }}-{{ node_provider }}.yml",
+      "{{ netlab_device_type }}/{{ config_module }}.yml",
+      "deploy-config/{{ netlab_device_type }}-{{ node_provider }}.yml",
+      "deploy-config/{{ netlab_device_type }}.yml",
+      "{{ ansible_network_os }}/{{ config_module }}-{{ node_provider }}.yml",
+      "{{ ansible_network_os }}/{{ config_module }}.yml",
+      "deploy-config/{{ ansible_network_os }}-{{ node_provider }}.yml",
+      "deploy-config/{{ ansible_network_os }}.yml"
+    ],
+    "f_tasks_generic": [
+      "deploy-config/{ netlab_device_type }-{ node_provider }.yml",
+      "deploy-config/{ netlab_device_type }.yml",
+      "deploy-config/{ ansible_network_os }-{ node_provider }.yml",
+      "deploy-config/{ ansible_network_os }.yml"
+    ],
+    "f_files": [
+      "{ netlab_device_type }/{ config_module }-{ node_provider }.yml",
+      "{ netlab_device_type }/{ config_module }.yml",
+      "deploy-config/{ netlab_device_type }-{ node_provider }.yml",
+      "deploy-config/{ netlab_device_type }.yml",
+      "{ ansible_network_os }/{ config_module }-{ node_provider }.yml",
+      "{ ansible_network_os }/{ config_module }.yml",
+      "deploy-config/{ ansible_network_os }-{ node_provider }.yml",
+      "deploy-config/{ ansible_network_os }.yml"
+    ]
+  },
+  "paths_templates": {
+    "dirs": [
+      "/root/.venvs/netlab/lib/python3.13/site-packages/netsim/daemons",
+      "/root/.venvs/netlab/lib/python3.13/site-packages/netsim/ansible/templates",
+      "/root/.venvs/netlab/lib/python3.13/site-packages/netsim/extra"
+    ]
+  },
+  "paths_t_files": {
+    "files": [
+      "{{config_module}}/{{netlab_device_type}}-{{node_provider}}.j2",
+      "{{config_module}}/{{netlab_device_type}}.j2",
+      "{{config_module}}.{{netlab_device_type}}.j2",
+      "{{config_module}}/{{ansible_network_os}}-{{node_provider}}.j2",
+      "{{config_module}}/{{ansible_network_os}}.j2",
+      "{{config_module}}.{{ansible_network_os}}.j2",
+      "{{netlab_device_type}}/{{config_module}}.j2"
+    ],
+    "f_files": [
+      "{config_module}/{netlab_device_type}-{node_provider}.j2",
+      "{config_module}/{netlab_device_type}.j2",
+      "{config_module}.{netlab_device_type}.j2",
+      "{config_module}/{ansible_network_os}-{node_provider}.j2",
+      "{config_module}/{ansible_network_os}.j2",
+      "{config_module}.{ansible_network_os}.j2",
+      "{netlab_device_type}/{config_module}.j2"
+    ]
+  },
+  "paths_ready": {
+    "dirs": [
+      "/root/.venvs/netlab/lib/python3.13/site-packages/netsim/ansible/tasks/readiness-check"
+    ],
+    "files": [
+      "{{netlab_device_type}}-{{node_provider}}.yml",
+      "{{netlab_device_type}}.yml",
+      "{{ansible_network_os}}-{{node_provider}}.yml",
+      "{{ansible_network_os}}.yml"
+    ],
+    "f_files": [
+      "{netlab_device_type}-{node_provider}.yml",
+      "{netlab_device_type}.yml",
+      "{ansible_network_os}-{node_provider}.yml",
+      "{ansible_network_os}.yml"
+    ]
+  },
+  "paths_collect": {
+    "dirs": [
+      "/root/.venvs/netlab/lib/python3.13/site-packages/netsim/ansible/tasks/fetch-config"
+    ]
+  },
+  "paths_user_locations": [
+    "/root/work/virtual-datacenter/network/netlab",
+    "/root/.netlab"
+  ],
+  "pools": {
+    "lan": {
+      "ipv4": "172.16.0.0/16",
+      "prefix": 24
+    },
+    "loopback": {
+      "ipv4": "10.0.0.0/24",
+      "prefix": 32
+    },
+    "p2p": {
+      "ipv4": "10.1.0.0/16",
+      "prefix": 30
+    },
+    "router_id": {
+      "ipv4": "10.0.0.0/24",
+      "prefix": 32
+    },
+    "mgmt": {
+      "ipv4": "192.168.121.0/24",
+      "start": 100,
+      "mac": "CA-FE-00-00-00-00",
+      "prefix": 24
+    },
+    "vrf_loopback": {
+      "ipv4": "10.2.0.0/24",
+      "prefix": 32
+    }
+  }
+}

@@ -1,0 +1,35 @@
+# Two SONiC nodes wired port-to-port, used to establish one fact: which interface
+# name is the WIRE under `kind: sonic-vs`.
+#
+# The reason this file exists: netlab's generated topology for the sonic device
+# produced `endpoints: ["s1:Ethernet0", "s2:Ethernet0"]`, i.e. it named the clab
+# endpoint after the SONiC PORT. In the container that leaves no eth1 at all, the
+# veth pair is called Ethernet0 (type veth, NOARP, directly paired with the peer
+# container), and SONiC's PORT_TABLE stays admin_status: down in APPL_DB while
+# CONFIG_DB says up. BGP then sits in Connect forever. containerlab's own sonic-vs
+# documentation says `eth1` is the first front-panel port and `Ethernet0` is the
+# tap syncd creates for it, so the endpoint must be the wire, not the port.
+#
+# This lab tests that reading: links use eth1, SONiC is configured with
+# `config interface ip add Ethernet0 ...` + `config interface startup Ethernet0`,
+# and then `ip -br addr` should show eth1 as the wire and Ethernet0 as SONiC's tap.
+#
+# Deploy:  clab deploy -t network/lab/sonic-pair.clab.yml
+# Test:    bin/sonic-pair-e2e.sh
+# Destroy: clab destroy -t network/lab/sonic-pair.clab.yml
+
+name: vdc-sonic-pair
+mgmt:
+  network: vdc-mgmt
+  ipv4-subnet: 172.30.30.0/24
+
+topology:
+  nodes:
+    sp1:
+      kind: sonic-vs
+      image: docker-sonic-vs:latest
+    sp2:
+      kind: sonic-vs
+      image: docker-sonic-vs:latest
+  links:
+    - endpoints: ["sp1:eth1", "sp2:eth1"]

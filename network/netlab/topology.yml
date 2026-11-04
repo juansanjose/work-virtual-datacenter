@@ -1,0 +1,47 @@
+# Fabric A, defined by netlab (the plan's requirement: netlab defines the
+# topology and drives a supported provider; containerlab is that provider).
+#
+# Support facts established before writing this, rather than assumed:
+#   * `netlab show devices` lists SONiC as **minimal** support;
+#   * `netlab show images -d sonic` expects `docker-sonic-vs:latest` for clab,
+#     which is the image this host has loaded (branch 202511, asic_type vs);
+#   * netlab's SONiC container documentation states the container starts no sshd,
+#     so netlab pushes configuration and runs validation with `docker exec`.
+#
+# Anything netlab cannot do for this device is added as explicit configuration
+# here instead of being assumed to work (the plan's rule for a minimal platform).
+#
+# Start here: two nodes, one link, one eBGP session. Two spines get added only
+# after this is proven and the RAM headroom is measured again.
+
+provider: clab
+
+defaults.device: sonic
+
+module: [ bgp ]
+
+bgp:
+  as: 65000
+
+nodes:
+  s1:
+    bgp.as: 65001
+    bgp.router_id: 10.0.0.1
+  s2:
+    bgp.as: 65002
+    bgp.router_id: 10.0.0.2
+
+links:
+  # The wire, not the port. Without this override netlab names the clab endpoint
+  # after the SONiC PORT (`s1:Ethernet0`), and on `kind: sonic-vs` that leaves no
+  # eth1 in the container: the veth pair ends up called Ethernet0, SONiC's
+  # PORT_TABLE stays admin_status: down in APPL_DB while CONFIG_DB says up, and
+  # the eBGP session sits in Connect forever. containerlab's sonic-vs doc says
+  # eth1 is the first front-panel port and Ethernet0 is the tap syncd creates for
+  # it, so the endpoint must be eth1. Verified on this host: with eth1 as the
+  # endpoint the port reaches admin up + oper up and the fabric passes traffic,
+  # with the same configuration netlab generates.
+  - s1:
+      clab.interfaces: [ eth1 ]
+    s2:
+      clab.interfaces: [ eth1 ]

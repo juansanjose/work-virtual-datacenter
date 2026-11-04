@@ -1,0 +1,123 @@
+{
+  "bgp": {
+    "advertise_loopback": true,
+    "community": {
+      "ibgp": [
+        "standard",
+        "large",
+        "extended"
+      ],
+      "ebgp": [
+        "standard",
+        "large"
+      ],
+      "localas_ibgp": [
+        "standard",
+        "large",
+        "extended"
+      ]
+    },
+    "next_hop_self": true,
+    "as": 65002,
+    "router_id": "10.0.0.2",
+    "neighbors": [
+      {
+        "ifindex": 0,
+        "name": "s1",
+        "as": 65001,
+        "type": "ebgp",
+        "ipv4": "10.1.0.1",
+        "activate": {
+          "ipv4": true
+        }
+      }
+    ],
+    "ipv4": true,
+    "advertise": [
+      {
+        "ipv4": "10.0.0.2/32"
+      }
+    ]
+  },
+  "interfaces": [
+    {
+      "ipv4": "10.1.0.2/30",
+      "linkindex": 1,
+      "role": "external",
+      "type": "p2p",
+      "name": "s2 -> s1",
+      "ifindex": 0,
+      "ifname": "Ethernet0",
+      "mtu": 1500,
+      "neighbors": [
+        {
+          "ipv4": "10.1.0.1/30",
+          "ifname": "Ethernet0",
+          "node": "s1"
+        }
+      ]
+    }
+  ],
+  "clab": {
+    "kind": "sonic-vs",
+    "exec": [
+      "sleep 1"
+    ],
+    "config_templates": [
+      {
+        "source": "initial",
+        "target": "/etc/config/01-initial.sh",
+        "mode": "sh"
+      },
+      {
+        "source": "bgp",
+        "target": "/etc/config/02-bgp.sh",
+        "mode": "sh"
+      }
+    ],
+    "binds": [
+      {
+        "target": "/etc/config/01-initial.sh",
+        "source": "node_files/s2/initial"
+      },
+      {
+        "target": "/etc/config/02-bgp.sh",
+        "source": "node_files/s2/bgp"
+      }
+    ]
+  },
+  "box": "docker-sonic-vs:latest",
+  "module": [
+    "bgp"
+  ],
+  "role": "router",
+  "mtu": 1500,
+  "af": {
+    "ipv4": true
+  },
+  "mgmt": {
+    "ifname": "eth0",
+    "mac": "ca:fe:00:02:00:00",
+    "ipv4": "192.168.121.102"
+  },
+  "hostname": "clab-netlab-s2",
+  "loopback": {
+    "type": "loopback",
+    "neighbors": [],
+    "virtual_interface": true,
+    "ifindex": 0,
+    "ifname": "Loopback0",
+    "ipv4": "10.0.0.2/32",
+    "bgp": {
+      "advertise": true
+    }
+  },
+  "netlab_ansible_skip_module": [
+    "initial",
+    "bgp"
+  ],
+  "_node_config": {
+    "initial": "/etc/config/01-initial.sh:sh",
+    "bgp": "/etc/config/02-bgp.sh:sh"
+  }
+}

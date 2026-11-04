@@ -1,0 +1,217 @@
+{
+  "ansible_network_os": "frr",
+  "ansible_python_interpreter": "auto_silent",
+  "netlab_initial": "always",
+  "netlab_default_shebang": "#!/usr/bin/vtysh -f",
+  "netlab_frr_daemons": {
+    "bfd": [
+      "bfdd"
+    ],
+    "bgp": [
+      "bgpd"
+    ],
+    "ospf": [
+      "ospfd",
+      "ospf6d"
+    ],
+    "ripv2": [
+      "ripd"
+    ],
+    "isis": [
+      "isisd"
+    ],
+    "vrf": [
+      "bgpd"
+    ],
+    "gateway": [
+      "vrrpd"
+    ],
+    "mpls": [
+      "ldpd"
+    ]
+  },
+  "netlab_device_type": "sonic",
+  "ansible_connection": "docker",
+  "ansible_user": "root",
+  "netlab_show_command": [
+    "vtysh",
+    "-c",
+    "show $@"
+  ],
+  "netlab_mgmt_vrf": false,
+  "netlab_config_mode": "sh",
+  "netlab_config_exec": [
+    "sleep 1"
+  ],
+  "ansible_ssh_pass": "YourPaSsWoRd",
+  "netlab_ready": [
+    "ansible"
+  ],
+  "features": {
+    "initial": {
+      "ipv4": {
+        "unnumbered": true
+      },
+      "ipv6": {
+        "lla": true,
+        "use_ra": true
+      },
+      "ra": false,
+      "roles": [
+        "router"
+      ],
+      "generate_mac": [
+        "svi"
+      ],
+      "collect": true,
+      "reload": false
+    },
+    "bfd": {
+      "caveats": "caveats-frr"
+    },
+    "bgp": {
+      "activate_af": true,
+      "advertise": true,
+      "ipv6_lla": true,
+      "rfc8950": true,
+      "local_as": true,
+      "local_as_ibgp": true,
+      "vrf_local_as": false,
+      "import": [
+        "ospf",
+        "ripv2",
+        "isis",
+        "connected",
+        "static",
+        "vrf"
+      ],
+      "community": {
+        "standard": [
+          "standard",
+          "large"
+        ],
+        "large": [
+          "large"
+        ],
+        "extended": [
+          "extended"
+        ],
+        "2octet": [
+          "standard"
+        ]
+      },
+      "confederation": true,
+      "allowas_in": true,
+      "as_override": true,
+      "bfd": true,
+      "default_originate": true,
+      "description": true,
+      "gr": true,
+      "gtsm": true,
+      "passive": true,
+      "password": false,
+      "remove_private_as": {
+        "valid": [
+          "on",
+          "all",
+          "replace"
+        ]
+      },
+      "rs": true,
+      "rs_client": true,
+      "role": false,
+      "timers": false,
+      "_default_locpref": true,
+      "aggregate": true,
+      "bandwidth": {
+        "in": "int",
+        "out": "int"
+      },
+      "multihop": {
+        "vrf": true
+      }
+    },
+    "gateway": {
+      "protocol": [
+        "vrrp"
+      ]
+    },
+    "isis": {
+      "circuit_type": true,
+      "import": [
+        "bgp",
+        "ripv2",
+        "ospf",
+        "connected",
+        "static",
+        "vrf"
+      ],
+      "unnumbered": {
+        "ipv4": true,
+        "ipv6": true,
+        "network": true
+      }
+    },
+    "ospf": {
+      "unnumbered": true,
+      "import": [
+        "bgp",
+        "ripv2",
+        "isis",
+        "connected",
+        "static",
+        "vrf"
+      ],
+      "default": true,
+      "gr": [
+        "ipv4",
+        "ipv6"
+      ],
+      "password": true,
+      "priority": true,
+      "timers": true,
+      "areas": true
+    },
+    "routing": {
+      "policy": {
+        "set": {
+          "locpref": true,
+          "med": true,
+          "weight": true,
+          "prepend": true,
+          "community": {
+            "standard": true,
+            "large": true,
+            "extended": false,
+            "append": true
+          }
+        },
+        "match": {
+          "prefix": true,
+          "nexthop": false,
+          "aspath": true,
+          "community": {
+            "standard": true,
+            "large": true
+          }
+        },
+        "delete": {
+          "community": "clist",
+          "caveats": "yes"
+        }
+      },
+      "prefix": true,
+      "aspath": true,
+      "community": {
+        "standard": true,
+        "large": true
+      },
+      "static": {
+        "vrf": true,
+        "inter_vrf": true,
+        "discard": true
+      }
+    },
+    "tunnel": false
+  }
+}

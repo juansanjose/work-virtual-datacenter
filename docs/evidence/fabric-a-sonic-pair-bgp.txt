@@ -1,0 +1,63 @@
+# Fabric A: two-node SONiC fabric, eBGP verified (containerlab, kind: sonic-vs)
+
+Run: 2026-11-04T01:14:34+00:00 on servidor (PVE 9.2.3, kernel 7.0.12-1-pve)
+Image: docker-sonic-vs:latest (SONiC Azure pipeline artifact, branch 202511)
+Topology: network/lab/sonic-pair.clab.yml   Script: bin/sonic-pair-e2e.sh
+
+This run proves the layer that was broken in the netlab attempt: which
+interface name is the wire, and therefore whether SONiC ever brings the port up.
+
+```
+== waiting for SONiC on both nodes (up to 300s) ==
+  ready after ~15s
+== 1. wire vs port naming (the thing under test) ==
+  PASS  sp1 has a wire named eth1: 236: eth1@if237: <BROADCAST,MULTICAST,NOARP,PROMISC,UP,LOWER_UP> mtu 9122 qdisc noqueue st
+  PASS  sp2 has a wire named eth1: 237: eth1@if236: <BROADCAST,MULTICAST,NOARP,PROMISC,UP,LOWER_UP> mtu 9122 qdisc noqueue st
+== 2. management link (same fix as the single-node lab) ==
+  PASS  sp1 reachable at 172.30.30.4
+  PASS  sp2 reachable at 172.30.30.5
+== 3. SONiC port configuration + admin state ==
+  sp1 admin(CONFIG_DB)=up admin(APPL_DB)=up oper=up
+  sp2 admin(CONFIG_DB)=up admin(APPL_DB)=up oper=up
+== 4. connected reachability (no routing involved) ==
+  PASS  sp1 -> sp2 link address (10.1.0.2)
+== 5. eBGP ==
+  both sessions Established after ~6s
+  sp1:   BGP state = Established, up for 00:01:57
+  sp2:   BGP state = Established, up for 00:01:57
+  PASS  sp1 learned 10.0.0.2/32
+  sp1: Displayed 2 routes and 2 total paths
+  PASS  sp2 learned 10.0.0.1/32
+  sp2: Displayed 2 routes and 2 total paths
+
+RESULT: PASS
+```
+## Raw: received RIB on sp1
+```
+
+     Network          Next Hop            Metric LocPrf Weight Path
+ *>  10.0.0.1/32      0.0.0.0                  0         32768 i
+ *>  10.0.0.2/32      10.1.0.2                 0             0 65002 i
+
+Displayed 2 routes and 2 total paths
+```
+## Raw: BGP summary on both nodes
+```
+-- sp1
+10.1.0.2        4      65002         6         6        2    0    0 00:01:58            1        2 N/A
+
+Total number of neighbors 1
+-- sp2
+10.1.0.1        4      65001         6         6        2    0    0 00:01:58            1        2 N/A
+
+Total number of neighbors 1
+```
+## Raw: port state (the layer that failed in the netlab attempt)
+```
+-- sp1
+  Interface            Lanes    Speed    MTU    FEC           Alias    Vlan    Oper    Admin    Type    Asym PFC
+  Ethernet0      25,26,27,28      10G   9100    N/A    fortyGigE0/0  routed      up       up     N/A         N/A
+-- sp2
+  Interface            Lanes    Speed    MTU    FEC           Alias    Vlan    Oper    Admin    Type    Asym PFC
+  Ethernet0      25,26,27,28      10G   9100    N/A    fortyGigE0/0  routed      up       up     N/A         N/A
+```

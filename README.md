@@ -17,6 +17,10 @@ the profiles this host can actually run, plus the evidence that they run.
 | `versions.yaml` | pinned versions, with a `verified` flag per entry | current |
 | `network/lab/frr-reference.clab.yml` | Fabric A reference topology (FRR pair) | **deployed and verified** |
 | `network/lab/sonic-node.clab.yml` | SONiC node (containerlab `kind: sonic-vs`) | **deployed and verified** |
+| `network/lab/sonic-pair.clab.yml` | two SONiC nodes, eBGP over a wire | **deployed and verified end to end** |
+| `network/netlab/topology.yml` | the same fabric defined by netlab | created; deploy blocked by an interface-mapping gap (see below) |
+| `bin/sonic-pair-e2e.sh` | configures and asserts wire naming, port state, eBGP, RIB | passing (2 routes, 2 paths) |
+| `bin/verify-netlab-sonic-bgp.sh` | assertions for the netlab-owned fabric | written; last run failed for the reason above |
 | `bin/verify-frr-reference.sh` | FRR assertion: session **and** received RIB | passing (2 routes, 2 paths) |
 | `bin/verify-sonic-node.sh` | SONiC assertion: DBs, daemons, data ports, mgmt reachability | passing |
 | `docs/evidence/` | captured run output for every claim above | captured |
