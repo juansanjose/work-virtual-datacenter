@@ -1,125 +1,9 @@
 # Cluster storage that is Proxmox storage
 
-Run 2026-11-04 on servidor, against the adopted cluster (VMs 100-102, K8s v1.36.2/1.36.5).
+Run 2026-11-04 on servidor, against the adopted cluster (VMs 100-102, StorageClass `proxmox-nfs`).
+Raw proof-script output (`bin/verify-storage.sh`), 16 checks.
 
-Before this: `kubectl get storageclass` returned "No resources found". The plan's persistent items
-(NetBox's database, KubeVirt guest disks, Lustre clients, the Slurm state volume) had nowhere to live,
-and the cluster's own Slurm controller had been stuck because of it -- see the last section.
-
-What follows is the raw path from "no storage" to "a pod's bytes are on the Proxmox pool", including
-the two failures on the way.
-
-## 1. The host half: a dataset on the lab pool, exported over NFSv4
-
-    $ zfs create -o mountpoint=/srv/k8s -o atime=off -o xattr=sa lab-ssd/k8s-volumes
-    NAME                  USED  AVAIL  MOUNTPOINT
-    lab-ssd/k8s-volumes    96K  1.55T  /srv/k8s
-
-    $ apt-get install -y nfs-kernel-server          # 1:2.8.3-1
-    $ cat /etc/exports
-    /srv/k8s 192.168.1.0/24(rw,sync,no_subtree_check,no_root_squash)
-    $ exportfs -v
-    /srv/k8s  192.168.1.0/24(sync,wdelay,hide,no_subtree_check,sec=sys,rw,secure,no_root_squash,no_all_squash)
-
-First attempt to prove it, which failed for a reason worth keeping:
-
-    $ mount -t nfs 127.0.0.1:/srv/k8s /mnt/nfstest
-    mount.nfs: access denied by server while mounting 127.0.0.1:/srv/k8s
-
-The export is for 192.168.1.0/24, and loopback is not in it. Through the address the cluster will use:
-
-    $ mount -t nfs 192.168.1.36:/srv/k8s /mnt/nfstest
-    192.168.1.36:/srv/k8s /mnt/nfstest nfs4
-    $ echo "hello from the proxmox pool" > /mnt/nfstest/probe.txt
-    $ cat /srv/k8s/probe.txt
-    hello from the proxmox pool
-
-## 2. The node prerequisite, found by a pod that would not start
-
-The provisioner deployed cleanly and then sat in ContainerCreating:
-
-    Warning  FailedMount  MountVolume.SetUp failed for volume "nfs-subdir-external-provisioner-root" : mount failed: exit status 32
-    Mounting arguments: -t nfs 192.168.1.36:/srv/k8s /var/lib/kubelet/pods/9ee47779-.../volumes/kubernetes.io~nfs/...
-    Output: mount: ...: bad option; for several filesystems (e.g. nfs, cifs) you might need a
-            /sbin/mount.<type> helper program.
-
-An NFS volume is mounted by the kubelet, in the node's mount namespace, so the NODE needs `nfs-common`.
-The first version of this note said "there is no SSH access to these nodes", which was wrong: `root@` is
-denied, but the operator account is not (`ssh -i /root/.ssh/kubeovn_lab ubuntu@192.168.1.61` with
-passwordless sudo, recorded in `docs/runbooks.md`). The fix still went through the cluster API, because a
-manifest also covers a node that joins later -- which is exactly what happened to `k8s-w1` (see
-`docs/evidence/vdc-cluster-node-w1.txt`). platform/k8s/node-prep/nfs-client.yaml is a privileged DaemonSet that runs the install
-inside the host's root filesystem with `chroot /host`, and reports Ready only when `mount.nfs` exists.
-
-    $ kubectl -n node-prep get pods -o wide
-    nfs-client-prep-6zlww   0/1  Pending    k8s-w1     <- its kubelet is dead, so nothing runs there
-    nfs-client-prep-7d9vl   1/1  Running    k8s-cp1   (log: "installed / node ready for NFS volumes")
-    nfs-client-prep-lq27r   1/1  Running    k8s-w2
-
-    $ kubectl -n nfs-provisioner get pods
-    nfs-provisioner-nfs-subdir-external-provisioner-55575bf678whr9l   1/1  Running
-
-## 3. The cluster half: a default StorageClass
-
-    helm repo add nfs-subdir-external-provisioner https://kubernetes-sigs.github.io/nfs-subdir-external-provisioner/
-    helm upgrade --install nfs-provisioner nfs-subdir-external-provisioner/nfs-subdir-external-provisioner \
-      --namespace nfs-provisioner --create-namespace \
-      -f platform/k8s/storage/nfs-provisioner-values.yaml
-    # chart 4.0.18, app 4.0.2, image registry.k8s.io/sig-storage/nfs-subdir-external-provisioner:v4.0.2
-
-    $ kubectl get storageclass
-    NAME                    PROVISIONER                                                     RECLAIMPOLICY  ...
-    proxmox-nfs (default)   cluster.local/nfs-provisioner-nfs-subdir-external-provisioner   Retain
-
-## 4. A pod's bytes, on the pool
-
-    $ kubectl -n vdc-storage-test get pvc
-    claim   Bound   pvc-6471c21f-edf9-487e-96e9-4f00032de126   1Mi   RWO   proxmox-nfs
-    $ kubectl -n vdc-storage-test exec writer -- cat /data/proof.txt
-    written by a pod on writer at 2026-11-04T12:33:37+00:00
-    $ kubectl -n vdc-storage-test exec writer -- df -h /data
-                            1.5T         0      1.5T   0% /data          <- the pool's size, not a claim quota
-
-    $ ls /srv/k8s/
-    vdc-storage-test-claim-pvc-6471c21f-edf9-487e-96e9-4f00032de126
-    $ cat /srv/k8s/vdc-storage-test-claim-pvc-6471c21f-edf9-487e-96e9-4f00032de126/proof.txt
-    written by a pod on writer at 2026-11-04T12:33:37+00:00
-
-That is the whole point of this piece of work: the cluster's PersistentVolume is a directory on the
-Proxmox pool, readable from the host.
-
-## 5. What it unblocked, without being asked to
-
-The cluster's own Slurm controller had a `statesave` claim that had been Pending for 23 hours. Its pod
-object was created at 2026-11-03T13:33:19Z and its `status.startTime` was 2026-11-04T12:30:05Z -- it
-only became schedulable when a default StorageClass existed.
-
-    $ kubectl -n slurm describe pvc statesave-slurm-controller-0
-    Normal  ExternalProvisioning   6m41s (x5 over 7m26s)  Waiting for a volume to be created ...
-    Normal  Provisioning           5m10s                  External provisioner is provisioning volume ...
-    Normal  ProvisioningSucceeded  5m10s                  Successfully provisioned volume pvc-587ecbe8-...
-
-    $ kubectl -n slurm get pod slurm-controller-0 -o json   # object created 2026-11-03T13:33:19Z
-    status.startTime: 2026-11-04T12:30:05Z   Ready 2026-11-04T12:30:26Z   slurmctld started 12:30:19
-
-    $ ls -la /srv/k8s/slurm-statesave-slurm-controller-0-pvc-587ecbe8-.../
-    clustername            (uid 401)
-    last_config_lite       (uid 401)
-    priority_last_decay_ran (uid 401)
-
-## 6. Three bugs in the drill itself, found by running it
-
-1. The persistence check compared the file's contents across a pod restart, but the recreated pod
-   REWROTE the file with a fresh timestamp, so the comparison could never succeed -- and would have
-   "passed" on a volume that lost everything, because the file would be recreated. The writer now
-   creates the marker only if it is absent, which makes the check falsifiable.
-2. Deleting the claim while the writer pod still mounted it left the claim Terminating forever: a
-   mounted claim carries the pvc-protection finalizer. The drill deletes the pod first and then polls
-   for the volume's phase instead of assuming.
-3. The first foreground run exceeded the tool's window because of three bounded waits of 120s each;
-   the waits are now shorter and the drill runs where its runtime does not matter.
-
-## 7. The drill's raw log
+What each step exists to catch is in the script's own header; this file is the output, not a summary.
 
 
 === 0. the class, and something able to satisfy it ===
@@ -130,25 +14,29 @@ only became schedulable when a default StorageClass existed.
   PASS  the host share /srv/k8s exists
 
 === 1-3. a claim binds, a pod mounts it, and the pod reads back what it wrote ===
-  PASS  the claim is Bound (pvc-4452174f-fd33-4867-a137-04252e2efe34)
+  PASS  the claim is Bound (pvc-daaa3989-361e-423f-aa76-976f97f36a87)
   PASS  the pod is Running with the volume mounted
-  PASS  the pod reads back: written by a pod on writer at 2026-11-04T12:45:26+00:00
+  PASS  the pod reads back: written by a pod on writer at 2026-11-04T13:04:38+00:00
         pod sees:                           1.5T      1.0M      1.5T   0% /data
 
 === 4. the bytes are on the Proxmox pool (the only proof that counts) ===
-  PASS  the provisioner made /srv/k8s/vdc-storage-proof-1793796324-proof-pvc-4452174f-fd33-4867-a137-04252e2efe34 on the host
-  PASS  the pod's file is on the Proxmox pool: written by a pod on writer at 2026-11-04T12:45:26+00:00
+  PASS  the provisioner made /srv/k8s/vdc-storage-proof-1793797477-proof-pvc-daaa3989-361e-423f-aa76-976f97f36a87 on the host
+  PASS  the pod's file is on the Proxmox pool: written by a pod on writer at 2026-11-04T13:04:38+00:00
 
 === 5. it is persistent: the pod can die and the data survives ===
-  PASS  the new pod sees the same file (written by a pod on writer at 2026-11-04T12:45:26+00:00)
+  PASS  the new pod sees the same file (written by a pod on writer at 2026-11-04T13:04:38+00:00)
 
 === 6. Retain means the directory outlives the claim ===
   PASS  the volume is Released, not deleted
   PASS  the data is still on the pool until someone deletes it
 
+=== 6b. every Ready worker can mount it ===
+  PASS  k8s-w1 mounts it, and its write is on the pool (pod on writer-k8s-w1)
+  PASS  k8s-w2 mounts it, and its write is on the pool (pod on writer-k8s-w2)
+
 === 7. cleanup (the drill is repeatable, so it takes its own volume away) ===
   PASS  no volume from this drill remains
   PASS  the directory is gone from the pool
-        pool now:  184K  1.55T
+        pool now:  216K  1.55T
 
-proxmox-backed storage: 14 passed, 0 failed
+proxmox-backed storage: 16 passed, 0 failed

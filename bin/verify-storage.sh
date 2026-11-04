@@ -33,14 +33,39 @@ step() { printf '\n=== %s ===\n' "$1"; }
 
 pvc_volume() { kubectl -n "$NS" get pvc "$CLAIM" -o jsonpath='{.spec.volumeName}' 2>/dev/null; }
 
+# drill_pvs prints the PVs whose claim lives in this drill's namespace, one per line.
+# The newline in the template matters: without it kubectl concatenates every name into one word,
+# so `kubectl delete pv` is handed a name that does not exist and deletes nothing, silently. That is
+# what left volumes registered after earlier runs and made step 7 report a leftover.
+drill_pvs() {
+  kubectl get pv -o jsonpath="{range .items[?(@.spec.claimRef.namespace==\"$NS\")]}{.metadata.name}{\"\n\"}{end}" 2>/dev/null
+}
+
+# delete_drill_pvs removes the drill's PVs and does not assume the provisioner will finish the job.
+# A Retain PV whose backing directory is already gone can sit in Released with the pv-protection
+# finalizer and never disappear; stripping the finalizer is what makes the drill repeatable.
+delete_drill_pvs() {
+  local pv
+  for pv in $(drill_pvs); do
+    kubectl delete pv "$pv" --wait=false >/dev/null 2>&1
+  done
+  for _ in $(seq 1 15); do
+    [ -z "$(drill_pvs)" ] && return 0
+    sleep 2
+  done
+  for pv in $(drill_pvs); do
+    kubectl patch pv "$pv" -p '{"metadata":{"finalizers":null}}' --type=merge >/dev/null 2>&1
+    kubectl delete pv "$pv" --wait=false >/dev/null 2>&1
+  done
+}
+
 cleanup() {
   # The pod first, for the same reason step 6 does it in that order: a mounted claim cannot be deleted.
   kubectl -n "$NS" delete pod writer --wait=false >/dev/null 2>&1
   sleep 2
+  delete_drill_pvs
   kubectl delete ns "$NS" --wait=false >/dev/null 2>&1
-  local pv; pv="$(kubectl get pv -o jsonpath="{range .items[?(@.spec.claimRef.namespace==\"$NS\")]}{.metadata.name}{end}" 2>/dev/null)"
-  [ -n "$pv" ] && kubectl delete pv $pv --wait=false >/dev/null 2>&1
-  rm -rf "$SHARE/$NS-$CLAIM"-pvc-* 2>/dev/null
+  rm -rf "$SHARE/$NS"-* 2>/dev/null
   rm -rf "$TMP"
 }
 trap cleanup EXIT
@@ -156,14 +181,86 @@ phase=$(kubectl get pv "$pv" -o jsonpath='{.status.phase}' 2>/dev/null)
 [ "$phase" = "Released" ] && ok "the volume is Released, not deleted" || bad "the volume is '$phase', expected Released"
 [ -n "$dir" ] && [ -f "$dir/proof.txt" ] && ok "the data is still on the pool until someone deletes it" || bad "the directory disappeared with the claim"
 
-step "7. cleanup (the drill is repeatable, so it takes its own volume away)"
-kubectl delete ns "$NS" --wait=false >/dev/null 2>&1
-for pv in $(kubectl get pv -o jsonpath="{range .items[?(@.spec.claimRef.namespace==\"$NS\")]}{.metadata.name}{end}" 2>/dev/null); do
-  kubectl delete pv "$pv" --wait=false >/dev/null 2>&1
+step "6b. every Ready worker can mount it"
+# "The prep pod is Running" is not the same claim as "the node can mount this share": the pod proves
+# the package is installed, not that the kubelet can use it. Measured before this step existed: w1
+# reported nfs-common installed and no NFS volume had ever been mounted there, while docs/storage.md
+# said all three nodes mount these volumes. So pin a pod to each Ready worker and make it write.
+for node in $(kubectl get nodes -l '!node-role.kubernetes.io/control-plane' -o jsonpath='{range .items[*]}{.metadata.name} {.status.conditions[?(@.type=="Ready")].status}{"\n"}{end}' 2>/dev/null | awk '$2=="True"{print $1}'); do
+  cat > "$TMP/node-$node.yaml" <<YAML
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: proof-$node
+  namespace: $NS
+spec:
+  accessModes: ["ReadWriteOnce"]
+  storageClassName: $SC
+  resources:
+    requests:
+      storage: 1Mi
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: writer-$node
+  namespace: $NS
+spec:
+  restartPolicy: Never
+  # Pinned, because the point is which NODE mounts it.
+  nodeSelector:
+    kubernetes.io/hostname: $node
+  containers:
+    - name: writer
+      image: busybox:1.36
+      command: ["sh", "-c"]
+      args:
+        - |
+          if [ ! -f /data/node.txt ]; then hostname > /data/node.txt; fi
+          cat /data/node.txt
+          sleep 120
+      volumeMounts:
+        - name: data
+          mountPath: /data
+  volumes:
+    - name: data
+      persistentVolumeClaim:
+        claimName: proof-$node
+YAML
+  kubectl apply -f "$TMP/node-$node.yaml" >/dev/null 2>&1
+  for _ in $(seq 1 20); do
+    [ "$(kubectl -n "$NS" get pod "writer-$node" -o jsonpath='{.status.phase}' 2>/dev/null)" = "Running" ] && break
+    sleep 3
+  done
+  phase=$(kubectl -n "$NS" get pod "writer-$node" -o jsonpath='{.status.phase}' 2>/dev/null)
+  if [ "$phase" != "Running" ]; then
+    bad "$node cannot mount the share (pod is '$phase': $(kubectl -n "$NS" describe pod "writer-$node" 2>/dev/null | grep -iE 'failed|warning' | tail -1 | tr -s ' '))"
+    continue
+  fi
+  who=$(kubectl -n "$NS" exec "writer-$node" -- cat /data/node.txt 2>/dev/null | tr -d '\n')
+  ndir=$(ls -d "$SHARE/$NS-proof-$node-pvc-"* 2>/dev/null | head -1)
+  if [ -n "$ndir" ] && grep -q "$who" "$ndir/node.txt" 2>/dev/null; then
+    ok "$node mounts it, and its write is on the pool (pod on $who)"
+  else
+    bad "$node mounted it but its write is not under $SHARE"
+  fi
 done
-sleep 3
+
+step "7. cleanup (the drill is repeatable, so it takes its own volume away)"
+# The pods first: the workers from step 6b hold their claims, so deleting the namespace alone leaves
+# PVCs stuck on pvc-protection and their PVs never reach Released.
+for p in $(kubectl -n "$NS" get pods -o jsonpath='{.items[*].metadata.name}' 2>/dev/null); do
+  kubectl -n "$NS" delete pod "$p" --wait=false >/dev/null 2>&1
+done
+delete_drill_pvs
+kubectl delete ns "$NS" --wait=false >/dev/null 2>&1
+# Every claim this drill made, not only the first one: step 6b creates one per worker.
+rm -rf "$SHARE/$NS"-* 2>/dev/null
 rm -rf "$dir" 2>/dev/null
-if kubectl get pv 2>/dev/null | grep -q "$NS"; then bad "a volume from this drill is still registered"; else ok "no volume from this drill remains"; fi
+# The check is scoped to this drill's namespace. A plain `kubectl get pv | grep $NS` counts volumes
+# from earlier runs as leftovers of this one, which is how a stale PV from an old drill could fail a
+# run whose own cleanup was complete.
+[ -z "$(drill_pvs)" ] && ok "no volume from this drill remains" || bad "a volume from this drill is still registered ($(drill_pvs | tr '\n' ' '))"
 [ -d "$dir" ] && bad "the directory is still on the pool" || ok "the directory is gone from the pool"
 printf '        pool now: %s\n' "$(zfs list -o used,avail lab-ssd/k8s-volumes 2>/dev/null | tail -1)"
 
