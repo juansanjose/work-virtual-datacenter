@@ -25,6 +25,11 @@ the profiles this host can actually run, plus the evidence that they run.
 | `bin/verify-frr-reference.sh` | FRR assertion: session **and** received RIB | passing (2 routes, 2 paths) |
 | `bin/verify-sonic-node.sh` | SONiC assertion: DBs, daemons, data ports, mgmt reachability | passing |
 | `docs/evidence/` | captured run output for every claim above | captured |
+| `cmd/vdc`, `internal/{inventory,devices,workflow}` | Go rollout engine: inventory -> devices -> staged change with verification and rollback | **runs against the live fabric** |
+| `changes/` | the changes themselves (what to configure, what to assert, what must hold after a rollback) | two changes, happy path + failure drill |
+| `docs/rollout.md` | how the engine works, and its measured limits | current |
+| `internal/devices/sonic.go` | SONiC driver: snapshot, apply, restore, sessions, RIB | tested + live |
+| `bin/install-go.sh` | pinned, checksum-verified Go toolchain install | done |
 | `recovered/`, `docs/recovery.md` | config read out of the five stopped lab VMs (no VM started) | done |
 | `bin/inspect-stopped-vm-disk.sh` | zfs snapshot + read-only clone inspection helper | done |
 
@@ -64,6 +69,13 @@ make sonic-down
 # because netlab's config script runs before SONiC creates the port netdevices:
 make netlab-up                       # up, wait for boot, netlab initial, verify
 make netlab-down
+
+# The Go automation: read the fabric from the inventory, then run a change with
+# canary verification and rollback (docs/rollout.md).
+make test-go                         # unit tests, no devices needed
+make vdc-status                      # live sessions/RIB per inventory node
+make vdc-rollout                      # advertise a prefix; asserts on the PEER's RIB
+make vdc-drill                        # canary failure -> rollback -> baseline re-checked
 ```
 
 `bin/verify-frr-reference.sh` is deliberately not a "is it up" check: it fails if

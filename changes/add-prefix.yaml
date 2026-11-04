@@ -1,0 +1,33 @@
+id: fabric-a/advertise-10.10.0.0-24
+description: >-
+  Advertise a new prefix from the canary device and prove it reached the PEER's
+  RIB. The assertion is deliberately on the other device: configuring s1 cleanly
+  and never advertising anything is the failure mode this must catch.
+steps:
+  - device: s1
+    commands:
+      - configure terminal
+      - ip route 10.10.0.0/24 blackhole
+      - router bgp 65001
+      - address-family ipv4 unicast
+      - network 10.10.0.0/24
+      - exit-address-family
+      - end
+      - write memory
+assertions:
+  - device: s1
+    kind: bgp-established
+    peer: 10.1.0.2
+  - device: s2
+    kind: bgp-rib-contains
+    prefix: 10.10.0.0/24
+# What must be true again if this change is rolled back. Assertions above describe
+# the goal that would be abandoned, so they are not the right check after a
+# rollback; these are.
+rollbackAssertions:
+  - device: s1
+    kind: bgp-established
+    peer: 10.1.0.2
+  - device: s2
+    kind: bgp-established
+    peer: 10.1.0.1

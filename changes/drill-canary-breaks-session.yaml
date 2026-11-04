@@ -1,0 +1,30 @@
+id: fabric-a/drill-canary-breaks-session
+description: >-
+  Deliberate canary failure drill. The step points s1's eBGP neighbor at a wrong
+  ASN, which tears the session down, so the canary verification must fail, the
+  staged rollout must never start, and the rollback must restore the last
+  known-good configuration. The acceptance check for the drill is that the session
+  is Established again afterwards.
+steps:
+  - device: s1
+    commands:
+      - configure terminal
+      - router bgp 65001
+      - neighbor 10.1.0.2 remote-as 65999
+      - end
+      - write memory
+assertions:
+  - device: s1
+    kind: bgp-established
+    peer: 10.1.0.2
+# The acceptance check for this drill: after the engine restores the snapshot, the
+# sessions must be Established again on BOTH nodes. Measured on this fabric, BGP
+# needs up to ~90s after a restore to re-establish, so a rollback that only
+# compares configuration text reports success while the network is still down.
+rollbackAssertions:
+  - device: s1
+    kind: bgp-established
+    peer: 10.1.0.2
+  - device: s2
+    kind: bgp-established
+    peer: 10.1.0.1

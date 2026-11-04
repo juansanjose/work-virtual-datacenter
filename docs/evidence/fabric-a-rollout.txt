@@ -1,0 +1,84 @@
+# Fabric A: Go rollout engine against the live netlab-owned SONiC fabric
+
+Run: 2026-11-04T01:45:08+00:00 on servidor. Go go1.27.3, netlab 26.10 -> clab -> docker-sonic-vs (branch 202511)
+Binaries: cmd/vdc (inventory-driven CLI), internal/{inventory,devices,workflow}. Tests: 19 unit tests, go test ./...
+
+## 1. live state read from the inventory
+```
+fabric fabric-a (provider netlab, management docker-exec)
+
+s1  asn=65001 router-id=10.0.0.1 container=clab-netlab-s1
+  address  lo           127.0.0.1/8
+  address  eth0@if242   192.168.121.101/24
+  address  Ethernet0    10.1.0.1/30
+  address  Loopback0    10.0.0.1/32
+  session  peer=10.1.0.2         state=Established  rcvd=1    sent=3    ok
+  rib      3 routes and 3 total paths
+
+s2  asn=65002 router-id=10.0.0.2 container=clab-netlab-s2
+  address  lo           127.0.0.1/8
+  address  eth0@if241   192.168.121.102/24
+  address  Ethernet0    10.1.0.2/30
+  address  Loopback0    10.0.0.2/32
+  session  peer=10.1.0.1         state=Established  rcvd=2    sent=3    ok
+  rib      3 routes and 3 total paths
+exit=0
+```
+## 2. happy path: advertise 10.10.0.0/24 from the canary and assert on the PEER's RIB
+```
+change fabric-a/advertise-10.10.0.0-24 applied=true skipped=false rolledBack=false
+  validate              1 step(s), 2 assertion(s)
+  snapshot       s1     776 bytes of running config captured
+  canary         s1     applied 8 command(s) (attempt 1)
+  canary-verify  s1     all assertions hold after the canary
+  final-verify          all assertions hold after the full rollout
+  done                  rollout complete
+exit=0
+```
+## 3. drill: the canary change breaks the eBGP session
+Expected: verification fails, no later stage runs, rollback restores the baseline.
+```
+change fabric-a/drill-canary-breaks-session applied=false skipped=false rolledBack=true
+  validate              1 step(s), 1 assertion(s)
+  snapshot       s1     776 bytes of running config captured
+  canary         s1     applied 5 command(s) (attempt 1)
+  canary-verify         s1: session to 10.1.0.2 is Idle
+  rollback              restoring 1 device(s)
+  rollback       s1     restored last known-good configuration
+  rollback              baseline assertions hold again: the fabric is serviceable
+  failed         s1     canary verification failed; later stages were not started
+  FAILURE: s1: session to 10.1.0.2 is Idle
+error: verification failed: s1: session to 10.1.0.2 is Idle
+exit=2 (2 = verification failure, which is the intended outcome of this drill)
+```
+## 4. fabric health after the failed canary and its rollback
+```
+fabric fabric-a (provider netlab, management docker-exec)
+
+s1  asn=65001 router-id=10.0.0.1 container=clab-netlab-s1
+  address  lo           127.0.0.1/8
+  address  eth0@if242   192.168.121.101/24
+  address  Ethernet0    10.1.0.1/30
+  address  Loopback0    10.0.0.1/32
+  session  peer=10.1.0.2         state=Established  rcvd=1    sent=3    ok
+  rib      3 routes and 3 total paths
+
+s2  asn=65002 router-id=10.0.0.2 container=clab-netlab-s2
+  address  lo           127.0.0.1/8
+  address  eth0@if241   192.168.121.102/24
+  address  Ethernet0    10.1.0.2/30
+  address  Loopback0    10.0.0.2/32
+  session  peer=10.1.0.1         state=Established  rcvd=2    sent=3    ok
+  rib      3 routes and 3 total paths
+exit=0
+```
+## 5. why the restore does not use `vtysh -f` (the experiment that settled it)
+A minimal config file, piped in, then the resulting running config:
+```
+$ vtysh -f /dev/stdin < (a file setting remote-as 65999)
+[3071|watchfrr] done
+Waiting for children to finish applying config...
+[3073|staticd] done
+$ show running-config | grep remote-as  -> (unchanged by the above)
+ neighbor 10.1.0.2 remote-as 65002
+```

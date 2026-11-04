@@ -6,6 +6,7 @@ FRR_TOPO   := network/lab/frr-reference.clab.yml
 SONIC_TOPO := network/lab/sonic-node.clab.yml
 SONIC_NODE ?= clab-vdc-sonic-sonic1
 NETLAB     ?= /root/.venvs/netlab/bin/netlab
+GO         ?= /usr/local/go/bin/go
 CLAB       ?= clab
 
 .DEFAULT_GOAL := help
@@ -57,6 +58,26 @@ verify-sonic: ## assert the SONiC node is operational (and record what it lacks)
 
 verify-frr: ## assert the FRR reference pair exchanges routes (session AND RIB)
 	./bin/verify-frr-reference.sh
+
+build: ## build the vdc CLI
+	$(GO) build -o bin/vdc ./cmd/vdc
+
+test-go: ## run the Go unit tests (rollout engine, device driver parsing)
+	$(GO) test ./...
+
+vdc-status: build ## report live fabric state, read from the inventory
+	./bin/vdc fabric status --inventory inventory/fabric-a.yaml
+
+vdc-dryrun: build ## validate a change and check its assertions, applying nothing
+	./bin/vdc rollout --change changes/add-prefix.yaml --dry-run
+
+vdc-rollout: build ## roll out the add-prefix change to Fabric A (canary first)
+	./bin/vdc rollout --change changes/add-prefix.yaml
+
+vdc-drill: build ## failed-canary drill: must roll back and leave the fabric healthy
+	./bin/vdc rollout --change changes/drill-canary-breaks-session.yaml; \
+	  echo "exit=$? (2 = verification failed as intended; the rollback must still have restored the session)"; \
+	  ./bin/vdc fabric status --inventory inventory/fabric-a.yaml
 
 verify-all: verify-frr ## run every available assertion
 

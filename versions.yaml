@@ -69,6 +69,15 @@ network:
     version: "core 2.22.0"
     verified: true
     how: "installed alongside netlab in /root/.venvs/netlab"
+  go:
+    version: "1.27.3"
+    verified: true
+    how: "official tarball, sha256 checked against go.dev's own release manifest (bin/install-go.sh)"
+    note: "Debian's candidate here is 1.24; the pinned tarball is the toolchain the CLI is built and tested with"
+  community_docker:
+    version: "installed via ansible-galaxy"
+    verified: true
+    how: "required by netlab: ansible-core >= 2.10 no longer ships the docker connection plugin"
 
 # Adopted cluster (observed, not chosen)
 adopted_cluster:

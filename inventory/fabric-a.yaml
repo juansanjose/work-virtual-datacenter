@@ -1,0 +1,21 @@
+fabric: fabric-a
+provider: netlab          # netlab defines the topology; containerlab is the provider
+management: docker-exec   # the path this fabric was verified with (the container ships no sshd)
+nodes:
+  - name: s1
+    container: clab-netlab-s1
+    role: spine
+    asn: 65001
+    router_id: 10.0.0.1
+    peers:
+      - { address: 10.1.0.2, asn: 65002 }
+  - name: s2
+    container: clab-netlab-s2
+    role: spine
+    asn: 65002
+    router_id: 10.0.0.2
+    peers:
+      - { address: 10.1.0.1, asn: 65001 }
+# Every value above was read off the running fabric, not invented: the link is
+# 10.1.0.0/30 (s1 .1, s2 .2), the router IDs are the loopbacks netlab assigned,
+# and the container names are what containerlab actually created.
