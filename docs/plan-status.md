@@ -23,19 +23,18 @@ behind it.
 | 12, use case 1 | Exoscale network change: NetBox to verified peer | `bin/netbox-routing-policy-drill.sh` 12/12 |
 | extra | Peering Manager profile, seeded with the fabric's peering | `docs/evidence/vdc-peering-manager.txt` |
 | 11 | Retirement: audited, and the decision to keep the archive recorded with its numbers | `bin/verify-retirement.sh` 61/61, `bin/retire-labs.sh` refuses the unvalidated, `docs/retirement.md` |
+| 12, use case 2 (two backends) | The same contract served by vLLM and by Ray Serve through KubeRay, with KubeRay installed and pinned | `tests/acceptance/inference-capacity/ray.sh` 13/13, `docs/evidence/together-ray-backend.txt` |
 | 12, use case 2 | The declarative contract and its controller: submit, reconcile, serve, scale, refuse, survive a restart, delete | `tests/acceptance/inference-capacity/run.sh` 22/22, `docs/evidence/together-inference-capacity.txt` |
 | extra | Peering Manager as an input: the sessions the fabric must have, checked against both sources and the live devices | `bin/verify-peering-manager-source.sh` 12/12 with a positive control |
 
 ## Next, in order (none of these need a decision from the user)
 
-1. **Use case 2, the Ray Serve adapter.** `spec.backend: ray` is refused today rather than served: the
-   seam exists and has one implementation. This is the plan's "two adapters behind one contract".
-2. **Use case 2, the latency measurement (plan item 6).** Nothing measures against
+1. **Use case 2, the latency measurement (plan item 6).** Nothing measures against
    `spec.serviceObjective.p95LatencyMs` yet, so no placement comparison and no rebalance is claimed.
-3. **Phase 5/5A/5B, virtual bare metal.** Redfish against a real KubeVirt guest (`ksushy`), then the
+2. **Phase 5/5A/5B, virtual bare metal.** Redfish against a real KubeVirt guest (`ksushy`), then the
    NVIDIA Infra Controller and BRAVE profiles. Heavy: KubeVirt on the adopted cluster is a real change
    to a cluster that is in use (see the standing rules in `docs/operating-mode.md`).
-4. **Phase 7, Lustre.** HPE CSI with static provisioning over a pre-created filesystem. The host has
+3. **Phase 7, Lustre.** HPE CSI with static provisioning over a pre-created filesystem. The host has
    no Lustre today; this starts with deciding whether a lab filesystem is worth the disk.
 
 ## Gated: needs a decision that is not mine

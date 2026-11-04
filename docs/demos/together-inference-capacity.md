@@ -117,8 +117,12 @@ is a manifest away once a registry exists. That deviation is stated here rather 
 
 ## 3b. Still not built, and not claimed
 
-- **The Ray Serve adapter.** `spec.backend: ray` is refused with `BackendUnavailable` rather than quietly
-  served by vLLM. The seam exists; the second implementation does not.
+- **Ray Serve, completed**: `spec.backend: ray` now provisions a KubeRay `RayService` with the same object,
+  the same status shape and the same conditions, and `tests/acceptance/inference-capacity/ray.sh` passes
+  13/13 (`docs/evidence/together-ray-backend.txt`). It is slower: 525s to ready, because the pinned Ray
+  image carries no torch or transformers and the app installs them on first start. Two KubeRay traps are
+  recorded in that evidence: a readiness probe that waits for the Serve proxy that only exists after Serve
+  deploys (a deadlock), and `runtime_env.working_dir` refusing a container path.
 - **The latency measurement and the rebalance decision** (plan item 6). `spec.serviceObjective.p95LatencyMs`
   is accepted and carried, but nothing measures against it yet, so no placement policy is compared and no
   rebalance is claimed.

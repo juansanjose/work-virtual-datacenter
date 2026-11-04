@@ -86,6 +86,7 @@ func newReconciler(kube kubernetes.Interface, dyn dynamic.Interface, log func(st
 		Dynamic: dyn,
 		Adapters: controller.Adapters{
 			VLLM:      &backend.VLLM{Kube: kube, GPUAvailable: controller.GPUAvailable(kube)},
+			Ray:       &backend.Ray{Dynamic: dyn, Kube: kube, GPUAvailable: controller.GPUAvailable(kube)},
 			Simulator: &backend.Simulator{GPUPerNode: 1},
 		},
 		Log: log,

@@ -304,8 +304,21 @@ inference_backend:
 inference_capacity_controller:
   api: inference.vdc.example.com/v1alpha1 InferenceCapacity (api/crd.yaml, typed view in api/v1alpha1)
   controller: internal/capacity/controller, binary `bin/vdc inference controller`, unit vdc-inference.service
-  backends: "vllm (implemented, digest-pinned), simulator (implemented, always labelled), ray (refused, not implemented)"
+  backends: "vllm (implemented, digest-pinned), ray (implemented via KubeRay, pinned), simulator (implemented, always labelled)"
   kubernetes_libs: k8s.io/client-go v0.34.1, k8s.io/api v0.34.1, k8s.io/apimachinery v0.34.1 (dynamic client, no codegen)
   verified: 2026-11-04, tests/acceptance/inference-capacity/run.sh 22 passed 0 failed
   measured: time to ready 423s on first worker; about 1 GB of weights re-downloaded per scale-up from zero
   deviation: runs from the host, not as a pod, because the lab has no image registry (InClusterConfig supported)
+
+ray_backend:
+  operator: KubeRay v1.7.1, kubectl create -k github.com/ray-project/kuberay/ray-operator/config/default?ref=v1.7.1
+  operator_image: quay.io/kuberay/operator:v1.7.1
+  ray_image: rayproject/ray@sha256:fa930c82a318f4e6d5da3041b757e0c8fab20a53813af9c65d058c4f3ea12c92   # 2.47.1-gpu
+  serve_app: mounted from a ConfigMap at /home/ray/app.py (working_dir is refused as a local path)
+  runtime_deps: transformers==4.46.3, torch==2.5.1 installed by runtime_env on first start
+  verified: 2026-11-04, tests/acceptance/inference-capacity/ray.sh 13 passed 0 failed
+  measured: 525s to ready, dominated by the runtime install (no ray-ml GPU tag exists for 2.47.1)
+  traps: >-
+    KubeRay's default worker readiness probe waits for the Serve proxy on :8000, which only exists after
+    Serve deploys, which waits for the worker to be ready; set an explicit raylet probe. And Ray Serve
+    refuses a container path in runtime_env.working_dir ("Expected URI but received path /app").

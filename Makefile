@@ -212,6 +212,9 @@ verify-peering-manager: ## does Peering Manager drive the fabric, or only descri
 acceptance-inference: ## use case 2 end to end: submit, serve, scale, refuse, restart, delete (22 checks)
 	tests/acceptance/inference-capacity/run.sh
 
+acceptance-inference-ray: ## the same contract served by Ray Serve through KubeRay (13 checks)
+	tests/acceptance/inference-capacity/ray.sh
+
 inference-up: ## deploy vLLM on the T4, prove inference, kill the worker, prove it comes back
 	./bin/inference-backend-up.sh
 

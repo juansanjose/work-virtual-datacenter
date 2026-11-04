@@ -1,0 +1,61 @@
+# The second backend: the same contract, served by Ray Serve through KubeRay (2026-11-04)
+
+Command:  tests/acceptance/inference-capacity/ray.sh
+Result:   13 passed, 0 failed
+
+## the run
+  
+  == 0. the second adapter is present ==
+    PASS  KubeRay's RayService CRD is installed
+    PASS  the KubeRay operator is ready
+    PASS  the controller restarted
+  
+  == 1. the same object, backend ray ==
+    created inference/ray-capacity
+      what the controller created, and what KubeRay did with it:
+    PASS  status.backend = ray (the adapter that ran is the one requested)
+    PASS  the controller created a RayService
+    PASS  the controller created the serve app ConfigMap
+  
+  == 2. wait for capacity (the app installs its runtime on first start) ==
+    PASS  capacity reached Ready in 525s
+      the readiness probe passes, so the engine is serving
+  
+  == 3. inference through the Ray Serve endpoint ==
+    PASS  the Ray Serve endpoint answers /health
+    PASS  GET /v1/models lists ray-model
+    PASS  a completion came back via Ray Serve: ! - 5000 words
+  
+  # How to use the R code
+  
+  == 4. the same contract, deleted the same way ==
+    PASS  the object was removed
+    PASS  the RayService was removed
+    PASS  the serve ConfigMap was removed
+  
+  ray backend acceptance: 13 passed, 0 failed
+
+## what the platform underneath it is
+  RayService CRD: created 2026-11-04T21:26:44Z
+  operator image: quay.io/kuberay/operator:v1.7.1
+  installed with: kubectl create -k github.com/ray-project/kuberay/ray-operator/config/default?ref=v1.7.1
+
+## the two blockers this ran into, in the order they appeared
+  1. KubeRay's default readiness probe for a Serve worker requires the Serve HTTP proxy on
+     localhost:8000, which only exists once Serve is deployed, which KubeRay only does once the
+     worker is ready. The worker sat 0/1 for six minutes with 'Readiness probe failed: success'
+     (the raylet half passed, the proxy half could not). The adapter now sets an explicit probe on
+     the raylet, and judges *serving* from the RayService's own Ready condition.
+  2. Ray Serve validates runtime_env.working_dir as a remote URI and refuses a container path:
+     'runtime_envs in the Serve config support only remote URIs in working_dir and py_modules.
+     Got error when parsing URI: Expected URI but received path /app'. The app is now mounted at
+     /home/ray/app.py (subPath from a ConfigMap) and working_dir is not used at all.
+
+## measured, not estimated
+  time to ready: 525s, of which the model runtime is most of it: the pinned Ray image ships Ray
+    and the Serve stack but no torch or transformers, so the app installs torch==2.5.1 and
+    transformers==4.46.3 through runtime_env on first start (about 29 MB into the pip cache at the
+    3-minute mark). There is no ray-ml GPU tag for this release, so this is the available path.
+  the completion the Ray path returned is generated text from a 0.5B model with a raw prompt;
+    its quality is the model's, not the platform's. The claim being made is that the same
+    InferenceCapacity object, unchanged, is served by a different backend.
