@@ -62,3 +62,19 @@ exit=0
    are acknowledged so they cannot loop forever, and the error is reported. Real events come
    from the Go publisher; the stream was purged of the test artifacts.
 ```
+
+## 2026-11-04 12:25: re-checking the no-replay property, and why an older log looks wrong
+
+The react drill log (/srv/vdc/react-drill.log, 11:06) ends with a second consume that handled 1 event,
+which reads like a replay of an event that had already been acked. Re-checked against the current build,
+with one event published whose content nothing else can share:
+
+    consume #1: handled 1 event(s)   -> started vdc-remediation:s1:2ff94604a79f, outcome=already-clean
+    consume #2: handled 0 event(s)
+    consumer:   Consumer sequence 16 == stream sequence 53, Acknowledgment Floor 16/53, Redelivered 0
+
+Acked, and not replayed. What the older log was showing instead: the react drills run with `--max 1`, so
+repeated drill runs leave matching events in the stream that were never fetched. Two events with
+identical content produce the same drift dedupe key, and therefore the same remediation workflow ID, and
+the duplicate-reaction guard correctly returns the existing execution. A second *message* and a second
+*reaction* are not the same thing, and only the workflow count distinguishes them.
