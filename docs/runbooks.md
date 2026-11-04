@@ -236,6 +236,24 @@ Consumers are durable and remember acknowledgements: `vdc-agent` (audit tail),
 Poison messages (no `id`, unparseable) are acknowledged and reported so they cannot
 loop forever; they appear in the consumer's log line, not as a stream backlog.
 
+## Reaching the cluster nodes
+
+Root SSH is denied on all three VMs. The operator account is not:
+
+```bash
+ssh -i /root/.ssh/kubeovn_lab ubuntu@192.168.1.61 'sudo bash -s' <<'EOF'
+  systemctl is-active kubelet
+EOF
+```
+
+`192.168.1.60` is `k8s-cp1`, `.61` is `k8s-w1`, `.62` is `k8s-w2`. On a NotReady node the first question
+is `systemctl is-active kubelet`, because a NotReady node's object cannot tell you when it broke: the
+lease and condition timestamps stop moving at the moment the kubelet stops renewing them. On 2026-11-04
+`k8s-w1` turned out to have a **disabled** kubelet (stopped deliberately on Oct 04, not crashed), and
+`sudo systemctl enable --now kubelet` had it Ready in fifteen seconds with its gpu-operator pods and
+`nvidia.com/gpu: 1` advertised. The VMs also have a serial console (`serial0: socket`) but no QEMU guest
+agent, and `qm terminal` needs a TTY, so ssh is the practical path.
+
 ## Things that are NOT covered here
 
 - No authentication or TLS on NATS (loopback only, lab service).

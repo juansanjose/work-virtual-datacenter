@@ -44,8 +44,11 @@ The provisioner deployed cleanly and then sat in ContainerCreating:
             /sbin/mount.<type> helper program.
 
 An NFS volume is mounted by the kubelet, in the node's mount namespace, so the NODE needs `nfs-common`.
-There is no SSH access to these nodes (publickey denied for all three), so the fix had to go through the
-cluster API: platform/k8s/node-prep/nfs-client.yaml is a privileged DaemonSet that runs the install
+The first version of this note said "there is no SSH access to these nodes", which was wrong: `root@` is
+denied, but the operator account is not (`ssh -i /root/.ssh/kubeovn_lab ubuntu@192.168.1.61` with
+passwordless sudo, recorded in `docs/runbooks.md`). The fix still went through the cluster API, because a
+manifest also covers a node that joins later -- which is exactly what happened to `k8s-w1` (see
+`docs/evidence/vdc-cluster-node-w1.txt`). platform/k8s/node-prep/nfs-client.yaml is a privileged DaemonSet that runs the install
 inside the host's root filesystem with `chroot /host`, and reports Ready only when `mount.nfs` exists.
 
     $ kubectl -n node-prep get pods -o wide

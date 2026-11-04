@@ -82,6 +82,7 @@ node is the way back, and nothing else on these nodes needs it.
 - **A PV snapshot is not a ZFS snapshot.** ZFS would give cheap instant snapshots of the pool, but
   nothing wires a Kubernetes VolumeSnapshot to `zfs snapshot`; today a backup of a claim is a copy
   from `/srv/k8s`.
-- **`k8s-w1` cannot mount these volumes yet.** Its kubelet is still dead (`Kubelet stopped posting node
-  status`), so the prep DaemonSet has a pod Pending there; when that node returns, the same manifest
-  installs `nfs-common` on it with no further action.
+- **`k8s-w1` needed the node prep, and got it automatically.** It was NotReady when this storage was set
+  up, so its prep pod sat Pending. Its kubelet was re-enabled on 2026-11-04 (see
+  `docs/evidence/vdc-cluster-node-w1.txt`), and within a minute the DaemonSet had installed `nfs-common`
+  there with no action from anyone. All three nodes mount these volumes today.

@@ -62,6 +62,8 @@ the profiles this host can actually run, plus the evidence that they run.
 | `internal/lease/` + `vdc lock` | one writer per device: taken by a rollout, visible to an operator, TTL-recoverable | 7 unit tests + 19 checks |
 | `platform/host/nfs-export.sh` + `docs/storage.md` | cluster storage that is Proxmox storage: dataset on `lab-ssd`, NFSv4 export, node prerequisite, default StorageClass | `make verify-storage` passes |
 | `platform/k8s/node-prep/nfs-client.yaml`, `platform/k8s/storage/nfs-provisioner-values.yaml` | the two manifests that make it work, in git rather than in a shell history | live |
+| `docs/evidence/vdc-cluster-storage.txt` | the mount failure, the node prerequisite, a pod's bytes on the pool, and the Slurm claim it unblocked | captured |
+| `docs/evidence/vdc-cluster-node-w1.txt` | a node NotReady for four months: how it was reached, why it was disabled, and what returned when it was enabled | captured |
 | `docs/evidence/vdc-lease-and-refusal.txt` | the lease drill, and the device refusal the transport reported as success | captured |
 | `docs/deployment.md` | the entry point's policy, identity and order, and what still has to happen outside it | current |
 | `docs/evidence/vdc-deploy-entry.txt` | every refusal path, a real deployment, an idempotent replay, and the manifest-tamper hole it found | captured |

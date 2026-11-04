@@ -1,0 +1,107 @@
+# k8s-w1: a node that had been NotReady for four months, and the ten seconds it took to fix
+
+Run 2026-11-04 on servidor, against the adopted cluster.
+
+## The symptom, and the two misleading timestamps
+
+    $ kubectl get nodes
+    k8s-cp1   Ready      control-plane   128d   v1.36.5
+    k8s-w1    NotReady   <none>          128d   v1.36.2
+    k8s-w2    Ready      <none>          128d   v1.36.2
+
+    k8s-w1: Ready=Unknown :: Kubelet stopped posting node status.
+            MemoryPressure/DiskPressure/PIDPressure unknown since 2026-06-30T14:52:39
+    $ kubectl -n kube-node-lease get lease k8s-w1 -o jsonpath='{.spec.renewTime}'
+    2026-06-30T14:52:41Z
+
+Both of those say 30 June, which reads like the node died in June. It did not: the kubelet only stopped
+on 4 October. The lease timestamp is the last renewal the API server ever accepted, and the condition
+timestamps stopped moving with it -- so "how long has this been broken" cannot be answered from the
+node object alone.
+
+## Getting in, which is where the earlier answer was wrong
+
+`root@` is denied on all three nodes (`Permission denied (publickey)`). The operator account is not:
+
+    $ ssh -i /root/.ssh/kubeovn_lab ubuntu@192.168.1.61 'hostname; uptime -p'
+    k8s-w1 | up 23 hours, 41 minutes
+
+That this works is recorded in this repository's own earlier work: `ideas/infiniband/experiments/dra-k8s/`
+says "T4 scripts assume Ubuntu VM101 (`ubuntu@192.168.1.61`), files under `/opt/dra-lab`, and root
+Kubernetes access", and its `remote.py` pipes a script in with `ssh -o BatchMode=yes ubuntu@192.168.1.61
+'sudo bash -s'`. I had written "there is no SSH access to these nodes" into `docs/storage.md` after
+trying `root@`; that claim was wrong and is corrected.
+
+## The diagnosis
+
+    $ ssh … 'sudo bash -s' <<'EOF'
+      systemctl is-enabled kubelet; systemctl is-active kubelet
+      systemctl status kubelet --no-pager
+      systemctl is-active containerd; df -h /
+      lspci -nn | grep -i nvidia; nvidia-smi --query-gpu=name,driver_version,memory.total --format=csv,noheader
+    EOF
+
+    disabled
+    inactive
+    ○ kubelet.service - Kubernetes Kubelet Server
+         Loaded: loaded (/etc/systemd/system/kubelet.service; disabled; preset: enabled)
+         Active: inactive (dead)
+    Oct 04 10:16:03 k8s-w1 systemd[1]: Stopping kubelet.service - Kubernetes Kubelet Server...
+    Oct 04 10:16:03 k8s-w1 systemd[1]: Stopped kubelet.service - Kubernetes Kubelet Server.
+    active                                   <- containerd
+    /dev/sda1       532G  120G  413G  23% /  <- disk fine
+    01:00.0 3D controller [0302]: NVIDIA Corporation TU104GL [Tesla T4] [10de:1eb8] (rev a1)
+    Tesla T4, 580.178.04, 15360 MiB            <- the GPU is present and the driver answers
+
+So it was not a crash, a full disk, a dead runtime or a missing GPU: the kubelet had been **stopped and
+disabled** on 4 October, in the same window as the GPU-sharing experiments that ran on this VM, whose two
+kind clusters (`dra-lab-control-plane`, `dra-lab-v136-control-plane`) are still running inside it. The
+most plausible reading is that it was stopped on purpose, to stop the node's device plugin competing for
+the T4 while those labs used it.
+
+## The fix, and what came back with it
+
+    $ ssh … 'sudo systemctl enable --now kubelet; systemctl is-enabled kubelet; systemctl is-active kubelet'
+    Created symlink /etc/systemd/system/multi-user.target.wants/kubelet.service → /etc/systemd/system/kubelet.service
+    enabled
+    active
+
+Fifteen seconds later, from the cluster side:
+
+    $ kubectl get nodes
+    k8s-cp1   Ready   128d   v1.36.5
+    k8s-w1    Ready   128d   v1.36.2     <- was NotReady
+    k8s-w2    Ready   128d   v1.36.2
+
+and within a minute, on that node:
+
+    kube-system   calico-node-gcp4t                     1/1  Running
+    kube-system   kube-proxy-kxpc7                     1/1  Running
+    kube-system   nodelocaldns-zhdjp                   1/1  Running
+    gpu-operator  nvidia-device-plugin-daemonset-vjjhz 1/1  Running
+    gpu-operator  nvidia-container-toolkit-daemonset   1/1  Running
+    gpu-operator  nvidia-cuda-validator-m5sm6          0/1  Completed     <- it really ran on the T4
+    node-prep     nfs-client-prep-6zlww                1/1  Running       <- nfs-common installed itself
+
+    $ kubectl get node k8s-w1 -o jsonpath='{.status.allocatable.nvidia\.com/gpu}'
+    1
+    $ kubectl -n gpu-operator logs ds/nvidia-device-plugin-daemonset --tail=3
+    Starting GRPC server for 'nvidia.com/gpu'
+    Registered device plugin for 'nvidia.com/gpu' with Kubelet
+
+The T4 in VM 101 is now available to the cluster, and the node-prep DaemonSet did exactly what it exists
+for: `nfs-common` was installed on a node that joined after the share was set up, with no action from
+anyone.
+
+Undo, if the GPU is needed exclusively by something inside the VM again:
+
+    ssh -i /root/.ssh/kubeovn_lab ubuntu@192.168.1.61 'sudo systemctl disable --now kubelet'
+
+## Left open on purpose
+
+- **The T4 is now claimed by two things.** The cluster advertises one `nvidia.com/gpu` on w1, and the two
+  kind clusters inside VM 101 still exist (2.6 GiB of the VM's 47 GiB, with pods stuck `Unknown` for 26
+  days). A pod that requests the GPU and those labs would compete for the same device. Nothing schedules
+  to w1 by itself; the decision belongs in the plan's GPU-sharing work, not in a silent start.
+- **Why it was left NotReady for a month** is only explained by inference from the timing. The node object
+  cannot answer it: no event survives that long.

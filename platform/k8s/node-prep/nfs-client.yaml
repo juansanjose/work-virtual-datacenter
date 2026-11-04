@@ -10,7 +10,9 @@
 #
 # `nfs-common` provides it. The prep runs inside the host's root filesystem via `chroot /host`
 # (privileged pod, host root mounted at /host), which is how a node gets a package installed through
-# the cluster API rather than through SSH -- there is no SSH access to these nodes.
+# the cluster API rather than through an interactive login. Root SSH is denied on these nodes; the
+# operator account works (`ssh -i /root/.ssh/kubeovn_lab ubuntu@192.168.1.61`, passwordless sudo, see
+# docs/runbooks.md), but a DaemonSet also covers a node that joins later, which a login cannot.
 #
 # It is idempotent, and it is a DaemonSet rather than a one-shot Job on purpose: a node that joins
 # later is prepared by the same manifest. Once every node reports the helper present you can scale it
