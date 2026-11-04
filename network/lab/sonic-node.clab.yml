@@ -39,5 +39,15 @@ topology:
       image: docker-sonic-vs:latest
       # NOTE: do not set `startup-delay` here. In containerlab it delays the
       # node's *creation*, not its boot, so it just makes every deploy wait.
-      # SONiC's own services take 2-4 minutes to come up regardless; poll for
-      # vtysh (bin/verify-sonic-node.sh does) instead of guessing a delay.
+      # SONiC's own services take 2-4 minutes to come up regardless; poll for the
+      # databases (bin/verify-sonic-node.sh does) instead of guessing a delay.
+      #
+      # The exec below is best-effort only and NOT sufficient on its own.
+      # containerlab runs exec right after container start, and SONiC's boot then
+      # sets eth0 back DOWN (with no MGMT_INTERFACE entry it does not consider
+      # itself responsible for the link). Result: the node holds the clab-assigned
+      # address, `ip -br addr` inside the container prints it, and the host still
+      # gets 100% packet loss. The reliable step is post-boot:
+      #     bin/sonic-mgmt-up.sh <container>      (run by `make sonic-up`)
+      exec:
+        - bash -c "ip link set eth0 up"

@@ -19,10 +19,16 @@ fail=0
 
 check() { if grep -q -- "$3" <<<"$2"; then echo "  PASS  $1"; else echo "  FAIL  $1 (missing: $3)"; fail=1; fi }
 
-echo "== waiting up to ${WAIT}s for the SONiC databases =="
+echo "== waiting up to ${WAIT}s for SONiC to finish starting =="
+# Readiness is NOT "CONFIG_DB answers": the databases come up roughly 30s in,
+# while bgpd/orchagent and friends are still starting -- checking at that moment
+# reports a healthy node as broken. Wait for the control plane plus the daemon
+# set instead.
 for i in $(seq 1 "$((WAIT / 10))"); do
-  if docker exec "$NAME" sonic-db-cli CONFIG_DB ping >/dev/null 2>&1; then
-    echo "  CONFIG_DB answered after ~$((i * 10))s"; break
+  v=$(docker exec "$NAME" vtysh -c 'show version' 2>/dev/null | head -1)
+  r=$(docker exec "$NAME" supervisorctl status 2>/dev/null | grep -c RUNNING)
+  if grep -q FRR <<<"$v" && [ "${r:-0}" -ge 25 ]; then
+    echo "  ready after ~$((i * 10))s (daemons RUNNING: $r)"; break
   fi
   sleep 10
 done
@@ -38,7 +44,12 @@ echo "  eth0 address: ${mgmtip:-none}"
 if [ -n "$mgmtip" ] && ping -c1 -W2 "$mgmtip" >/dev/null 2>&1; then
   echo "  PASS  host can reach the node at $mgmtip"
 else
-  echo "  FAIL  host cannot reach the node's management address"; fail=1
+  echo "  FAIL  host cannot reach the node's management address"
+  echo "        usual cause on this kind: eth0 is left administratively down and"
+  echo "        SONiC never raises it (no MGMT_INTERFACE in CONFIG_DB). Fix:"
+  echo "          docker exec $NAME ip link set eth0 up"
+  echo "        the topology file carries this as an exec command for new deploys."
+  fail=1
 fi
 
 echo "== 3. build identity (from the build's own file, not the CLI) =="

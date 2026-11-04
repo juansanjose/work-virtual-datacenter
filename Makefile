@@ -3,6 +3,8 @@
 
 SHELL      := /bin/bash
 FRR_TOPO   := network/lab/frr-reference.clab.yml
+SONIC_TOPO := network/lab/sonic-node.clab.yml
+SONIC_NODE ?= clab-vdc-sonic-sonic1
 CLAB       ?= clab
 
 .DEFAULT_GOAL := help
@@ -29,6 +31,16 @@ frr-down: ## remove the Fabric A FRR reference pair
 
 frr-status: ## show container/link state of the reference pair
 	$(CLAB) inspect -t $(FRR_TOPO)
+
+sonic-up: ## deploy the SONiC node and raise its management link post-boot
+	$(CLAB) deploy -t $(SONIC_TOPO)
+	./bin/sonic-mgmt-up.sh $(SONIC_NODE)
+
+sonic-down: ## remove the SONiC node
+	$(CLAB) destroy -t $(SONIC_TOPO)
+
+verify-sonic: ## assert the SONiC node is operational (and record what it lacks)
+	./bin/verify-sonic-node.sh $(SONIC_NODE)
 
 verify-frr: ## assert the FRR reference pair exchanges routes (session AND RIB)
 	./bin/verify-frr-reference.sh

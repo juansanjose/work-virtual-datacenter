@@ -16,8 +16,12 @@ the profiles this host can actually run, plus the evidence that they run.
 | `inventory/lab.yaml` | machine-readable inventory (hosts, VMIDs, PCI, pools) | current |
 | `versions.yaml` | pinned versions, with a `verified` flag per entry | current |
 | `network/lab/frr-reference.clab.yml` | Fabric A reference topology (FRR pair) | **deployed and verified** |
-| `bin/verify-frr-reference.sh` | assertion script: session **and** received RIB | passing |
-| `docs/evidence/fabric-a-frr-bgp.txt` | captured evidence for the above | captured |
+| `network/lab/sonic-node.clab.yml` | SONiC node (containerlab `kind: sonic-vs`) | **deployed and verified** |
+| `bin/verify-frr-reference.sh` | FRR assertion: session **and** received RIB | passing (2 routes, 2 paths) |
+| `bin/verify-sonic-node.sh` | SONiC assertion: DBs, daemons, data ports, mgmt reachability | passing |
+| `docs/evidence/` | captured run output for every claim above | captured |
+| `recovered/`, `docs/recovery.md` | config read out of the five stopped lab VMs (no VM started) | done |
+| `bin/inspect-stopped-vm-disk.sh` | zfs snapshot + read-only clone inspection helper | done |
 
 Everything else in the plan is planned, not present. Nothing in this repository
 yet touches VMs 100-102, the running `k8s` cluster, or its GPU/Slurm workloads.
@@ -40,16 +44,25 @@ yet touches VMs 100-102, the running `k8s` cluster, or its GPU/Slurm workloads.
 
 ```bash
 # Fabric A reference pairing (FRR), the baseline used to isolate topology
-# faults before the SONiC fabric is in play:
+# faults before/alongside the SONiC fabric:
 clab deploy -t network/lab/frr-reference.clab.yml
 bin/verify-frr-reference.sh          # exits 0 only if routes were actually exchanged
 clab destroy -t network/lab/frr-reference.clab.yml
+
+# Fabric A SONiC node. Note the post-boot step: SONiC's boot leaves eth0 down,
+# so the management address is unreachable until it is raised.
+make sonic-up                        # deploy + raise the mgmt link
+make verify-sonic                    # exits 0 only if the node is really operational
+make sonic-down
 ```
 
 `bin/verify-frr-reference.sh` is deliberately not a "is it up" check: it fails if
 bgpd is not running, if the data-plane link is gone, if the session is not
 Established, or if the received RIB is empty. All four have been observed as
-separate failures on this host.
+separate failures on this host. The same applies to `bin/verify-sonic-node.sh`:
+it asserts the databases, the daemon set, the front-panel ports and reachability
+from this host, and it prints the build defect it knows about instead of hiding
+it.
 
 ## Known blockers
 

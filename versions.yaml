@@ -50,9 +50,25 @@ network:
     verified: true
     how: "docker pull + deployed as the Fabric A reference pair; bin/verify-frr-reference.sh passes"
   sonic_vs_image:
-    ref: TO-VERIFY
-    verified: false
-    note: "sonicdev-microsoft.azurecr.io/docker-sonic-vs does not resolve anonymously from this host; no local image. Gate for the SONiC profile."
+    ref: "docker-sonic-vs:latest"
+    source: "SONiC Azure pipeline build artifact: https://sonic-build.azurewebsites.net/api/sonic/artifacts?branchName=202511&platform=vs&target=target%2Fdocker-sonic-vs.gz"
+    identity: { branch: "202511", asic_type: vs, commit: "1354e0ce4", build_date: "2026-11-03", size: "1.11GB" }
+    verified: true
+    how: "curl artifact -> gunzip -> docker load; containerlab kind sonic-vs deployed; bin/verify-sonic-node.sh PASS"
+    caveats:
+      - "no public registry pull exists: the image is a pipeline artifact, not a registry image"
+      - "'show version' exits non-zero on this build (KeyError: 'debian_version' in show/main.py)"
+      - "the container runs no sshd, so management is docker exec only (netlab also drives it that way)"
+      - "SONiC's boot leaves eth0 down; bin/sonic-mgmt-up.sh raises it after boot"
+  netlab:
+    version: "26.10"
+    verified: true
+    how: "installed in /root/.venvs/netlab (PEP 668 host: no pipx, no system pip)"
+    note: "not yet used to drive a topology: the netlab SONiC fabric is the next Fabric A step"
+  ansible:
+    version: "core 2.22.0"
+    verified: true
+    how: "installed alongside netlab in /root/.venvs/netlab"
 
 # Adopted cluster (observed, not chosen)
 adopted_cluster:

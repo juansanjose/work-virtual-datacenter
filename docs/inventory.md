@@ -110,11 +110,16 @@ Two facts change plan decisions:
 
 ## Open gates (unresolved, tracked in `versions.yaml`)
 
-1. **SONiC VS image availability.** `sonicdev-microsoft.azurecr.io/docker-sonic-vs`
-   does not resolve anonymously from this host and no bare `docker-sonic-vs`
-   image exists locally. Until a legitimate image is available, Fabric A runs the
-   FRR reference topology and SONiC stays a documented gap rather than a claim.
-2. **RAM budget** (see above). Hedgehog VLAB alone documents ~19 GiB.
+1. ~~**SONiC VS image availability.**~~ **Closed 2026-11-04.** There is no registry
+   pull to make; the image is a SONiC Azure pipeline build artifact. Downloaded
+   and loaded as `docker-sonic-vs:latest` (branch 202511, `asic_type: vs`, commit
+   1354e0ce4, built 2026-11-03), deployed with containerlab `kind: sonic-vs`, and
+   verified by `bin/verify-sonic-node.sh`. Two caveats carried forward: `show
+   version` crashes on this build, and the container runs no sshd (so a Netmiko
+   rollout path is still unproven for this device). Next Fabric A step is driving
+   the same device from **netlab**, which is installed but not yet used.
+2. **RAM budget** (see above). Hedgehog VLAB alone documents ~19 GiB. No new
+   guest or lab cluster has been created because of this.
 3. **`k8s-w1` NotReady** and the T4 that lives inside it.
 4. **No StorageClass** in the adopted cluster.
 5. **mlx5 only inside VM 102**, so no host-side RDMA endpoint yet.
