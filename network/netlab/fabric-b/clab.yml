@@ -1,0 +1,64 @@
+name: fabricb
+prefix: "clab"
+
+mgmt:
+  network: fabricb_mgmt
+  ipv4-subnet: 192.168.122.0/24
+  ipv6-subnet: fd00:df:1ac::/64
+topology:
+  nodes:
+    spine1:
+      mgmt-ipv4: 192.168.122.101
+      kind: sonic-vs
+      exec: ['sleep 1']
+      image: docker-sonic-vs:latest
+      group: as65100,netlab_no_reload
+      binds:
+      - node_files/spine1/initial:/etc/config/01-initial.sh
+      - node_files/spine1/bgp:/etc/config/02-bgp.sh
+      - node_files/spine1/operator-ssh:/etc/config/03-operator-ssh.sh
+    spine2:
+      mgmt-ipv4: 192.168.122.102
+      kind: sonic-vs
+      exec: ['sleep 1']
+      image: docker-sonic-vs:latest
+      group: as65101,netlab_no_reload
+      binds:
+      - node_files/spine2/initial:/etc/config/01-initial.sh
+      - node_files/spine2/bgp:/etc/config/02-bgp.sh
+      - node_files/spine2/operator-ssh:/etc/config/03-operator-ssh.sh
+    leaf1:
+      mgmt-ipv4: 192.168.122.103
+      kind: sonic-vs
+      exec: ['sleep 1']
+      image: docker-sonic-vs:latest
+      group: as65201,netlab_no_reload
+      binds:
+      - node_files/leaf1/initial:/etc/config/01-initial.sh
+      - node_files/leaf1/bgp:/etc/config/02-bgp.sh
+      - node_files/leaf1/operator-ssh:/etc/config/03-operator-ssh.sh
+    leaf2:
+      mgmt-ipv4: 192.168.122.104
+      kind: sonic-vs
+      exec: ['sleep 1']
+      image: docker-sonic-vs:latest
+      group: as65202,netlab_no_reload
+      binds:
+      - node_files/leaf2/initial:/etc/config/01-initial.sh
+      - node_files/leaf2/bgp:/etc/config/02-bgp.sh
+      - node_files/leaf2/operator-ssh:/etc/config/03-operator-ssh.sh
+
+
+  links:
+  - endpoints:
+    - "spine1:eth1"
+    - "leaf1:eth1"
+  - endpoints:
+    - "spine1:eth2"
+    - "leaf2:eth1"
+  - endpoints:
+    - "spine2:eth1"
+    - "leaf1:eth2"
+  - endpoints:
+    - "spine2:eth2"
+    - "leaf2:eth2"

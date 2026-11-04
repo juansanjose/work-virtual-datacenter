@@ -1,0 +1,89 @@
+# Fabric B: two spines, two leaves, eBGP, and the plan's multi-fabric acceptance (2026-11-04)
+
+Deploy: bin/fabric-b-up.sh      Check: bin/verify-fabric-b.sh
+
+Topology (network/netlab/fabric-b/topology.yml, rendered by netlab):
+  spines  spine1 AS65100 10.20.0.11   spine2 AS65101 10.20.0.12
+  leaves  leaf1  AS65201 10.20.0.21   leaf2  AS65202 10.20.0.22
+  links   10.21.1.0/30 spine1-leaf1   10.21.2.0/30 spine1-leaf2
+          10.21.3.0/30 spine2-leaf1   10.21.4.0/30 spine2-leaf2
+  ranges chosen not to collide with Fabric A (10.0.0.0/24, 10.1.0.0/30) or the cluster
+  (10.233.0.0/18): loopbacks 10.20.0.0/24, underlay 10.21.0.0/24.
+
+## the acceptance run
+  == 1. the four nodes are running ==
+    PASS  spine1 is running
+    PASS  spine2 is running
+    PASS  leaf1 is running
+    PASS  leaf2 is running
+  == 2. every node has a live bgpd ==
+    PASS  spine1 bgpd is running
+    PASS  spine2 bgpd is running
+    PASS  leaf1 bgpd is running
+    PASS  leaf2 bgpd is running
+  == 3. every expected eBGP session is Established ==
+    PASS  spine1 <-> 10.21.1.2 Established
+    PASS  spine1 <-> 10.21.2.2 Established
+    PASS  spine2 <-> 10.21.3.2 Established
+    PASS  spine2 <-> 10.21.4.2 Established
+    PASS  leaf1 <-> 10.21.1.1 Established
+    PASS  leaf1 <-> 10.21.3.1 Established
+    PASS  leaf2 <-> 10.21.2.1 Established
+    PASS  leaf2 <-> 10.21.4.1 Established
+  == 4. the received RIB matches the inventory (every other loopback, and only those) ==
+    PASS  spine1 learned 10.20.0.21/32
+    PASS  spine1 learned 10.20.0.22/32
+          spine1: Displayed 4 routes and 5 total paths
+    PASS  spine2 learned 10.20.0.21/32
+    PASS  spine2 learned 10.20.0.22/32
+          spine2: Displayed 4 routes and 7 total paths
+    PASS  leaf1 learned 10.20.0.11/32
+    PASS  leaf1 learned 10.20.0.12/32
+    PASS  leaf1 learned 10.20.0.22/32
+          leaf1: Displayed 4 routes and 7 total paths
+    PASS  leaf2 learned 10.20.0.11/32
+    PASS  leaf2 learned 10.20.0.12/32
+    PASS  leaf2 learned 10.20.0.21/32
+          leaf2: Displayed 4 routes and 5 total paths
+  == 5. the policy marker that has bitten this project twice ==
+    PASS  spine1 has 'no bgp ebgp-requires-policy'
+    PASS  spine2 has 'no bgp ebgp-requires-policy'
+    PASS  leaf1 has 'no bgp ebgp-requires-policy'
+    PASS  leaf2 has 'no bgp ebgp-requires-policy'
+  == 6. cross-leaf traffic on the data plane ==
+    PASS  leaf1 reaches leaf2's loopback (10.20.0.21 -> 10.20.0.22)
+  == 7. a link failure, and what recovery looks like ==
+    PASS  the session to spine2 went down (the failure is observable)
+    PASS  cross-leaf traffic recovered 1s after one uplink failed (the other spine carries it)
+          leaf1's route to leaf2 after the failure:
+              Known via "bgp", distance 20, metric 0, best
+              * 10.21.1.1, via Ethernet0, weight 1
+                10.21.3.1, via Ethernet4 inactive, weight 1
+  == 8. restoring the link restores the session ==
+    PASS  the session to spine2 came back and is Established
+    PASS  cross-leaf traffic works again after recovery
+  
+  fabric B: 35 passed, 0 failed
+
+## where the nodes are (own management network, not Fabric A's)
+  clab-fabricb-leaf1	docker-sonic-vs:latest	Up 6 minutes
+  clab-fabricb-leaf2	docker-sonic-vs:latest	Up 6 minutes
+  clab-fabricb-spine2	docker-sonic-vs:latest	Up 6 minutes
+  clab-fabricb-spine1	docker-sonic-vs:latest	Up 6 minutes
+
+## memory, measured rather than assumed
+  a SONiC VS node costs about 155 MB, so four nodes plus the profiles on this host fit in the
+  headroom that exists. Before measuring, this looked like it needed gigabytes per node and
+  would have been wrongly reported as RAM-blocked.
+  used 120579 MB, available 7933 MB
+
+## the three mechanisms this fabric had to get right
+  1. clab.name: eth1/eth2 on both ends of every link (inherited from Fabric A): without it netlab
+     renders the clab endpoint as the SONiC port name, no eth1 exists, and the session sits in
+     Connect with a working ping.
+  2. Its own management network. netlab hardcodes netlab_mgmt/192.168.121.0/24 for every lab and
+     offers no topology attribute to change it, so bin/fabric-b-up.sh rewrites those two facts in
+     netlab's generated clab.yml before deploying with containerlab.
+  3. A link failure is caused by shutting the SONiC port, not the container's veth: measured,
+     'ip link set eth2 down' leaves the session Established for 25s and beyond because syncd does
+     not see the veth's carrier, while 'ip link set Ethernet4 down' drops it to Idle in under 5s.

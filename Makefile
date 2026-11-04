@@ -175,6 +175,15 @@ nautobot-up: ## the same for the second inventory profile (Nautobot)
 peering-manager-up: ## the third profile: routing policy and peer data (Peering Manager)
 	./bin/deploy-peering-manager.sh
 
+fabric-b-up: ## Fabric B: two spines, two leaves, eBGP, its own management network
+	./bin/fabric-b-up.sh
+
+verify-fabric-b: ## Fabric B acceptance: sessions, RIB, cross-leaf traffic, a link failure and its recovery
+	./bin/verify-fabric-b.sh
+
+fabric-b-down: ## tear Fabric B down (its nodes are clab-fabricb-*)
+	containerlab destroy -t network/netlab/fabric-b/clab.yml --cleanup 2>&1 | tail -3
+
 netbox-inventory: ## derive the fabric inventory from NetBox, the source of truth, into artifacts/netbox/
 	./bin/netbox-inventory.sh
 

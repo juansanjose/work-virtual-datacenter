@@ -1,0 +1,91 @@
+# Fabric B: two spines, two leaves, eBGP underlay. The plan's multi-fabric acceptance (line 196):
+# expected peers establish, advertised routes match the inventory, cross-leaf traffic succeeds, and a
+# link failure produces observable recovery.
+#
+# Ranges deliberately do not collide with anything already running on this host:
+#   Fabric A          loopbacks 10.0.0.0/24, underlay 10.1.0.0/30
+#   the cluster       pods 10.233.64.0/18, cluster services 10.233.0.0/18
+#   Fabric B          loopbacks 10.20.0.0/24, underlay 10.21.0.0/24 carved into four /30s
+# and the ASNs are separate too (Fabric A is 65001/65002; this is 65100/65101 and 65201/65202).
+#
+# The two rules learned on Fabric A and applied here rather than rediscovered:
+#   * `clab.name: eth1` on both ends of every link. Without it netlab renders the clab endpoint as the
+#     SONiC interface name (`Ethernet0`), no eth1 exists in the container, and the session sits in
+#     Connect with a working ping forever.
+#   * deploy is two-stage (containers, wait for boot, then configuration), because netlab's generated
+#     initial config runs before SONiC has created the port netdevices and dies with
+#     `Cannot find device "Ethernet0"`.
+#
+# Deploy with:
+#   cd network/netlab/fabric-b && netlab up || true
+#   bin/netlab-wait-ready.sh fabric-b
+#   cd network/netlab/fabric-b && netlab initial
+# or `make fabric-b-up`, which does exactly that.
+
+provider: clab
+
+# Its own management network. netlab's default management network is shared by every lab it starts
+# (`netlab_mgmt`, 192.168.121.0/24), and Fabric A already occupies 192.168.121.101/102 on it -- a second
+# lab on the same bridge collides with
+#   "Node spine1: address 192.168.121.101 is already reserved in 192.168.121.0/24".
+mgmt:
+  network: fabricb_mgmt
+  ipv4: 192.168.122.0/24
+
+defaults.device: sonic
+
+module: [ bgp ]
+
+# No fabric-wide `bgp.as`: every node below states its own, so an eBGP session forms on every link
+# rather than an iBGP mesh inside one AS. (A bare `bgp: as:` here is rejected outright --
+# "IncorrectType in bgp: attribute 'bgp.as' must be a 4-octet AS number, found NoneType".)
+
+nodes:
+  spine1:
+    bgp.as: 65100
+    bgp.router_id: 10.20.0.11
+    loopback.ipv4: 10.20.0.11/32
+    config: [ operator-ssh ]
+  spine2:
+    bgp.as: 65101
+    bgp.router_id: 10.20.0.12
+    loopback.ipv4: 10.20.0.12/32
+    config: [ operator-ssh ]
+  leaf1:
+    bgp.as: 65201
+    bgp.router_id: 10.20.0.21
+    loopback.ipv4: 10.20.0.21/32
+    config: [ operator-ssh ]
+  leaf2:
+    bgp.as: 65202
+    bgp.router_id: 10.20.0.22
+    loopback.ipv4: 10.20.0.22/32
+    config: [ operator-ssh ]
+
+links:
+  # Four links: every leaf to every spine. The addressing below is what the inventory documents and
+  # what the verification checks against.
+  - spine1:
+      clab.name: eth1
+      ipv4: 10.21.1.1/30
+    leaf1:
+      clab.name: eth1
+      ipv4: 10.21.1.2/30
+  - spine1:
+      clab.name: eth2
+      ipv4: 10.21.2.1/30
+    leaf2:
+      clab.name: eth1
+      ipv4: 10.21.2.2/30
+  - spine2:
+      clab.name: eth1
+      ipv4: 10.21.3.1/30
+    leaf1:
+      clab.name: eth2
+      ipv4: 10.21.3.2/30
+  - spine2:
+      clab.name: eth2
+      ipv4: 10.21.4.1/30
+    leaf2:
+      clab.name: eth2
+      ipv4: 10.21.4.2/30

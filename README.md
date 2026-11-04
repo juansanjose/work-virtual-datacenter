@@ -21,6 +21,9 @@ the profiles this host can actually run, plus the evidence that they run.
 | `network/netlab/topology.yml` | the same fabric defined by netlab | **deployed and verified** (two-stage deploy, see below) |
 | `bin/sonic-pair-e2e.sh` | configures and asserts wire naming, port state, eBGP, RIB | passing (2 routes, 2 paths) |
 | `bin/verify-netlab-sonic-bgp.sh` | assertions for the netlab-owned fabric | passing (2 routes, 2 paths) |
+| `network/netlab/fabric-b/topology.yml` + `bin/fabric-b-up.sh` | Fabric B: two spines, two leaves, eBGP on every link, on its own management network | **deployed and configured** |
+| `bin/verify-fabric-b.sh` + `docs/fabric-b.md` | the plan's multi-fabric acceptance, and the three mechanisms it needed | **35/35 pass** |
+| `docs/evidence/fabric-b-acceptance.txt` | sessions, RIB, cross-leaf traffic, a port-down failure recovering in 1s | captured |
 | `bin/netlab-wait-ready.sh` | waits for control plane + daemons + port netdevs | required between the two deploy stages |
 | `bin/verify-frr-reference.sh` | FRR assertion: session **and** received RIB | passing (2 routes, 2 paths) |
 | `bin/verify-sonic-node.sh` | SONiC assertion: DBs, daemons, data ports, mgmt reachability | passing |

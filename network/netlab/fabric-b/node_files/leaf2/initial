@@ -1,0 +1,180 @@
+#!/bin/bash
+#
+# SONiC (containerlab, docker-sonic-vs) initial configuration.
+#
+# Adapted from the package 'sonic' (libvirt) device's initial/sonic.j2, with changes forced
+# by docker-sonic-vs's monolithic architecture (see sonic.yml for why):
+#  * vtysh runs directly in this container -- no 'docker exec bgp' indirection.
+#  * most FRR daemons ship disabled (=no in /etc/frr/daemons) and must be enabled here.
+#  * config_db VLANs (`Vlan<id>`) and PortChannels (`PortChannel<N>`) must be created BEFORE any
+#    SVI/aggregate is addressed. Those live in the vlan/lag module-init hooks
+#    (vlan|lag/sonic.initial.j2), pulled in below via extra_module_initial() at exactly this
+#    ordering point -- the same mechanism VyOS uses for its VLAN bridge setup.
+# This script is deployed with netlab's native "sh" config mode (inherited from the FRR parent
+# device): netlab bind-mounts it into the container as /etc/config/01-initial.sh and runs it with
+# 'docker exec', so it already executes *inside* the node container. No Ansible in the deployment
+# path. The 'config hostname' retry below is what makes that safe -- it blocks until config_db
+# answers, instead of assuming the container has finished booting.
+#
+# CONNECTION MODEL: what still goes through Ansible -- configuration collection, validation, and
+# the 'netlab config' custom-template reload -- stays on ansible_connection: docker, not
+# network_cli. network_cli was evaluated and is not usable here: it requires a cliconf plugin, and
+# the only SONiC cliconf shipped by Ansible (dellemc.enterprise_sonic) targets Dell's licensed
+# "Management Framework" CLI (sonic-cli/klish) on Dell PowerSwitch hardware -- docker-sonic-vs
+# has no such binary (verified: /etc/passwd has no admin user, no sonic-cli/klish anywhere in
+# the image; the only shell is bash, and 'config'/'show'/'vtysh' are plain CLI utilities, not a
+# paging network CLI a cliconf plugin can drive). This matches the rest of netlab: even the
+# in-tree 'frr' clab device and the libvirt 'sonic' device (which HAS a full sshd) push FRR
+# config as raw text over a generic command/shell task, never network_cli.
+#
+# We DO bootstrap sshd + an 'admin' user below (docker-sonic-vs ships /usr/sbin/sshd and host
+# keys, just never starts them, and has no login user) purely for operator SSH access parity
+# with the parent 'sonic' device (interactive login, 'netlab connect', ad-hoc troubleshooting) --
+# it is not part of the config-deployment path.
+set -e
+set -x
+#
+# Create bash profile script
+#
+cat <<'SCRIPT' >/root/.bash_profile
+#!/bin/bash
+#
+export PS1="\h(bash)# "
+echo "Use vtysh to connect to FRR daemon"
+echo
+SCRIPT
+
+#
+# Build hosts file
+#
+cat <<'HOSTS' >/etc/hosts
+#
+# Created by netlab (containerlab Linux host)
+#
+127.0.0.1	localhost
+::1	localhost ip6-localhost ip6-loopback
+fe00::0	ip6-localnet
+ff00::0	ip6-mcastprefix
+ff02::1	ip6-allnodes
+ff02::2	ip6-allrouters
+HOSTS
+#
+cat <<'SCRIPT' >/tmp/hosts
+#
+# Created by netlab initial
+#
+10.20.0.21 leaf1
+10.21.1.2 Ethernet0.leaf1
+10.21.3.2 Ethernet4.leaf1
+10.20.0.22 leaf2
+10.21.2.2 Ethernet0.leaf2
+10.21.4.2 Ethernet4.leaf2
+10.20.0.11 spine1
+10.21.1.1 Ethernet0.spine1
+10.21.2.1 Ethernet4.spine1
+10.20.0.12 spine2
+10.21.3.1 Ethernet0.spine2
+10.21.4.1 Ethernet4.spine2
+SCRIPT
+grep "Created by netlab" /etc/hosts || uniq /tmp/hosts >>/etc/hosts
+#
+# Try to set hostname through Redis, wait for up to 30 seconds to succeed
+#
+timeout 30 bash -c '
+  while ! config hostname leaf2; do
+    echo "Waiting for redis to start"
+    sleep 1
+  done
+'
+#
+# Enable sshd + an 'admin' user (idempotent) -- interactive access only, see note above.
+#
+id admin >/dev/null 2>&1 || useradd -m -s /bin/bash -G sudo admin
+echo 'admin:YourPaSsWoRd' | chpasswd
+if which sudo; then
+  echo 'admin ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/admin
+fi
+mkdir -p /run/sshd
+pgrep -x sshd >/dev/null || /usr/sbin/sshd
+#
+# Disable IPv6 (for IPv4-only interfaces) or SLAAC (if the device is a router)
+#
+config interface ipv6 disable use-link-local-only Ethernet0
+config interface ipv6 disable use-link-local-only Ethernet4
+# Create config_db PortChannels (lag) and VLANs (vlan) before any aggregate/SVI is addressed
+# below. These live in the per-module init hooks lag/vlan sonic.initial.j2 and are pulled
+# in here, at the correct ordering point, by netlab's extra_module_initial() macro.
+#
+
+#
+# Configure interfaces
+#
+if ip link|grep Loopback0; then
+  echo Loopback0 already exists
+else
+  config loopback add Loopback0
+fi
+if show ip interface|grep Loopback0|grep 10.20.0.22/32; then
+  echo 10.20.0.22/32 already configured on Loopback0
+else
+  config interface ip add Loopback0 10.20.0.22/32
+fi
+!
+if show ip interface|grep Ethernet0|grep 10.21.2.2/30; then
+  echo 10.21.2.2/30 already configured on Ethernet0
+else
+  config interface ip add Ethernet0 10.21.2.2/30
+fi
+ip link set Ethernet0 mtu 1500
+!
+if show ip interface|grep Ethernet4|grep 10.21.4.2/30; then
+  echo 10.21.4.2/30 already configured on Ethernet4
+else
+  config interface ip add Ethernet4 10.21.4.2/30
+fi
+ip link set Ethernet4 mtu 1500
+!
+#
+# docker-sonic-vs's intfmgrd/orchagent do not program routed-port IPs from CONFIG_DB onto the
+# kernel netdev (loopbacks work; routed ports do not), so BGP/OSPF over links can't come up
+# without this. Bring the data ports admin-up and mirror the CONFIG_DB INTERFACE IPs onto the
+# kernel netdev. Idempotent.
+#
+for p in $(redis-cli -n 4 keys "PORT|Ethernet*" 2>/dev/null | sed 's/PORT|//'); do
+  config interface startup "$p" >/dev/null 2>&1 || true
+done
+redis-cli -n 4 keys "INTERFACE|Ethernet*|*" 2>/dev/null | while IFS= read -r k; do
+  ifc=$(echo "$k" | cut -d'|' -f2); addr=$(echo "$k" | cut -d'|' -f3)
+  [ -n "$addr" ] && ip addr add "$addr" dev "$ifc" 2>/dev/null || true
+done
+#
+# Enable the FRR daemons needed by the configured modules (docker-sonic-vs ships most of them
+# disabled) and restart FRR once, only if something actually changed.
+#
+if grep -qE '^(bgpd)=no' /etc/frr/daemons; then
+  sed -i 's/^bgpd=no/bgpd=yes/' /etc/frr/daemons
+fi
+supervisorctl restart frr >/dev/null 2>&1 || service frr restart >/dev/null 2>&1 || true
+sleep 2
+#
+# And now let's configure the interfaces
+#
+cat >/tmp/netlab-initial.frr <<CONFIG
+hostname leaf2
+!
+!
+interface Loopback0
+ no shutdown
+!
+interface Ethernet0
+ no shutdown
+ description leaf2 -> spine1 [external]
+!
+interface Ethernet4
+ no shutdown
+ description leaf2 -> spine2 [external]
+!
+do write
+CONFIG
+vtysh -f /tmp/netlab-initial.frr
+exit 0
