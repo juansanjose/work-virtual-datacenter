@@ -1,0 +1,81 @@
+# The two inventory profiles compared (2026-11-04)
+
+Command:  make verify-inventory-agreement
+
+NetBox and Nautobot are seeded from the same fixture by two scripts, and both can now be read
+back as an inventory. This compares the two readings, and the last part is the point: the drill
+changes a value in one profile only and requires the comparison to notice.
+
+  == 1. both profiles yield an inventory ==
+    PASS  NetBox derived an inventory
+          revision netbox/20261104T183223+1bbe8ff98e87
+    PASS  Nautobot derived an inventory
+          revision nautobot/20261104T184417+1bbe8ff98e87
+  == 2. the two inventories are the same statement ==
+          0 difference(s)
+    PASS  the two profiles describe the same fabric, field for field
+  == 3. both render to the same artifacts, and to the committed ones ==
+          netbox   s1: same
+          netbox   s2: same
+          nautobot s1: same
+          nautobot s2: same
+    PASS  both profiles render the committed artifact hashes
+  == 4. positive control: make one profile disagree ==
+          changed s1:Ethernet0's description in Nautobot only
+    PASS  the comparison noticed: NetBox and Nautobot now disagree
+    PASS  the disagreement is the change that was made, not noise
+  == 5. the fabric itself was never touched ==
+    PASS  both devices' running configurations are unchanged: this drill compares inventories
+  == 6. putting it back restores agreement ==
+    PASS  the two profiles agree again
+    PASS  the fabric still matches its intended state
+  
+  inventory agreement: 9 passed, 0 failed
+
+## what each profile read (the snapshots)
+  netbox:
+    {
+      "api": "http://127.0.0.1:8080",
+      "counts": {
+        "addresses": 4,
+        "cables": 1,
+        "devices": 2,
+        "interfaces": 4,
+        "pools": 3
+      },
+      "fetched_at": "2026-11-04T18:46:28Z",
+      "inventory_sha256": "1bbe8ff98e8710337bb99f2083bd838a3f83e117c05d6998edc44d0436a32476",
+      "newest_object_change": "2026-11-04T18:32:23.866977Z",
+      "revision": "netbox/20261104T183223+1bbe8ff98e87",
+      "source": "netbox",
+      "written_path": "artifacts/netbox/inventory.json"
+    }
+  nautobot:
+    {
+      "api": "http://127.0.0.1:8080",
+      "counts": {
+        "devices": 2,
+        "interfaces": 6,
+        "pools": 3
+      },
+      "fetched_at": "2026-11-04T18:46:25Z",
+      "inventory_sha256": "1bbe8ff98e8710337bb99f2083bd838a3f83e117c05d6998edc44d0436a32476",
+      "newest_object_change": "2026-11-04T18:44:17.910462Z",
+      "revision": "nautobot/20261104T184417+1bbe8ff98e87",
+      "source": "nautobot",
+      "written_path": "artifacts/nautobot/inventory.json"
+    }
+
+## where the two profiles keep the same facts, differently
+  fabric-wide facts   NetBox: a config context attached to the site
+                      Nautobot: a JSON custom field on the location (its ConfigContext needs a
+                      non-null generic owner, which is a lot of machinery for four values)
+  per-device facts    NetBox: a JSON custom field on the device (4.7 removed local context data)
+                      Nautobot: the device's own local_config_context_data JSON field
+  management address  NetBox: the device's out-of-band address
+                      Nautobot: no oob_ip, so a mgmt_only interface carries it and primary_ip4
+                      points at it
+  peers               NetBox: the cable's terminations
+                      Nautobot: the interface's own cable_peer
+  The readers normalise all of that to one inventory shape, which is what makes 'the two profiles
+  agree' a meaningful statement instead of a comparison of two different models.

@@ -1,0 +1,14 @@
+{
+  "api": "http://127.0.0.1:8080",
+  "counts": {
+    "devices": 2,
+    "interfaces": 6,
+    "pools": 3
+  },
+  "fetched_at": "2026-11-04T18:46:25Z",
+  "inventory_sha256": "1bbe8ff98e8710337bb99f2083bd838a3f83e117c05d6998edc44d0436a32476",
+  "newest_object_change": "2026-11-04T18:44:17.910462Z",
+  "revision": "nautobot/20261104T184417+1bbe8ff98e87",
+  "source": "nautobot",
+  "written_path": "artifacts/nautobot/inventory.json"
+}

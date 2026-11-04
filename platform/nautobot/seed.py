@@ -36,7 +36,7 @@ from nautobot.dcim.models import (
     LocationType,
     Manufacturer,
 )
-from nautobot.extras.models import Role, Status
+from nautobot.extras.models import CustomField, Role, Status
 from nautobot.ipam.models import IPAddress, IPAddressToInterface, Prefix, RIR
 from nautobot.users.models import Token
 
@@ -92,6 +92,30 @@ lt, _ = LocationType.objects.get_or_create(name="Site", defaults={"nestable": Fa
 lt.content_types.add(site_ct)
 site, _ = make(Location, name=f"lab {fabric}", location_type=lt, status=status_for(Location))
 
+# The fabric-wide facts need a home in Nautobot too. Nautobot's ConfigContext would be the natural
+# one, but it requires a non-null generic `owner` (a GitRepository or similar), and inventing an owner
+# record to hold four key/value pairs is worse than using a JSON custom field on the location that
+# *is* the fabric. Both profiles therefore carry site-level JSON; the mechanisms differ and the reader
+# must not assume one.
+loc_ct = ContentType.objects.get_for_model(Location)
+facts_field, _ = make(CustomField, key="fabric_facts", label="Fabric facts",
+                      defaults={"type": "json",
+                                "description": "Fabric-wide facts and the metadata naming the fabric",
+                                "weight": 100, "required": False})
+if facts_field:
+    facts_field.content_types.add(loc_ct)
+if site is not None:
+    try:
+        site._custom_field_data["fabric_facts"] = {
+            "fabric": fabric,
+            "provider": inv.get("provider"),
+            "management": inv.get("management"),
+            "options": inv["options"],
+        }
+        site.save()
+    except Exception as exc:  # noqa: BLE001
+        problems.append(f"location custom fields: {type(exc).__name__}: {exc}")
+
 # --- device identity ------------------------------------------------------------------------------
 mfr, _ = make(Manufacturer, name="SONiC")
 dtype, _ = make(DeviceType, manufacturer=mfr, model="VS", defaults={"u_height": 1, "is_full_depth": False})
@@ -129,6 +153,19 @@ for node in inv["nodes"]:
                         "comments": f"{node['role']}, AS{node['asn']}, {node['container']}"})
     devices[node["name"]] = dev
 
+    # Per-device facts. Nautobot *does* have local config context data as a concrete JSON field on the
+    # device (NetBox 4.7 does not), so this is the same information as the NetBox profile keeps in a
+    # custom field, in the mechanism Nautobot actually provides. Nested under one key so the reader
+    # knows which data is the fabric's bookkeeping and which is a device's own context.
+    if dev is not None:
+        dev.local_config_context_data = {"fabric_facts": {
+            "asn": node["asn"],
+            "role": node["role"],
+            "container": node["container"],
+            "router_id": node["router_id"],
+        }}
+        dev.save()
+
     lo = node["loopback"]
     lo_if, _ = make(Interface, device=dev, name=lo["interface"],
                     defaults={"type": "virtual", "status": status_for(Interface, color="2196f3"),
@@ -142,8 +179,18 @@ for node in inv["nodes"]:
                                  "description": iface["description"]})
         ip(iface["ipv4"], port, iface["description"])
 
-    # The management address is outside this fabric's pools, so it is recorded as a device address.
-    ip(node["management_ipv4"], None, "management")
+    # The management address needs an interface to live on. Nautobot has no out-of-band address field
+    # (NetBox has oob_ip) and its primary_ip4 must belong to one of the device's own interfaces, so each
+    # device gets a management-only port carrying that address. `mgmt_only` is what marks it as not a
+    # fabric port, which is how the reader knows to exclude it from the interfaces the fabric uses --
+    # and why the two profiles can still produce the same inventory from different models.
+    mgmt_port, _ = make(Interface, device=dev, name="mgmt0",
+                        defaults={"type": "1000base-t", "status": status_for(Interface),
+                                  "enabled": True, "mgmt_only": True, "description": "management"})
+    mgmt_ip = ip(node["management_ipv4"], mgmt_port, "management")
+    if dev is not None and mgmt_ip is not None:
+        dev.primary_ip4 = mgmt_ip
+        dev.save()
 
 # --- the link -------------------------------------------------------------------------------------
 # Cable ends are rows in the join table (CableToCableTermination), one with cable_end A and one B.

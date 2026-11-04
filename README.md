@@ -78,6 +78,9 @@ the profiles this host can actually run, plus the evidence that they run.
 | `platform/nautobot/` + `bin/deploy-nautobot.sh` | the second inventory profile over the same fixture, in its own namespace | **deployed and verified** |
 | `platform/nautobot/{seed.py,verify-api.py}` + `docs/nautobot.md` | Nautobot 3.x seeded and read back, with the model differences from NetBox that cost the debug cycles | 5 API checks pass |
 | `docs/evidence/vdc-nautobot.txt` | the deploy/seed output, image digests, and the two failed attempts that preceded it | captured |
+| `platform/nautobot/to_inventory.py` + `bin/nautobot-inventory.sh` | the same inventory derived from the second profile, normalising the places the two databases differ | 0 differences from the fixture |
+| `bin/verify-inventory-agreement.sh` | the two profiles compared, with a positive control that makes them disagree on purpose | 9/9 pass |
+| `docs/evidence/vdc-inventory-agreement.txt` | both snapshots, the comparison, and where each profile keeps the same fact | captured |
 | `platform/k8s/slurm/nodeset-cpu.yaml` | a CPU worker pool so `srun` can run on the adopted Slurm | 2 nodes idle, a job ran |
 | `docs/evidence/vdc-slurm-cpu-job.txt` | the NodeSet's two mistakes, and the CPU job that meets phase 1A's acceptance | captured |
 | `bin/connect-fabric-to-cluster.sh` + `platform/systemd/vdc-fabric-routes.service` | the host-as-router path between the fabric and the cluster, installed as a unit | enabled; pod reaches both loopbacks, 0% loss |

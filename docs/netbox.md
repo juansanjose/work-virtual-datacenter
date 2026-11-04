@@ -143,6 +143,9 @@ that was not the one written.
 - **Nothing compares NetBox with Nautobot.** Both are seeded from the same fixture by two scripts
   (`docs/nautobot.md`), but no check asserts that they agree. The reader for Nautobot does not exist;
   a reconciliation would be the obvious next step.
+  **Update: this is now done.** `platform/nautobot/to_inventory.py` derives the same inventory from
+  Nautobot and `make verify-inventory-agreement` compares the two with a positive control that makes
+  them disagree on purpose (9 checks, `docs/evidence/vdc-inventory-agreement.txt`).
 - **The direction is still fixture -> NetBox.** `inventory/fabric-a.yaml` is what the repository
   commits and NetBox is seeded from it, so NetBox is a faithful mirror today rather than the place a
   human authors a change. Authoring in NetBox and generating the fixture for review is what would make

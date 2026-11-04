@@ -89,12 +89,48 @@ Two failed runs preceded the passing one, both recorded rather than tidied away:
    rollout and then execs into it dies with `command terminated with exit code 137`, because the pod
    was already terminating. The seed re-selects a ready pod at the moment it runs.
 
+## The same inventory, derived from Nautobot
+
+```bash
+make nautobot-inventory          # Nautobot API -> artifacts/nautobot/{inventory.json,snapshot.json}
+make verify-inventory-agreement  # compare the two profiles, with a positive control
+```
+
+`platform/nautobot/to_inventory.py` emits the same contract as its NetBox twin, and normalises the
+places where the two databases express the same fact differently:
+
+| fact | NetBox | Nautobot |
+|---|---|---|
+| fabric-wide facts | a config context attached to the site | a JSON custom field on the location (Nautobot's `ConfigContext` requires a non-null generic `owner`, which is a lot of machinery for four values) |
+| per-device facts | a JSON custom field (`fabric_facts`) on the device | the device's own `local_config_context_data`, nested under `fabric_facts` |
+| management address | the device's out-of-band address (`oob_ip`) | no `oob_ip`: a `mgmt_only` interface carries it and `primary_ip4` points at it |
+| peers | the cable's two terminations | the interface's own `cable_peer` |
+
+Normalising there is what makes "the two profiles agree" a meaningful statement rather than a
+comparison of two different models. The `mgmt_only` interface is also why the reader excludes it:
+a management port is not a fabric port, and counting it would invent a peer for it.
+
+**Verified** (`docs/evidence/vdc-inventory-agreement.txt`, 9 checks, 0 failures):
+
+1. both profiles derive an inventory (NetBox `netbox/20261104T183223+1bbe8ff98e87`, Nautobot
+   `nautobot/20261104T184417+1bbe8ff98e87`)
+2. the two inventories are the same statement: 0 differences, and the same sha256, because both
+   readers emit the same bytes
+3. each renders to the committed artifact hashes (s1 `80f720a6c5ab…`, s2 `cb6d08b0b78c…`)
+4. **positive control**: changing `s1:Ethernet0`'s description in Nautobot *only* makes the two
+   profiles disagree, and the disagreement is exactly that value
+5. both devices' running configurations are byte-identical throughout
+6. after the revert they agree again and the fabric still matches its intended state
+
 ## Not done
 
-- **Nothing compares the two profiles.** They are seeded from the same fixture by two scripts, but no
-  check asserts that NetBox and Nautobot agree. A reconciliation would be the obvious next step, and
-  until it exists the two can drift apart exactly as a wiki and a running fabric can.
-- **Neither is the drift baseline.** `vdc drift check` still compares devices against the rendered
-  intended state, not against either API.
+- **Both profiles are still downstream of the fixture.** `inventory/fabric-a.yaml` is what the
+  repository commits and both are seeded from it, so they are faithful mirrors rather than the place a
+  human authors a change. Authoring in one and generating the fixture from it is the step that would
+  change that, and it is not done.
+- **The intended-state install is wired for NetBox only** (`make render-from-netbox`). The
+  Nautobot-derived inventory renders to the same bytes, so the same command could take it, but that is
+  a claim rather than a wired path.
+- **Peering Manager**, which the plan keeps in scope for routing-policy and peer data, is not built.
 - **Nautobot's git data source** (reading `inventory/` straight out of this repository) is unused; the
   fixture is pushed in by the deploy script instead.

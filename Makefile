@@ -182,6 +182,12 @@ render-from-netbox: netbox-inventory ## install the intended state from NetBox r
 	/root/.venvs/netlab/bin/python network/ansible/render.py --inventory artifacts/netbox/inventory.json \
 		--out artifacts/netbox-render --intended-dir /srv/vdc/intended --install
 
+nautobot-inventory: ## derive the same inventory from the Nautobot profile, for comparison
+	./bin/nautobot-inventory.sh
+
+verify-inventory-agreement: ## prove the two profiles agree, with a positive control that makes them disagree
+	./bin/verify-inventory-agreement.sh
+
 gates: ## list the open compatibility/availability gates
 	@echo "Open gates (see docs/inventory.md + versions.yaml):"
 	@echo "  1. RAM: VMs 101/102 hold 96 GiB -> the large GPU stacks (Hedgehog/run:ai/NVCF) have no room; never granted permission to shrink them"
