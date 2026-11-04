@@ -11,6 +11,8 @@ the profiles this host can actually run, plus the evidence that they run.
 | Path | What it is | State |
 |---|---|---|
 | `PLAN.md` | consolidated plan (source of truth for scope) | imported 2026-11-04 |
+| `docs/plan-status.md` | **the digest**: each phase's real state, what is next, what is gated, and the known weaknesses | read this instead of `PLAN.md` |
+| `docs/operating-mode.md` | the standing rules for continuing without being asked: what is done unasked, what stops it, and how the checks stay honest | current |
 | `docs/inventory.md` | **verified** host/cluster/PCI/budget inventory | measured on servidor |
 | `docs/decisions.md` | governing decisions, including the ones the user set | current |
 | `inventory/lab.yaml` | machine-readable inventory (hosts, VMIDs, PCI, pools) | current |
