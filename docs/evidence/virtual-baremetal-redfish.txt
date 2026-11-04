@@ -1,0 +1,69 @@
+# Phase 5: the Redfish adapter over KubeVirt, and its acceptance (2026-11-04)
+
+Command: tests/acceptance/virtual-baremetal/redfish.sh      Result: 18 passed, 0 failed
+Service: platform/systemd/vdc-redfish.service, listening on :9100, credentials from
+         /srv/vdc/virtual-baremetal/redfish-credentials (never in the repository)
+
+## the run
+  
+  == 0. the endpoint is up and authenticates ==
+    PASS  vdc-redfish.service is running
+    PASS  without credentials: 401
+    PASS  with credentials: 200
+  
+  == 1. inventory comes from the guest, not from a cache ==
+    PASS  the system reports a UUID (dee89bfa-0e90-4e7c-b2c1-4752c7f724a7)
+    PASS  the system is bm-01 by name
+      current PowerState: Off
+  
+  == 2. a Redfish power-on changes the guest ==
+    response: {"Id": "bm-01", "PowerState": "On", "Status": {"Health": "OK"}}
+    PASS  the response reports PowerState On
+    PASS  an immediate re-read also reports On
+    PASS  KubeVirt agrees: the VMI is Running
+      VMI on node k8s-w2
+  
+  == 3. boot selection ==
+    PASS  a boot override to Hdd is accepted
+    PASS  the override is reported back (Hdd, Once)
+    PASS  PXE is refused with 501 rather than silently accepted
+  
+  == 4. actions this adapter does not implement say so ==
+    PASS  BIOS settings: 501
+    PASS  virtual media insert: 501
+  
+  == 5. identity survives a restart of the adapter ==
+    PASS  the UUID is unchanged after a restart (dee89bfa-0e90-4e7c-b2c1-4752c7f724a7)
+    PASS  the guest is still On after the adapter restarted
+  
+  == 6. power-off, and the guest really goes down ==
+    PASS  the response reports PowerState Off
+    PASS  a re-read reports Off
+    PASS  KubeVirt agrees: no VMI is left
+  
+  redfish acceptance: 18 passed, 0 failed
+
+## why this adapter exists at all
+  The evaluated candidates failed the contract: sushy-tools has no KubeVirt driver, and ksushy (inside
+  kcli) answered 204 to a power-on while the guest stayed Off. Plan item 4 covers exactly that case,
+  so the adapter is written here, over KubeVirt's own API, with three rules:
+    - every state-changing request is verified against the guest before it is answered; a failure is
+      a 500 naming the observed state, never a 204
+    - the system UUID is the VirtualMachine UID, so a restart of the adapter is not new hardware
+    - what is not implemented is refused by name (501) rather than accepted and ignored
+
+## what the tests pin (internal/redfish, 20 unit tests)
+  service: auth required, stable UUID across reads, reset reports the resulting state, a failed power
+    action is 500 with the reason, an unsupported ResetType is 400, a PXE boot override is 501 with an
+    explanation, unknown system is 404, unimplemented resources are 501
+  backend: power derived from a Running VMI, SetPower fails when the guest does not change, restart
+    requires a different instance UID, boot override sets the disk boot order and records the intent
+
+## two bugs the tests caught before a client could
+  1. BootOverride had no JSON tags, so a PATCH body decoded to empty strings and the override was
+     applied as a no-op that returned 200. The same class of lie as the 204 this adapter replaced.
+  2. the merge patch was sent as PatchType "merge" instead of types.MergePatchType; a real API server
+     rejects that, and the fake client did too, which is how it was found.
+
+## what is still not implemented, on purpose
+  PXE boot (no network boot loader), BIOS settings, virtual media. Each is refused with a message.

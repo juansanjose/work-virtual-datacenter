@@ -59,20 +59,39 @@ What killed it:
 
 The evidence is in `docs/evidence/virtual-baremetal-kubevirt.txt`.
 
-## What this means for the next step
+## The adapter, and what it proves
 
-Plan item 4 covers exactly this case: *if no maintained backend meets the contract, implement a minimal
-adapter to KubeVirt's API and clearly document unsupported Redfish actions.*
+`internal/redfish` serves Redfish over KubeVirt's own API; `platform/systemd/vdc-redfish.service` runs it on
+`:9100` with credentials from the Proxmox pool. Three rules, each a direct answer to a way the evaluated
+implementations failed:
 
-So the next piece is a small Redfish service in Go, in this repository, that:
+1. **Every state-changing request is verified before it is answered.** `SetPower` patches `runStrategy` and
+   then waits for the guest to reach the requested state; if it does not, the HTTP answer is a 500 naming the
+   state it observed. A 204 that hides a failure is the ksushy failure.
+2. **The system UUID is the VirtualMachine's UID**, so restarting the adapter is not new hardware.
+3. **What is not implemented is refused by name**, 501 with a message: PXE boot, BIOS settings, virtual media.
+   Boot selection is implemented as the disk boot order, which is what KubeVirt actually has.
 
-- serves `/redfish/v1`, `/redfish/v1/Systems`, `/redfish/v1/Systems/<id>` with inventory that comes from
-  the KubeVirt API, not from a cache that can drift
-- answers `ComputerSystem.Reset` by calling KubeVirt's own `start`/`stop`/`restart` subresources, and
-  **verifies the guest changed** before answering, because that verification is the thing ksushy lacked
-- enforces authentication, and documents which Redfish actions it does not implement (virtual media,
-  BIOS settings, boot-source override beyond disk order) rather than pretending
-- keeps a stable identity for each host, so a restart of the adapter does not look like new hardware
+`tests/acceptance/virtual-baremetal/redfish.sh`, **18 checks, 0 failures**
+(`docs/evidence/virtual-baremetal-redfish.txt`):
 
-That last point is the acceptance criterion the plan sets for the adapter, and it is the one ksushy would
-have passed: identity is stable, power is not.
+| claim | evidence |
+|---|---|
+| authenticated inventory | 401 without credentials, 200 with; `bm-01` with a UUID and `PowerState` |
+| a Redfish power-on changes the guest | response `PowerState: On`, immediate re-read `On`, and **KubeVirt agrees: VMI Running** |
+| boot selection | override to `Hdd` accepted and reported back; `Pxe` refused with 501 rather than silently ignored |
+| unimplemented actions say so | BIOS 501, virtual media insert 501 |
+| identity survives a restart | the UUID is identical after `systemctl restart`, and the guest is still On |
+| power-off | response `Off`, re-read `Off`, **no VMI left** |
+
+Twenty unit tests pin the same properties with fakes, including the one that matters most: a power action that
+did not take effect returns 500, never 200. They also caught two bugs before a client could: `BootOverride`
+without JSON tags (a PATCH decoded to empty strings and "succeeded"), and a merge patch sent as `"merge"`
+instead of `types.MergePatchType`, which a real API server rejects.
+
+## What is next in this phase
+
+The host lifecycle the plan specifies (`discovered -> provisioning -> validating -> ready -> draining ->
+repairing -> ready`, with quarantine and decommission branches, persistent state, versioned transitions and
+health checks that gate readiness). The adapter gives that model something real to drive: it can power a host
+on, verify it came up, and take it down again.

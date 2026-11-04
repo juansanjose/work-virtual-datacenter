@@ -19,6 +19,7 @@ behind it.
 | 3 | Inventory and configuration generation | `bin/verify-render.sh` 11/11, `inventory/fabric-a.yaml` drives the artifacts |
 | 3 | Inventory as a source of truth (NetBox, Nautobot over one fixture) | `bin/verify-netbox-source.sh` 8/8, `bin/verify-inventory-agreement.sh` 9/9 |
 | 4 | Go rollout engine, Temporal, NATS, drift, react, quarantine, lease, reconcile | 70+ Go tests, `bin/verify-lease.sh` 19/19, `bin/verify-deploy.sh` 18/18 |
+| 5 (partly) | A Redfish adapter over KubeVirt: verified power actions, stable identity, 501 for what it does not implement | `tests/acceptance/virtual-baremetal/redfish.sh` 18/18, `docs/evidence/virtual-baremetal-redfish.txt` |
 | 5 (partly) | KubeVirt v1.9.1 on nested virtualization, one booting guest, and the Redfish evaluation: ksushy is not usable (silent no-op power actions) | `docs/evidence/virtual-baremetal-kubevirt.txt`, `docs/virtual-baremetal.md` |
 | 10 (partly) | Fabric B: two spines, two leaves, eBGP | `bin/verify-fabric-b.sh` 35/35 |
 | 12, use case 1 | Exoscale network change: NetBox to verified peer | `bin/netbox-routing-policy-drill.sh` 12/12 |
@@ -32,16 +33,11 @@ behind it.
 
 ## Next, in order (none of these need a decision from the user)
 
-1. **Phase 5, the Redfish adapter.** KubeVirt v1.9.1 is deployed with a booting guest, and the Redfish
-   evaluation concluded that no maintained backend works here: ksushy returns 204 while changing nothing
-   (kcli's replace hits a resourceVersion conflict and reports success). Plan item 4 applies, so the next
-   step is a minimal Redfish service in Go over KubeVirt's own API, verifying each power action before
-   answering.
-2. **Phase 5, the host lifecycle model.** discovered -> provisioning -> validating -> ready -> draining ->
+1. **Phase 5, the host lifecycle model.** discovered -> provisioning -> validating -> ready -> draining ->
    repairing -> ready, with quarantine and decommission branches, persistent state and versioned
    transitions, and health checks that gate readiness.
-3. **Phase 5A/5B**, the NVIDIA Infra Controller and BRAVE profiles, once the adapter exists.
-4. **Phase 7, Lustre.** Redfish against a real KubeVirt guest (`ksushy`), then the
+2. **Phase 5A/5B**, the NVIDIA Infra Controller and BRAVE profiles, once the lifecycle model exists.
+3. **Phase 7, Lustre.** Redfish against a real KubeVirt guest (`ksushy`), then the
    NVIDIA Infra Controller and BRAVE profiles. Heavy: KubeVirt on the adopted cluster is a real change
    to a cluster that is in use (see the standing rules in `docs/operating-mode.md`).
  HPE CSI with static provisioning over a pre-created filesystem. The host has

@@ -1,0 +1,20 @@
+[Unit]
+Description=Redfish endpoint over KubeVirt guests (Phase 5)
+Documentation=file:///root/work/virtual-datacenter/docs/virtual-baremetal.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+Environment=KUBECONFIG=/root/kube/existing-cluster.conf
+WorkingDirectory=/root/work/virtual-datacenter
+# Credentials come from the Proxmox pool, never from this repository: a BMC password in git is a password in
+# every clone and every backup.
+ExecStart=/root/work/virtual-datacenter/bin/vdc redfish serve -namespace virtual-baremetal -listen :9100 -credentials /srv/vdc/virtual-baremetal/redfish-credentials -power-timeout 120s
+Restart=always
+RestartSec=10
+StandardOutput=append:/srv/vdc/virtual-baremetal/redfish.log
+StandardError=append:/srv/vdc/virtual-baremetal/redfish.log
+
+[Install]
+WantedBy=multi-user.target

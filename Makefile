@@ -221,6 +221,12 @@ acceptance-inference-latency: ## a declared p95 objective, measured and enforced
 acceptance-inference-failure: ## deletion mid-failure, a failed teardown, and a live CRD upgrade (13 checks, fast)
 	tests/acceptance/inference-capacity/failure-and-upgrade.sh
 
+acceptance-redfish: ## Phase 5: a Redfish request changes the guest, and the endpoint does not lie (18 checks)
+	tests/acceptance/virtual-baremetal/redfish.sh
+
+redfish-up: ## run the Redfish endpoint from the working tree (the systemd unit runs the same binary)
+	./bin/vdc redfish serve -namespace virtual-baremetal -listen :9100 -credentials /srv/vdc/virtual-baremetal/redfish-credentials
+
 inference-up: ## deploy vLLM on the T4, prove inference, kill the worker, prove it comes back
 	./bin/inference-backend-up.sh
 
