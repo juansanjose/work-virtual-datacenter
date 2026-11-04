@@ -44,3 +44,5 @@ artifacts/**/.lastmod
 .env.*
 !env.example
 artifacts/netbox-render/
+__pycache__/
+*.pyc
