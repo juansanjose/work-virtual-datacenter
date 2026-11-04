@@ -1,0 +1,132 @@
+# Dispositions for the stopped labs on servidor.
+#
+# Phase 1B asks for one disposition per old asset before anything is deleted. Nothing here is
+# executed yet: the plan keeps retirement until after the replacement exercises work, because an
+# offline VM is not evidence that its disks, snapshots or kubeconfigs are disposable.
+#
+# Inventory method: `qm config` and `qm listsnapshot` on servidor (read-only). All seven VMs are
+# stopped; none has a snapshot beyond "current"; every disk is a thin volume on the `lab-ssd` pool.
+# Owners: the labs were built by this project (kube-ovn lab and DRA/KubeVirt lab); no external owner.
+#
+# Dispositions used: adopt | migrate | repurpose | archive | delete-after-validation.
+# Unclassified assets are left untouched; all seven below are classified.
+
+assets:
+  - id: 110
+    name: kovn-cp1
+    state: stopped
+    role: "kube-ovn lab control plane"
+    disposition: archive
+    reason: >
+      The kube-ovn lab's cluster state (kubeconfig, CNI configuration) is the source for the
+      kube-ovn adoption work. The repository /root/work/kube-ovn already holds the configuration;
+      this VM is the fallback if a specific setting cannot be recovered from git. Keep the disk
+      until the adopted cluster's CNI baseline is documented and a replacement exercise passes.
+    disk: "lab-ssd:vm-110-disk-0 (30G, thin, discard=on)"
+    cloudinit: "lab-ssd:vm-110-cloudinit"
+    snapshots: none
+    dependencies: "kubeconfig /root/.kube/kovn-lab.yaml points at 192.168.1.110:6443 (unreachable while stopped)"
+    replacement: "docs/migration.md + the adopted cluster's documented CNI baseline"
+    backup_location: "none yet — archive the disk before any delete"
+    validation_required_before_delete: true
+
+  - id: 111
+    name: kovn-w1
+    state: stopped
+    role: "kube-ovn lab worker"
+    disposition: archive
+    reason: >
+      Worker state is reproducible from the lab definition; no unique data identified. Kept with
+      110 so the lab can be started as a unit if recovery requires it.
+    disk: "lab-ssd:vm-111-disk-0 (30G, thin, discard=on)"
+    cloudinit: "lab-ssd:vm-111-cloudinit"
+    snapshots: none
+    dependencies: "part of the kube-ovn lab (with 110, 112, 113)"
+    replacement: "reproducible from inventory/lab.yaml"
+    backup_location: "none yet — archive the disk before any delete"
+    validation_required_before_delete: true
+
+  - id: 112
+    name: kovn-w2
+    state: stopped
+    role: "kube-ovn lab worker"
+    disposition: archive
+    reason: "Same as 111: reproducible worker, kept so the kube-ovn lab can be started as a unit."
+    disk: "lab-ssd:vm-112-disk-0 (30G, thin, discard=on)"
+    cloudinit: "lab-ssd:vm-112-cloudinit"
+    snapshots: none
+    dependencies: "part of the kube-ovn lab (with 110, 111, 113)"
+    replacement: "reproducible from inventory/lab.yaml"
+    backup_location: "none yet — archive the disk before any delete"
+    validation_required_before_delete: true
+
+  - id: 113
+    name: kovn-tor
+    state: stopped
+    role: "FRR ToR router for the kube-ovn lab"
+    disposition: archive
+    reason: >
+      This is the only old asset with a role not covered by the primary cluster: an FRR router
+      exercising the lab's underlay. The BGP/EVPN exercises in the plan use the netlab fabric
+      instead. Keep it until the netlab fabric's equivalent exercise is verified; then it is a
+      delete-after-validation candidate.
+    disk: "lab-ssd:vm-113-disk-0 (10G, thin, discard=on)"
+    cloudinit: "lab-ssd:vm-113-cloudinit"
+    snapshots: none
+    dependencies: "kube-ovn lab router; no running dependency"
+    replacement: "network/netlab topology (Phase 2)"
+    backup_location: "none yet — archive the disk before any delete"
+    validation_required_before_delete: true
+
+  - id: 120
+    name: kd-cp1
+    state: stopped
+    role: "DRA/KubeVirt lab control plane"
+    disposition: migrate
+    reason: >
+      The DRA/KubeVirt experiments are already carried forward in
+      /root/work/ideas/infiniband/experiments/dra-k8s/ (scripts, results, remote access method).
+      The lab's unique value is the experiment record, not the running VM. Migrate the record into
+      this repository's docs/evidence, then this VM is delete-after-validation.
+    disk: "lab-ssd:vm-120-disk-0 (30G, thin, discard=on)"
+    cloudinit: "lab-ssd:vm-120-cloudinit"
+    snapshots: none
+    dependencies: "kubeconfig /root/.kube/kd-lab.yaml points at 192.168.1.120:6443 (unreachable while stopped)"
+    replacement: "ideas/infiniband/experiments/dra-k8s/ + this repo's evidence"
+    backup_location: "none yet — archive the disk before any delete"
+    validation_required_before_delete: true
+
+  - id: 121
+    name: kd-w1
+    state: stopped
+    role: "DRA/KubeVirt lab worker (claims hostpci 0000:19:00.1)"
+    disposition: migrate
+    reason: >
+      Same as 120, plus a passthrough claim on 0000:19:00.1. The passthrough matters for the GPU
+      work: confirm the device is not needed by the primary cluster's T4 path before releasing it.
+    disk: "lab-ssd:vm-121-disk-0 (30G, thin, discard=on)"
+    cloudinit: "lab-ssd:vm-121-cloudinit"
+    snapshots: none
+    dependencies: "hostpci 0000:19:00.1; part of the DRA/KubeVirt lab"
+    replacement: "ideas/infiniband/experiments/dra-k8s/ + this repo's evidence"
+    backup_location: "none yet — archive the disk before any delete"
+    validation_required_before_delete: true
+
+  - id: 122
+    name: kd-w2
+    state: stopped
+    role: "DRA/KubeVirt lab worker"
+    disposition: migrate
+    reason: "Same as 120: experiment record migrates; the VM is delete-after-validation."
+    disk: "lab-ssd:vm-122-disk-0 (30G, thin, discard=on)"
+    cloudinit: "lab-ssd:vm-122-cloudinit"
+    snapshots: none
+    dependencies: "part of the DRA/KubeVirt lab (with 120, 121)"
+    replacement: "ideas/infiniband/experiments/dra-k8s/ + this repo's evidence"
+    backup_location: "none yet — archive the disk before any delete"
+    validation_required_before_delete: true
+
+# Assets deliberately NOT classified here:
+#   - VMs 100/101/102 (k8s-cp1/w1/w2): the adopted primary cluster. Not retirement candidates.
+#   - ideas/infiniband/experiments/dra-k8s/: source material to migrate FROM, not to delete.
+#   - The Slurm/Temporal/NATS state under /srv/vdc and the Slurm PVC on the Proxmox pool: live.
