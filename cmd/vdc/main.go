@@ -89,6 +89,8 @@ func run(args []string) int {
 		return driftCmd(args[1:])
 	case "change-from-artifact":
 		return changeFromArtifactCmd(args[1:])
+	case "session":
+		return sessionCmd(args[1:])
 	case "help", "-h", "--help":
 		usage()
 		return exitOK

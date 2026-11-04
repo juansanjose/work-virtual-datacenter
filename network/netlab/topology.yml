@@ -36,12 +36,22 @@ bgp:
   as: 65000
 
 nodes:
+  # `config:` is netlab's node attribute for custom configuration templates. This one is the
+  # difference between "the operator account exists" and "the operator account can drive FRR":
+  # docker-sonic-vs ships no sudo, so group membership is the only way in. See operator-ssh.j2 for
+  # the measured detail.
+  #
+  # Applying it: measured on 2026-11-04, `netlab initial` SKIPS the config stage on a lab that is
+  # already deployed (admin's groups came back unchanged), while `netlab config operator-ssh`
+  # applies it. The Makefile's netlab-up target therefore runs that command explicitly.
   s1:
     bgp.as: 65001
     bgp.router_id: 10.0.0.1
+    config: [ operator-ssh ]
   s2:
     bgp.as: 65002
     bgp.router_id: 10.0.0.2
+    config: [ operator-ssh ]
 
 links:
   # The wire, not the port. WITHOUT this override netlab renders the clab endpoint

@@ -120,6 +120,16 @@ network:
       - "WorkflowIDReusePolicy REJECT_DUPLICATE did NOT return WorkflowExecutionAlreadyStarted for an already-handled workflow id: the client returned a handle bound to the FIRST execution, so a duplicate printed as 'started' while nothing ran. Call DescribeWorkflowExecution when the caller must know."
       - "workflow.Context is not context.Context: workflow code takes workflow.Context, activities take context.Context, and one cannot be passed for the other."
       - "client.Options uses HostPort, not Host."
+  netmiko:
+    version: "4.8.0"
+    wheel_sha256: "b4875b36604bcc7a72339f3b4d3091ce545ce0b4629f77f7844413b1c380d0e6"
+    verified: true
+    how: "wheel downloaded from files.pythonhosted.org and the hash checked against PyPI's own published digest before installing into /root/.venvs/netlab"
+    resolved_with: "paramiko 5.1.0 (transitive; the rest is resolved by pip)"
+    gotchas:
+      - "the SONiC container's SSH session is a bash shell, so the device type is linux: no cliconf plugin exists for docker-sonic-vs"
+      - "a plan is one shell line tens of commands long, so Netmiko's echo check can never match it: writes use cmd_verify=False and the re-read afterwards is the evidence"
+      - "the operator account needs the frrvty group (the group on the FRR daemon sockets) and frr (to silence permission warnings): see network/netlab/operator-ssh.j2"
   nats_go_client:
     module: "github.com/nats-io/nats.go v1.55.0"
     verified: true

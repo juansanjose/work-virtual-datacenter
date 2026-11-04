@@ -1,0 +1,116 @@
+# The Python device adapter: SSH transport, a Go plan, and two implementations that must agree
+
+Run 2026-11-04 on servidor. Raw proof-script output, plus the SSH foundation this needed.
+
+What is proven here:
+
+1. A real SSH path to the fabric exists, as a netlab step and not hand surgery: the node template
+   network/netlab/operator-ssh.j2 gives the operator account the group memberships it needs, and
+   the raw log shows the before/after (two permission failures on a vtysh call, then a real BGP
+   summary).
+2. The adapter reads both devices over SSH: running configuration, BGP sessions parsed into
+   structured JSON, and a snapshot it can write to a file.
+3. The Python and Go implementations agree where they genuinely overlap -- the comparison rule --
+   on the same devices, from two different transports (Go reads through `docker exec`, which is
+   netlab's own path for this device; Python reads through sshd). The log shows identical
+   difference lists, line for line, including both removals.
+4. The plan is not duplicated: the adapter asks the Go driver for it (`vdc session`), and the log
+   shows the plans are byte-identical (27 commands, two of them computed removals).
+5. The Python write path converges a real device over SSH, and the Go implementation then agrees
+   that the device is converged.
+
+Three things the fabric taught while building this:
+
+- The operator account could log in but not drive FRR: `vtysh` answered
+  `% Can't open configuration file /etc/frr/vtysh.conf due to 'Permission denied'` and
+  `Exiting: failed to connect to any daemons. Hint: ... try running me as a privileged user!`.
+  netlab's SONiC bootstrap creates the user, sets a password and starts sshd, but the image ships
+  no sudo, so group membership (frrvty, then frr as well to silence the warnings) is the only way
+  in. That is now a declarative step.
+- Applying a plan is one shell line tens of commands long, so Netmiko's command-echo check can
+  never match it. Measured: a ReadTimeout on a 25-command session that had in fact been applied.
+  Writes run with cmd_verify=False and the evidence is the re-read afterwards.
+- A greedy parser reported `RIB entries 3, using 384 bytes of memory` as a BGP peer. The parser
+  now requires the numeric V column, and the proof script checks the parsed state against the Go
+  implementation's.
+
+And one honest note on the proof script itself: its first version compared two difference lists
+that were both EMPTY, because the differ lines are indented and the grep was anchored. It reported
+PASS. The check now requires non-empty output before it can pass, because a comparison of nothing
+proves nothing.
+
+## Raw log
+
+
+=== 1. the SSH transport reads the devices at all ===
+  PASS  s1: a running configuration came back over SSH (35 lines)
+  PASS  s2: a running configuration came back over SSH (35 lines)
+
+=== 2. both implementations agree when the devices are converged ===
+  PASS  go=silent, python=clean
+
+=== 3. both report the SAME drift, line for line, when a device drifts ===
+  PASS  both exit 2 (drift)
+  PASS  identical difference lists (2 line(s)):
+        unexpected: ip route 10.1.0.0/30 Null0
+        unexpected: network 10.1.0.0/30
+
+=== 4. the adapter's plan is the Go driver's plan (plumbing, not a second algorithm) ===
+  PASS  identical plans (27 commands, 5 removals)
+        7:no bgp ebgp-requires-policy
+        8:no bgp default ipv4-unicast
+        17:no neighbor 10.1.0.1 send-community extended
+        20:no ip route 10.1.0.0/30 Null0
+        25:no network 10.1.0.0/30
+
+=== 5. the Python write path converges a real device over SSH ===
+        s2: applied 27 command(s); the device now matches /srv/vdc/intended/s2.conf
+  PASS  the adapter applied the plan and re-read the device clean
+  PASS  the Go implementation agrees the device is converged
+  PASS  the stray lines are gone from the device itself
+
+=== 6. both implementations see the same BGP sessions ===
+  PASS  s1: python says Established, go says ok
+
+python adapter: 10 passed, 0 failed
+
+=== the SSH foundation, as a netlab step rather than hand surgery ===
+--- before (the state a redeploy leaves without the step):
+    s1 admin groups: admin sudo
+    permission failures: 2
+--- apply the node template the netlab way:
+Warning: cli: Lab topology source file /root/work/virtual-datacenter/network/netlab/topology.yml has been modified
+[CREATED] s1: operator-ssh
+[CREATED] s2: operator-ssh
+--- after:
+    s1 admin groups: admin sudo frrvty frr
+    BGP router identifier 10.0.0.1, local AS number 65001 VRF default vrf-id 0
+
+=== 1. the SSH transport reads the devices at all ===
+  PASS  s1: a running configuration came back over SSH (35 lines)
+  PASS  s2: a running configuration came back over SSH (35 lines)
+
+=== 2. both implementations agree when the devices are converged ===
+  PASS  go=silent, python=clean
+
+=== 3. both report the SAME drift, line for line, when a device drifts ===
+  PASS  both exit 2 (drift)
+  PASS  identical difference lists (2 line(s)):
+        unexpected: ip route 10.1.0.0/30 Null0
+        unexpected: network 10.1.0.0/30
+
+=== 4. the adapter's plan is the Go driver's plan (plumbing, not a second algorithm) ===
+  PASS  identical plans (27 commands; 2 of them are computed removals)
+        20:no ip route 10.1.0.0/30 Null0
+        25:no network 10.1.0.0/30
+
+=== 5. the Python write path converges a real device over SSH ===
+        s2: applied 27 command(s); the device now matches /srv/vdc/intended/s2.conf
+  PASS  the adapter applied the plan and re-read the device clean
+  PASS  the Go implementation agrees the device is converged
+  PASS  the stray lines are gone from the device itself
+
+=== 6. both implementations see the same BGP sessions ===
+  PASS  s1: python says Established, go says ok
+
+python adapter: 10 passed, 0 failed

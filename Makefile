@@ -45,7 +45,13 @@ netlab-up: ## deploy the netlab-owned SONiC fabric, two-stage (containers, then 
 	cd network/netlab && $(NETLAB) up || true
 	./bin/netlab-wait-ready.sh
 	cd network/netlab && $(NETLAB) initial
+	cd network/netlab && $(NETLAB) config operator-ssh   # operator SSH access; see the comment below
 	./bin/verify-netlab-sonic-bgp.sh netlab
+# Why the explicit 'netlab config operator-ssh' step: the nodes carry `config: [ operator-ssh ]`,
+# which records the intent in the topology, but measured on 2026-11-04 'netlab initial' skipped the
+# config stage on an already-deployed lab (admin's groups came back unchanged) while
+# 'netlab config operator-ssh' applied it. Without this step a redeploy leaves an operator account
+# that exists and cannot drive vtysh -- exactly the state this template was written to fix.
 
 fabric-redeploy: netlab-down netlab-up ## the ONLY supported way to restart a SONiC node
 # Why this exists instead of a stop/start target: measured on 2026-11-04, a stopped and
@@ -132,6 +138,9 @@ render-check: ## exit 2 if the artifacts are stale relative to the inventory
 
 verify-render: ## prove determinism, validation, diffs and that the render matches the fabric
 	./bin/verify-render.sh
+
+verify-python: ## prove the Python device adapter reaches the devices and agrees with the Go side
+	./bin/verify-python-adapter.sh
 
 change-from-artifact: build ## generate a change file from the rendered artifact manifest
 	./bin/vdc change-from-artifact --manifest artifacts/fabric-a/manifest.json

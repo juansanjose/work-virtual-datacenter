@@ -97,6 +97,22 @@ truth, `network/ansible/templates/frr.conf.j2` is the only writer of configurati
 the rendered config is what `vdc drift check` compares the devices against. Exit `3` means
 the inventory is invalid and nothing was rendered at all.
 
+## The Python device adapter (SSH)
+
+```bash
+PY=/root/.venvs/netlab/bin/python
+make verify-python                                   # 10 checks, incl. cross-implementation
+$PY network/ansible/device_ops.py read --device s1 --command "show bgp summary"
+$PY network/ansible/device_ops.py verify --device s1 --intended /srv/vdc/intended/s1.conf
+$PY network/ansible/device_ops.py snapshot --device s1 --out /tmp/s1.conf
+```
+
+It needs the operator account to be able to drive FRR, which is a netlab step rather than a
+given: `netlab config operator-ssh` (run from `network/netlab`, and part of `make netlab-up`).
+Without it, SSH login succeeds and every vtysh call fails with a permission error. Details and the
+transport facts are in `docs/python-adapter.md`; the password comes from `VDC_SSH_PASSWORD` or from
+the lab's generated netlab state, never from this repository.
+
 ## The event path
 
 ```bash

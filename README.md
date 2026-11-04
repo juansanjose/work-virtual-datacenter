@@ -54,6 +54,10 @@ the profiles this host can actually run, plus the evidence that they run.
 | `docs/evidence/vdc-artifact-change.txt` | tamper refusals, a real prefix deployed and verified at the peer, replay refusal, the additive limitation | captured |
 | `internal/devices/reconcile.go` | the family and safe-negation rules, and the session that converges a device in both directions | 7 unit tests + live |
 | `docs/evidence/vdc-reconcile.txt` | the artifact withdrawing a prefix, a changed value overwritten rather than negated, and the `Unknown command` failure that found the missing context | captured |
+| `network/ansible/device_ops.py` | the Python device adapter: SSH transport, snapshots, parsing, comparison, apply/restore | 10 checks + live |
+| `network/netlab/operator-ssh.j2` | the netlab step that makes the operator account able to drive FRR over SSH | live |
+| `docs/python-adapter.md` | what the adapter owns, what it deliberately does not, and the transport facts | current |
+| `docs/evidence/vdc-python-adapter.txt` | the SSH before/after, the cross-implementation agreement, and the Python write path converging a device | captured |
 | `docs/evidence/vdc-reaction-remediation.txt` | drift repaired, remediation quarantined after bounded attempts, duplicate reaction refused | captured |
 | `recovered/`, `docs/recovery.md` | config read out of the five stopped lab VMs (no VM started) | done |
 | `bin/inspect-stopped-vm-disk.sh` | zfs snapshot + read-only clone inspection helper | done |
