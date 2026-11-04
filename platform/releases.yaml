@@ -1,0 +1,70 @@
+# Release identities for the adopted cluster.
+#
+# Every release below was already running when this project adopted the cluster. These records exist
+# so later phases *update* them instead of installing a second copy: Helm identifies a release by
+# (name, namespace), and installing the same chart under a new name is how a cluster ends up with two
+# GPU Operators fighting over the same node.
+#
+# Captured with `helm list -A`, `helm -n <ns> get values <rel>`. The desired configuration lives beside
+# this file (platform/<project>/values.yaml); secrets are never copied, only referenced.
+
+releases:
+  - project: gpu-operator
+    release: gpu-operator-1782691915
+    namespace: gpu-operator
+    chart: gpu-operator-v26.3.3
+    appVersion: v26.3.3
+    revision: 2
+    status: deployed
+    user_values: none            # chart defaults; see platform/gpu-operator/values.yaml
+    notes: >
+      The release name carries a suffix, so an install using the chart's default name would create a
+      SECOND operator rather than upgrade this one. Always target this name and namespace.
+    verify: >
+      kubectl -n gpu-operator get pods; nvidia-cuda-validator Completed on the GPU node;
+      kubectl get node <gpu-node> -o jsonpath='{.status.allocatable.nvidia\.com/gpu}'
+
+  - project: cert-manager
+    release: cert-manager
+    namespace: cert-manager
+    chart: cert-manager-v1.21.3
+    appVersion: v1.21.3
+    revision: 1
+    status: deployed
+    user_values: platform/cert-manager/values.yaml
+    verify: "kubectl -n cert-manager get pods; kubectl get clusterissuer"
+
+  - project: slurm-operator
+    release: slurm-operator
+    namespace: slinky
+    chart: slurm-operator-1.2.4
+    appVersion: 1.2.4
+    revision: 1
+    status: deployed
+    user_values: platform/slurm-operator/values.yaml
+    verify: "kubectl -n slinky get pods"
+
+  - project: slurm
+    release: slurm
+    namespace: slurm
+    chart: slurm-1.2.4
+    appVersion: "26.05"
+    revision: 1
+    status: deployed
+    user_values: platform/slurm/values.yaml
+    notes: >
+      Installed expecting a GPU (gres AutoDetect=nvml, an nvidia.com/gpu limit) and pinned to
+      k8s-w2, which has no GPU in this cluster: the T4 is on k8s-w1. Recorded as found; changing it
+      is a deliberate act, not an adoption detail.
+    verify: "kubectl -n slurm get pods; kubectl -n slurm get nodesets.slinky.slurm.net; sinfo"
+
+  - project: nfs-provisioner
+    release: nfs-provisioner
+    namespace: nfs-provisioner
+    chart: nfs-subdir-external-provisioner-4.0.18
+    appVersion: 4.0.2
+    revision: 1
+    status: deployed
+    user_values: platform/k8s/storage/nfs-provisioner-values.yaml
+    notes: Added by this project (it did not exist in the adopted baseline). See docs/storage.md.
+    verify: "make verify-storage"

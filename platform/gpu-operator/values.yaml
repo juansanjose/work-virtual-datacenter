@@ -1,0 +1,12 @@
+# gpu-operator, as adopted. Captured with `helm -n gpu-operator get values gpu-operator-1782691915`.
+#
+# User-supplied values: NONE. The release runs entirely on chart defaults (563 lines of defaults),
+# which is worth stating explicitly: any change made later needs a full values file, because there is
+# no partial user configuration to `--reuse-values` from.
+#
+# Update it with the existing release identity, never a fresh install:
+#   helm upgrade gpu-operator-1782691915 nvidia/gpu-operator -n gpu-operator \
+#     --version v26.3.3 -f platform/gpu-operator/values.yaml
+#
+# Everything is at defaults. Add only the values that must differ, with the reason beside each.
+{}

@@ -34,6 +34,12 @@ pinned in `versions.yaml`.
 The first four were running before this project adopted the cluster. The fifth is the storage layer
 this project added; it did not exist in the adopted baseline.
 
+Machine-readable release identities (name, namespace, chart, revision, verification command) live in
+`platform/releases.yaml`, and each adopted release's captured values are beside it under
+`platform/<project>/values.yaml`. Use those identities to `helm upgrade` an existing release: the
+GPU Operator's release name carries a suffix, so an install with the chart's default name would create
+a second operator instead of upgrading the running one.
+
 ## Stopped labs (VM-level, see `inventory/retirement.yaml`)
 
 | Lab | VMs | State | Unique data | Adoption method | Retirement status |

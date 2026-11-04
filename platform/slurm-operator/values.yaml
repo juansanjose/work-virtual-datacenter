@@ -1,0 +1,8 @@
+# slurm-operator (Slinky), as adopted. Captured with `helm -n slinky get values slurm-operator`.
+#
+# Update with the existing identity:
+#   helm upgrade slurm-operator oci://ghcr.io/slinkyproject/charts/slurm-operator \
+#     -n slinky --version 1.2.4 -f platform/slurm-operator/values.yaml
+
+crds:
+  enabled: true

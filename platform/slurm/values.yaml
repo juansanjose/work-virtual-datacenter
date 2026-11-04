@@ -1,0 +1,25 @@
+# slurm, as adopted. Captured with `helm -n slurm get values slurm`.
+#
+# Update with the existing identity:
+#   helm upgrade slurm oci://ghcr.io/slinkyproject/charts/slurm \
+#     -n slurm --version 1.2.4 -f platform/slurm/values.yaml
+#
+# Recorded as found. Two of these deserve a second look before anything GPU-shaped is deployed:
+#
+#   - `gres.conf: AutoDetect=nvml` and `resources.limits.nvidia.com/gpu: 1` say the install expected a
+#     GPU.
+#   - `nodeSelector: kubernetes.io/hostname: k8s-w2` pins it to the worker that has NO GPU in this
+#     cluster (the T4 is on k8s-w1).
+#
+# So the adopted Slurm was GPU-intentioned but placed on a CPU-only node, and it had no compute nodes
+# at all until a NodeSet was added. Changing either value is a deliberate act: re-pointing the selector
+# at k8s-w1 would put Slurm into the same device the inference work wants.
+accounting:
+  enabled: false
+gres:
+  conf: AutoDetect=nvml
+nodeSelector:
+  kubernetes.io/hostname: k8s-w2
+resources:
+  limits:
+    nvidia.com/gpu: 1

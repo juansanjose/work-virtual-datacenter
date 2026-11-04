@@ -1,0 +1,10 @@
+# cert-manager, as adopted. Captured with `helm -n cert-manager get values cert-manager`.
+#
+# Update with the existing identity:
+#   helm upgrade cert-manager jetstack/cert-manager -n cert-manager \
+#     --version v1.21.3 -f platform/cert-manager/values.yaml
+
+# The CRDs are managed by the release rather than applied by hand. Keep it that way: a hand-applied
+# CRD set and a Helm-managed one diverge silently on the next upgrade.
+crds:
+  enabled: true
