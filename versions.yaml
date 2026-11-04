@@ -212,7 +212,13 @@ cluster_storage:
   gotcha: "a loopback mount (127.0.0.1:/srv/k8s) is refused with 'access denied by server' because loopback is not in the exported subnet; mount through the host's LAN address"
 
 inventory_source_of_truth:
-  choice: "NetBox; the plan's second (Nautobot) profile over the same fixture is not built"
+  choice: "two profiles over one fixture: NetBox and Nautobot, each in its own namespace, deployed independently"
+  nautobot: "networktocode/nautobot:3.2.8 (sha256:7818c7a0d0a9ca3eeb5af4e379f432653dceabcd9ccf654dea4458b547a6f6f9)"
+  nautobot_entrypoint: "./bin/deploy-nautobot.sh [--seed]; the image runs post_upgrade (migrations) then check --deploy, and refuses to serve if the check fails"
+  nautobot_secrets: "/srv/vdc/nautobot/{db-password,secret-key,admin-password,api-token}; the entrypoint refuses to create the superuser without NAUTOBOT_SUPERUSER_API_TOKEN"
+  nautobot_storage: "the same treatment as NetBox: Postgres on the default proxmox-nfs class, /srv/k8s/nautobot-data-postgres-0-pvc-*"
+  nautobot_verified: "2026-11-04: 5 API counts pass (devices 2, interfaces 4, ip-addresses 6, prefixes 3, locations 1) plus the cable label; docs/evidence/vdc-nautobot.txt"
+  nautobot_differs: "Nautobot 3.x moves Role to extras (with content types), replaces Site with LocationType/Location, requires a Status that carries content types, attaches IPs through ipam.IPAddressToInterface, stores cable ends in dcim.CableToCableTermination rows with cable_end A/B, gives Device no description field, and has no ASN model"
   netbox: "netboxcommunity/netbox:v4.7.4-5.1.1 (sha256:69cd72d0b0e4928a90940a7011954aaa7060c75fddd8dc6cea2f19407bae45b1)"
   postgres: "postgres:17-alpine (sha256:266d3c257594e195b309ae9d1805e54c788f1d7b375f56bf6c367aac6c917e7b)"
   redis: "redis:7-alpine (sha256:8da19c7399dca900c6822a1cf30f9d2285585e2c4b457ff4095b0f4500054d3f)"

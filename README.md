@@ -69,9 +69,12 @@ the profiles this host can actually run, plus the evidence that they run.
 | `docs/evidence/vdc-deploy-entry.txt` | every refusal path, a real deployment, an idempotent replay, and the manifest-tamper hole it found | captured |
 | `docs/demos/exoscale-network-change.md` | use case 1's walkthrough, written against these artifacts rather than invented | current |
 | `docs/evidence/vdc-reaction-remediation.txt` | drift repaired, remediation quarantined after bounded attempts, duplicate reaction refused | captured |
-| `platform/netbox/` + `bin/deploy-netbox.sh` | NetBox in the adopted cluster: the inventory as a queryable source of truth, database on the Proxmox pool | **deployed and verified** |
+| `platform/netbox/` + `bin/deploy-netbox.sh` | NetBox in the adopted cluster: the inventory as a queryable source of truth (profile 1 of 2), database on the Proxmox pool | **deployed and verified** |
 | `platform/netbox/{seed.py,verify-api.py}` + `docs/netbox.md` | the fixture loaded from `inventory/fabric-a.yaml` and read back over the REST API | 7 API checks pass |
 | `docs/evidence/vdc-netbox.txt` | the deploy/seed output, image digests, and the pool directory behind the database | captured |
+| `platform/nautobot/` + `bin/deploy-nautobot.sh` | the second inventory profile over the same fixture, in its own namespace | **deployed and verified** |
+| `platform/nautobot/{seed.py,verify-api.py}` + `docs/nautobot.md` | Nautobot 3.x seeded and read back, with the model differences from NetBox that cost the debug cycles | 5 API checks pass |
+| `docs/evidence/vdc-nautobot.txt` | the deploy/seed output, image digests, and the two failed attempts that preceded it | captured |
 | `platform/k8s/slurm/nodeset-cpu.yaml` | a CPU worker pool so `srun` can run on the adopted Slurm | 2 nodes idle, a job ran |
 | `docs/evidence/vdc-slurm-cpu-job.txt` | the NodeSet's two mistakes, and the CPU job that meets phase 1A's acceptance | captured |
 | `bin/connect-fabric-to-cluster.sh` + `platform/systemd/vdc-fabric-routes.service` | the host-as-router path between the fabric and the cluster, installed as a unit | enabled; pod reaches both loopbacks, 0% loss |

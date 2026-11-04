@@ -169,6 +169,9 @@ drift-check: build ## compare running vs intended; publish drift events if any
 netbox-up: ## deploy NetBox and load inventory/fabric-a.yaml into it, then read it back over the API
 	./bin/deploy-netbox.sh --seed
 
+nautobot-up: ## the same for the second inventory profile (Nautobot)
+	./bin/deploy-nautobot.sh --seed
+
 gates: ## list the open compatibility/availability gates
 	@echo "Open gates (see docs/inventory.md + versions.yaml):"
 	@echo "  1. RAM: VMs 101/102 hold 96 GiB -> the large GPU stacks (Hedgehog/run:ai/NVCF) have no room; never granted permission to shrink them"

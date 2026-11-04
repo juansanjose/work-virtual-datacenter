@@ -1,0 +1,220 @@
+# Nautobot: the plan's second, separately selectable inventory profile, over the same fixture data as
+# NetBox (inventory/fabric-a.yaml). Its own namespace so the two can be deployed, torn down and
+# compared independently -- that is the point of a profile.
+#
+# The image runs `nautobot-server post_upgrade` (migrations) and then `check --deploy` on start, and
+# refuses to serve if that check fails, so the environment below has to be complete rather than
+# nearly complete (SECRET_KEY of at least 50 characters, ALLOWED_HOSTS set, DEBUG off).
+#
+# Secrets are NOT here: bin/deploy-nautobot.sh generates a Secret named `nautobot-secrets` with keys
+# `db-password`, `secret-key`, `admin-password` on first run and reuses it afterwards.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: nautobot
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+  namespace: nautobot
+spec:
+  selector:
+    app: nautobot-postgres
+  ports:
+    - port: 5432
+      targetPort: 5432
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: postgres
+  namespace: nautobot
+spec:
+  serviceName: postgres
+  replicas: 1
+  selector:
+    matchLabels:
+      app: nautobot-postgres
+  template:
+    metadata:
+      labels:
+        app: nautobot-postgres
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:17-alpine
+          env:
+            - name: POSTGRES_DB
+              value: nautobot
+            - name: POSTGRES_USER
+              value: nautobot
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: nautobot-secrets
+                  key: db-password
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+          ports:
+            - containerPort: 5432
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+          readinessProbe:
+            exec:
+              command: ["pg_isready", "-U", "nautobot"]
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        storageClassName: proxmox-nfs
+        resources:
+          requests:
+            storage: 2Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: redis
+  namespace: nautobot
+spec:
+  selector:
+    app: nautobot-redis
+  ports:
+    - port: 6379
+      targetPort: 6379
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: redis
+  namespace: nautobot
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: nautobot-redis
+  template:
+    metadata:
+      labels:
+        app: nautobot-redis
+    spec:
+      containers:
+        - name: redis
+          image: redis:7-alpine
+          ports:
+            - containerPort: 6379
+          readinessProbe:
+            exec:
+              command: ["redis-cli", "ping"]
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: nautobot
+  namespace: nautobot
+spec:
+  selector:
+    app: nautobot
+  ports:
+    - name: http
+      port: 80
+      targetPort: 8080
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: nautobot
+  namespace: nautobot
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: nautobot
+  template:
+    metadata:
+      labels:
+        app: nautobot
+    spec:
+      containers:
+        - name: nautobot
+          image: networktocode/nautobot:3.2.8
+          env:
+            - name: NAUTOBOT_DB_HOST
+              value: postgres
+            - name: NAUTOBOT_DB_PORT
+              value: "5432"
+            - name: NAUTOBOT_DB_NAME
+              value: nautobot
+            - name: NAUTOBOT_DB_USER
+              value: nautobot
+            - name: NAUTOBOT_DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: nautobot-secrets
+                  key: db-password
+            - name: NAUTOBOT_REDIS_HOST
+              value: redis
+            # Nautobot's variables are prefixed, so the Service-injected REDIS_PORT that breaks NetBox
+            # (`REDIS_PORT=tcp://ip:port`) cannot collide here -- but set explicitly anyway, because a
+            # reader should not have to know which names Kubernetes hijacks.
+            - name: NAUTOBOT_REDIS_PORT
+              value: "6379"
+            - name: NAUTOBOT_SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: nautobot-secrets
+                  key: secret-key
+            - name: NAUTOBOT_ALLOWED_HOSTS
+              value: "*"
+            - name: NAUTOBOT_CREATE_SUPERUSER
+              value: "true"
+            - name: NAUTOBOT_SUPERUSER_NAME
+              value: admin
+            - name: NAUTOBOT_SUPERUSER_EMAIL
+              value: admin@lab.invalid
+            - name: NAUTOBOT_SUPERUSER_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: nautobot-secrets
+                  key: admin-password
+            # The entrypoint refuses to create the superuser without also being given its API token:
+            # "NAUTOBOT_SUPERUSER_API_TOKEN is required to be defined when creating superuser".
+            - name: NAUTOBOT_SUPERUSER_API_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: nautobot-secrets
+                  key: api-token
+            # The entrypoint retries the DB for this many seconds before giving up; migrations on a
+            # cold Postgres take longer than the 30s default.
+            - name: MAX_DB_WAIT_TIME
+              value: "300"
+          ports:
+            - containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /login/
+              port: 8080
+            initialDelaySeconds: 60
+            periodSeconds: 15
+            failureThreshold: 30
+          resources:
+            requests:
+              cpu: 250m
+              memory: 512Mi
+            limits:
+              memory: 2Gi
