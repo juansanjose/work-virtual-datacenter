@@ -1,0 +1,37 @@
+# The fabric, reachable from a pod (Phase 2 connection)
+
+Run 2026-11-04 on servidor. Raw output of bin/connect-fabric-to-cluster.sh (installs both
+halves of the path, then proves it with a pod) and of the boot-time unit.
+
+## Install + verify
+
+host 192.168.1.36 is the router between vmbr0 and the fabric's management bridge
+  s1: loopback 10.0.0.1/32 behind management 192.168.121.101
+  s2: loopback 10.0.0.2/32 behind management 192.168.121.102
+host routes: each fabric loopback to the node that owns it
+  10.0.0.1/32 via 192.168.121.101
+  10.0.0.2/32 via 192.168.121.102
+node routes: the fabric summary via the host
+  192.168.1.60: 10.0.0.0/24 via 192.168.1.36
+  192.168.1.61: 10.0.0.0/24 via 192.168.1.36
+  192.168.1.62: 10.0.0.0/24 via 192.168.1.36
+verify: a pod on the cluster reaching the fabric
+  PASS  a pod reached s1's loopback 10.0.0.1
+  PASS  a pod reached s2's loopback 10.0.0.2
+
+fabric-to-cluster link: OK
+
+## Boot-time unit
+
+enabled
+active
+
+## The routes as they stand
+
+$ ip route | grep 10.0.0
+10.0.0.1 via 192.168.121.101 dev br-bbebb6757296 
+10.0.0.2 via 192.168.121.102 dev br-bbebb6757296 
+
+$ ip route get 10.0.0.2
+10.0.0.2 via 192.168.121.102 dev br-bbebb6757296 src 192.168.121.1 uid 0 
+    cache 
