@@ -28,6 +28,13 @@ network/netlab/netlab.lock
 # Go build output
 bin/vdc
 
+# The renderer's last-modification marker is a filesystem hint for make-style callers,
+# not an artifact: a timestamp inside the artifact tree would break the determinism the
+# pipeline is built on, so it is kept out of it. The rendered configs and their manifest
+# ARE tracked: a rendered configuration is the reviewable artifact, and diffing it in a
+# PR is the point.
+artifacts/**/.lastmod
+
 # lab state that must be regenerated, not archived
 *.tfstate
 *.tfstate.*

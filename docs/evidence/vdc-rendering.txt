@@ -1,0 +1,232 @@
+# Rendering: inventory -> validated -> artifact -> intended state -> device
+
+Run 2026-11-04 on servidor. Raw output of the proof script and of the change loop, plus
+the two failures this drill found in my own tooling.
+
+What is proven here:
+
+1. Determinism. Two renders of the same inventory into different directories are
+   byte-identical, so a diff between two artifact trees is a diff of intent rather than
+   of environment or time. Two runs are compared file by file (4 files: two configs, the
+   manifest, and the last-modification marker).
+2. Validation. Invalid addressing exits 3, names the field and the violated pool, names
+   the link mismatch, and renders nothing at all. A mistake in the address plan cannot
+   reach a device.
+3. Diffs. Changing one line in the inventory changes exactly one line in exactly one
+   artifact; the other device's artifact is untouched.
+4. Staleness. `--check` exits 0 when the artifacts match the inventory and 2 when they
+   are stale, without writing anything.
+5. Faithfulness. The rendered configuration matches what the devices are actually
+   running, judged by the device's own significance rule: `vdc drift check` reports no
+   drift with the rendered artifacts installed as intended state. A template that only
+   looked plausible would fail here.
+6. The loop. A change in the inventory becomes a rendered artifact, then intended state,
+   then a drift finding, then an applied configuration, then a clean check: the device's
+   running configuration ends up carrying the inventory's value, verified with
+   `show running-config` on the device itself, and reverting the inventory runs the same
+   loop in the other direction.
+
+Two failures found in my own tooling, both fixed:
+
+- The manifest recorded the ABSOLUTE artifact path, so two renders into different
+  directories produced different manifests. Determinism is the basis for treating an
+  artifact diff as an intent diff, so the manifest now records the path within the
+  artifact tree.
+- `make build` does not restart the worker, and the worker owns the comparison rule used
+  to verify a restore. A stale worker reported six FRR-owned lines as "unexpected",
+  treated a successful restore as failed, and quarantined a healthy device after three
+  attempts. Both this environment and the proof script now build and restart together
+  (`make deploy-worker`).
+
+One design gap found, fixed with an explicit operator path:
+
+- The drift event's dedupe key is derived from the observation, and a periodic check that
+  keeps seeing the same drift publishes one event rather than one per run. After an
+  operator clears a quarantine the device is still drifting identically, so the event is
+  deduplicated against the one that already failed and the automatic path cannot restart
+  the remediation. `vdc remediate --device X` is that way through; `vdc quarantine clear`
+  now says so.
+
+## Raw log 1: the proof script
+
+
+=== 0. build the CLI and restart the worker the device checks use ===
+  PASS  bin/vdc rebuilt and vdc-worker restarted
+
+=== 1. determinism: the same inventory renders byte-identical artifacts ===
+  PASS  two renders are identical (4 files)
+
+=== 2. invalid addressing must fail, name the field, and render nothing ===
+  PASS  exited 3 (invalid)
+  PASS  named the pool violation
+  PASS  named the link mismatch
+  PASS  rendered nothing
+
+=== 3. a change in the inventory appears as a change in the artifact ===
+  PASS  exactly one line changed:
+        5c5
+        <  description s1 -> s2 [external]
+        ---
+        >  description s1 -> s2 [drill]
+  PASS  the other device's artifact is untouched
+
+=== 4. --check reports staleness instead of writing ===
+  PASS  --check on fresh artifacts exits 0
+  PASS  --check on stale artifacts exits 2
+
+=== 5. the rendered configuration IS the running fabric ===
+        s1: artifact up to date (artifacts/fabric-a/s1.conf)
+        s2: artifact up to date (artifacts/fabric-a/s2.conf)
+        s1: intended state already matches (/srv/vdc/intended/s1.conf)
+        s2: intended state already matches (/srv/vdc/intended/s2.conf)
+  PASS  vdc drift check reports no drift against the rendered configuration
+
+rendering: 11 passed, 0 failed
+
+## Raw log 2: the change loop (inventory -> render -> drift -> apply), including
+## the failures that forced the fixes above
+
+############ the rendering loop, with a worker that has the current rule ############
+
+=== A. converge: the device carries [core], the source of truth says [external] ===
+s1 drifted:
+  missing: description s1 -> s2 [external]
+  unexpected: description s1 -> s2 [core]
+published drift event for s1 (stream sequence 19, dedupe key drift:s1:5c8d469cc599)
+drift check exit=2 (2 = drift, as expected)
+reacting to vdc.drift.detected as durable consumer "vdc-remediator" (attempts<=3, cooldown=3s)
+handled 0 event(s)
+react exit=0
+s1 drifted:
+  missing: description s1 -> s2 [external]
+  unexpected: description s1 -> s2 [core]
+drift check exit=2
+ description s1 -> s2 [core]
+
+=== B. forward: change s2 in the inventory only ===
+s1: artifact up to date (artifacts/fabric-a/s1.conf)
+s2: artifact is stale (artifacts/fabric-a/s2.conf)
+    --- on disk
+    +++ rendered
+    @@ -2,7 +2,7 @@
+     hostname s2
+     !
+     interface Ethernet0
+    - description s2 -> s1 [external]
+    + description s2 -> s1 [core]
+     exit
+     !
+     router bgp 65002
+manifest written (artifacts/fabric-a/manifest.json, revision 26620c7+ab341e41efde)
+s1: intended state already matches (/srv/vdc/intended/s1.conf)
+s2: intended state updated (/srv/vdc/intended/s2.conf)
+--- what uses the old state notices: the rendered artifact IS the intended state
+s1 drifted:
+  missing: description s1 -> s2 [external]
+  unexpected: description s1 -> s2 [core]
+s2 drifted:
+  missing: description s2 -> s1 [core]
+  unexpected: description s2 -> s1 [external]
+published drift event for s1 (stream sequence 19, dedupe key drift:s1:5c8d469cc599)
+published drift event for s2 (stream sequence 20, dedupe key drift:s2:5739e0f35fa5)
+drift check exit=2
+reacting to vdc.drift.detected as durable consumer "vdc-remediator" (attempts<=3, cooldown=3s)
+s2: started vdc-remediation:s2:2b8735d6e479 run 01a1a654-b32c-7289-afae-f3ae182fa22d
+handled 1 event(s)
+s2: outcome=repaired attempts=1
+  - restored the intended configuration on attempt 1
+react exit=0
+s1 drifted:
+  missing: description s1 -> s2 [external]
+  unexpected: description s1 -> s2 [core]
+drift check exit=2
+ description s2 -> s1 [core]
+
+=== C. revert the inventory: the same loop runs the other way ===
+manifest written (artifacts/fabric-a/manifest.json, revision 26620c7+536f31682ed6)
+s1: intended state already matches (/srv/vdc/intended/s1.conf)
+s2: intended state updated (/srv/vdc/intended/s2.conf)
+drift published (exit 2)
+reacting to vdc.drift.detected as durable consumer "vdc-remediator" (attempts<=3, cooldown=3s)
+s2: started vdc-remediation:s2:38aeb0441f49 run 01a1a654-b8f6-78b6-8410-9c4e69a32e6b
+handled 1 event(s)
+s2: outcome=repaired attempts=1
+  - restored the intended configuration on attempt 1
+react exit=0
+s1 drifted:
+  missing: description s1 -> s2 [external]
+  unexpected: description s1 -> s2 [core]
+final drift check exit=2 (0 = devices match the inventory)
+
+=== D. nothing was quarantined, and the fabric is intact ===
+no devices quarantined
+  session  peer=10.1.0.2         state=Established  rcvd=1    sent=2    ok
+  rib      2 routes and 2 total paths
+  session  peer=10.1.0.1         state=Established  rcvd=1    sent=2    ok
+  rib      2 routes and 2 total paths
+
+=== E. the inventory is back to what is committed ===
+ inventory/fabric-a.yaml | 61 ++++++++++++++++++++++++++++++++++++++++++++-----
+ 1 file changed, 55 insertions(+), 6 deletions(-)
+ M Makefile
+ M internal/devices/sonic.go
+ M inventory/fabric-a.yaml
+?? artifacts/
+?? bin/verify-render.sh
+?? internal/devices/significance_test.go
+?? network/ansible/
+
+=== F. the gap this drill found: a cleared quarantine cannot be restarted by the event path ===
+(the same observation deduplicates against the event that already failed)
+--- the operator path added for exactly this:
+vdc - virtual datacenter CLI
+
+usage:
+  vdc fabric status [--inventory FILE]
+  vdc verify        --change FILE [--inventory FILE]
+  vdc rollout       --change FILE [--inventory FILE] [--canary DEVICE]
+                    [--dry-run] [--json] [--max-retries N]
+
+  # durable orchestration (Temporal). The worker owns the device drivers; submit
+  # starts the change as a workflow whose ID is the change ID, so a replayed
+  # submit returns the earlier execution's outcome instead of a second rollout.
+  vdc worker        [--inventory FILE] [--address HOST:PORT] [--task-queue Q]
+  vdc submit        --change FILE [--inventory FILE] [--canary DEVICE]
+                    [--verify-window DUR] [--timeout DUR]
+
+exit codes: 0 ok, 1 error, 2 verification failed, 3 change failed validation
+remediate exit=1
+
+=== G. final state: every device matches the source of truth ===
+s1 drifted:
+  missing: description s1 -> s2 [external]
+  unexpected: description s1 -> s2 [core]
+drift check exit=2
+ description s1 -> s2 [core]
+ description s2 -> s1 [external]
+  session  peer=10.1.0.2         state=Established  rcvd=1    sent=2    ok
+  rib      2 routes and 2 total paths
+  session  peer=10.1.0.1         state=Established  rcvd=1    sent=2    ok
+  rib      2 routes and 2 total paths
+no devices quarantined
+
+=== F. the gap this drill found: a cleared quarantine cannot be restarted by the event path ===
+--- the operator path added for exactly this:
+s1: remediating 2 difference(s):
+  missing: description s1 -> s2 [external]
+  unexpected: description s1 -> s2 [core]
+started vdc-remediation:s1:37846fbcb745 run 01a1a655-eecb-712a-8ec1-5742a3913bed
+outcome=repaired attempts=1
+  - restored the intended configuration on attempt 1
+remediate exit=0
+
+=== G. final state: every device matches the source of truth ===
+no drift: running configuration matches intended on every inventory node
+drift check exit=0
+ description s1 -> s2 [external]
+ description s2 -> s1 [external]
+  session  peer=10.1.0.2         state=Established  rcvd=1    sent=2    ok
+  rib      2 routes and 2 total paths
+  session  peer=10.1.0.1         state=Established  rcvd=1    sent=2    ok
+  rib      2 routes and 2 total paths
+no devices quarantined

@@ -190,11 +190,38 @@ func configDiff(want, got string) string {
 // the vtysh banner is stripped first. One implementation on purpose -- the restore
 // verification and the drift check must not disagree about what "the same
 // configuration" means.
+//
+// FRR's own header and scope lines are skipped too. They describe the installed
+// build rather than configuration this repository manages, so counting them would
+// make an FRR version bump look like a configuration change, and would make a
+// configuration rendered from the inventory differ from the running configuration
+// forever:
+//
+//	frr version ... / frr defaults ...
+//	zebra nexthop-group keep ...
+//	service integrated-vtysh-config
+//	ip nht resolve-via-default / ipv6 nht resolve-via-default
+func isFRROwned(t string) bool {
+	for _, p := range []string{
+		"frr version ",
+		"frr defaults ",
+		"zebra nexthop-group keep ",
+		"service integrated-vtysh-config",
+		"ip nht resolve-via-default",
+		"ipv6 nht resolve-via-default",
+	} {
+		if strings.HasPrefix(t, p) {
+			return true
+		}
+	}
+	return false
+}
+
 func SignificantLines(cfg string) []string {
 	var out []string
 	for _, l := range strings.Split(StripVtyshBanner(cfg), "\n") {
 		t := strings.TrimSpace(l)
-		if t == "" || t == "!" || t == "end" {
+		if t == "" || t == "!" || t == "end" || isFRROwned(t) {
 			continue
 		}
 		out = append(out, t)

@@ -1,21 +1,70 @@
+# Fabric A - the source of truth for the netlab-owned SONiC fabric.
+#
+# Every value here was read off the running fabric (see docs/inventory.md for the
+# commands and docs/evidence/ for the raw output), not invented: the link is
+# 10.1.0.0/30, the /32s are the per-device loopbacks the fabric originates, and the
+# container names are what containerlab actually created.
+#
+# This file drives two things: the rollout path resolves device names here (nothing
+# may invent a device or an address), and network/ansible/render.py renders each
+# device's configuration from it. The renderer validates the address plan before it
+# renders, so a mistake in the plan below fails before it reaches a device.
+
 fabric: fabric-a
 provider: netlab          # netlab defines the topology; containerlab is the provider
-management: docker-exec   # the path this fabric was verified with (the container ships no sshd)
+management: docker-exec   # the path this fabric was verified with
+
+# The address plan. Ranges are validated for overlap and every device address below
+# is validated against its pool, so "documented" and "enforced" cannot drift apart.
+pools:
+  management: 192.168.121.0/24   # containerlab's management network
+  underlay: 10.1.0.0/30          # the single spine-to-spine link (RFC 3021 /30)
+  loopback: 10.0.0.0/24          # one /32 per device, which is also what it advertises
+
+# Fabric-wide BGP options. Each one is here rather than hardcoded in the template
+# because it is a design decision, and a design decision that is not in the inventory
+# is a decision nobody can review.
+options:
+  ebgp_requires_policy: false          # FRR >= 7.4 drops inbound eBGP updates without it
+  default_ipv4_unicast: false          # only the address family this fabric serves
+  show_hostname: true
+  show_nexthop_hostname: true
+  bestpath_as_path_multipath_relax: true
+
 nodes:
   - name: s1
     container: clab-netlab-s1
     role: spine
     asn: 65001
     router_id: 10.0.0.1
+    management_ipv4: 192.168.121.101/24
+    loopback:
+      interface: Loopback0
+      ipv4: 10.0.0.1/32
+    interfaces:
+      - name: Ethernet0
+        ipv4: 10.1.0.1/30
+        description: s1 -> s2 [external]
+        peer: s2
+    advertise:
+      - 10.0.0.1/32
     peers:
-      - { address: 10.1.0.2, asn: 65002 }
+      - { address: 10.1.0.2, asn: 65002, description: s2 }
   - name: s2
     container: clab-netlab-s2
     role: spine
     asn: 65002
     router_id: 10.0.0.2
+    management_ipv4: 192.168.121.102/24
+    loopback:
+      interface: Loopback0
+      ipv4: 10.0.0.2/32
+    interfaces:
+      - name: Ethernet0
+        ipv4: 10.1.0.2/30
+        description: s2 -> s1 [external]
+        peer: s1
+    advertise:
+      - 10.0.0.2/32
     peers:
-      - { address: 10.1.0.1, asn: 65001 }
-# Every value above was read off the running fabric, not invented: the link is
-# 10.1.0.0/30 (s1 .1, s2 .2), the router IDs are the loopbacks netlab assigned,
-# and the container names are what containerlab actually created.
+      - { address: 10.1.0.1, asn: 65001, description: s1 }

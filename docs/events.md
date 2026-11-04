@@ -128,6 +128,27 @@ Three independent dedupe layers, all measured
 | Workflow ID + explicit existence check | a second stream message for the same observation starting a second remediation |
 | Quarantine marker | repeated remediation of a device that keeps failing |
 
+### The gap between the last two layers, and the way through it
+
+Measured 2026-11-04. The two rules are each correct and combine badly:
+
+- the dedupe key is derived from the observation, so a periodic check that keeps seeing
+  the same drift publishes one event rather than one per run (by design);
+- a device that fails remediation is quarantined, and the remedy is for a human to fix
+  the cause and clear the quarantine.
+
+After that clear the device is still drifting **identically**, so the event is
+deduplicated against the one that already failed and the automatic path cannot restart the
+remediation at all. Nothing is broken and nothing loops, but the device stays drifted and
+no event will say so again.
+
+`vdc remediate --device X` is the way through: it takes the drift as it is now and starts
+the same workflow under an ID that is not derived from the observation, because a manual
+action is not an observation. `vdc quarantine clear` prints that command. An automatic
+alternative (a time-bucketed key, or including the quarantine generation in the key) would
+have to give up either the "one event per standing drift" property or the stability of the
+key, so the explicit path is the honest trade.
+
 ## What is still not done
 
 - **Remediation is automatic, but its repair set is one action.** It restores the

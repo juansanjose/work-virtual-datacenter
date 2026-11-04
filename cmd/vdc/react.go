@@ -14,6 +14,7 @@ import (
 	"go.temporal.io/api/serviceerror"
 	"go.temporal.io/sdk/client"
 
+	"github.com/juansanjose/virtual-datacenter/internal/devices"
 	"github.com/juansanjose/virtual-datacenter/internal/drift"
 	"github.com/juansanjose/virtual-datacenter/internal/events"
 	"github.com/juansanjose/virtual-datacenter/internal/temporalwf"
@@ -172,6 +173,120 @@ func reactCmd(args []string) int {
 	return exitOK
 }
 
+// remediateCmd starts the remediation workflow for one device by hand.
+//
+// It exists because of a measured interaction between two behaviours that are each
+// correct on their own:
+//
+//   - the drift event's dedupe key is derived from the observation, so a periodic
+//     check that keeps seeing the same drift publishes ONE event, not one per run;
+//   - a device that fails remediation is quarantined, and the remedy is for a human to
+//     fix the cause and clear the quarantine.
+//
+// After that clear, the device is still drifting in exactly the same way, so the same
+// key deduplicates the event and the automatic path cannot restart the remediation.
+// This is the operator's explicit way through: it takes the drift as it is now and
+// starts a fresh execution, deliberately not deduplicated.
+func remediateCmd(args []string) int {
+	fs := flag.NewFlagSet("remediate", flag.ContinueOnError)
+	device := fs.String("device", "", "device to remediate now (required)")
+	inv := fs.String("inventory", defaultInventory, "fabric inventory file")
+	addr := fs.String("address", defaultTemporalAddress, "Temporal frontend")
+	ns := fs.String("namespace", "default", "Temporal namespace")
+	queue := fs.String("task-queue", temporalwf.TaskQueue, "task queue")
+	maxAttempts := fs.Int("max-attempts", temporalwf.DefaultMaxRemediationAttempts, "bounded repair attempts")
+	cooldown := fs.Duration("cooldown", temporalwf.DefaultRemediationCooldown, "wait between repair attempts")
+	if err := fs.Parse(args); err != nil {
+		return exitError
+	}
+	if *device == "" {
+		fmt.Fprintln(os.Stderr, "error: --device is required")
+		return exitError
+	}
+
+	_, devs, err := loadFabric(*inv)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "error:", err)
+		return exitError
+	}
+	var target devices.Device
+	for _, d := range devs {
+		if d.Name() == *device {
+			target = d
+		}
+	}
+	if target == nil {
+		fmt.Fprintf(os.Stderr, "error: device %q is not in this inventory\n", *device)
+		return exitError
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	intended, err := drift.Load(drift.DefaultDir, *device)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "error:", err)
+		return exitError
+	}
+	running, err := target.Snapshot(ctx)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "error:", err)
+		return exitError
+	}
+	diffs := drift.Differences(intended, running)
+	if len(diffs) == 0 {
+		fmt.Printf("%s: no drift, nothing to remediate\n", *device)
+		return exitOK
+	}
+	fmt.Printf("%s: remediating %d difference(s):\n", *device, len(diffs))
+	for _, d := range diffs {
+		fmt.Printf("  %s\n", d)
+	}
+
+	c, err := client.Dial(client.Options{HostPort: *addr, Namespace: *ns})
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "error: dial Temporal:", err)
+		return exitError
+	}
+	defer c.Close()
+
+	// A time-based key on purpose: a manual action is not an observation, and must not
+	// be silently deduplicated against the observation that already failed.
+	key := "manual:" + *device + ":" + time.Now().UTC().Format(time.RFC3339Nano)
+	req := temporalwf.RemediateRequest{
+		Device:      *device,
+		Differences: diffs,
+		DedupeKey:   key,
+		DetectedAt:  time.Now().UTC(),
+		MaxAttempts: *maxAttempts,
+		Cooldown:    *cooldown,
+	}
+	run, err := c.ExecuteWorkflow(context.Background(), client.StartWorkflowOptions{
+		ID:                    temporalwf.RemediationWorkflowIDFor(*device, key),
+		TaskQueue:             *queue,
+		WorkflowIDReusePolicy: enumspb.WORKFLOW_ID_REUSE_POLICY_REJECT_DUPLICATE,
+	}, temporalwf.RemediateDriftWorkflow, req)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "error: start remediation:", err)
+		return exitError
+	}
+	fmt.Printf("started %s run %s\n", run.GetID(), run.GetRunID())
+	rctx, rcancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer rcancel()
+	var out temporalwf.RemediateResult
+	if err := run.Get(rctx, &out); err != nil {
+		fmt.Fprintf(os.Stderr, "error: remediation failed: %v\n", err)
+		return exitError
+	}
+	fmt.Printf("outcome=%s attempts=%d\n", out.Outcome, out.Attempts)
+	for _, n := range out.Notes {
+		fmt.Printf("  - %s\n", n)
+	}
+	if out.Outcome != "repaired" && out.Outcome != "already-clean" {
+		return exitVerify
+	}
+	return exitOK
+}
+
 // quarantineCmd is the operator's return-to-service path. Automatic remediation
 // stays off for a device until a human decides it is worth retrying.
 func quarantineCmd(args []string) int {
@@ -230,6 +345,9 @@ func quarantineCmd(args []string) int {
 			return exitError
 		}
 		fmt.Printf("%s returned to service (marker %s removed)\n", *device, path)
+		fmt.Printf("automatic remediation stays off until an observation arrives; if the device is\n")
+		fmt.Printf("still drifting, the same observation deduplicates against the event that already\n")
+		fmt.Printf("failed, so start it by hand:\n  ./bin/vdc remediate --device %s\n", *device)
 		return exitOK
 	}
 	usage()

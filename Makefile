@@ -108,8 +108,30 @@ temporal-history: ## show the recorded workflow history (the durable evidence)
 events-tail: build ## consume the durable event stream (acks what it prints)
 	./bin/vdc events tail --idle-timeout 20s
 
+deploy-worker: build ## rebuild AND restart the worker (make build alone leaves the OLD binary running)
+	systemctl restart vdc-worker.service
+	@sleep 3
+	@printf 'worker: %s\n' "$$(systemctl is-active vdc-worker.service)"
+	@journalctl -u vdc-worker -n 2 --no-pager | tail -2
+# Why this target exists: the worker owns the activities, so it owns the comparison
+# rule used to verify a restore. Measured on 2026-11-04: 'make build' without a restart
+# left the previous binary in the service, which reported six FRR-owned lines as
+# 'unexpected' after a restore, treated a successful restore as failed, and quarantined
+# a healthy device after three attempts. Build and restart belong together.
+
 react: build ## react to drift events: bounded remediation, ack only after handoff
 	./bin/vdc react --idle-timeout 90s --cooldown 5s
+
+render: ## render device configuration from the inventory into artifacts/ and intended state
+	/root/.venvs/netlab/bin/python network/ansible/render.py --inventory inventory/fabric-a.yaml \
+		--out artifacts --intended-dir /srv/vdc/intended --install
+
+render-check: ## exit 2 if the artifacts are stale relative to the inventory
+	/root/.venvs/netlab/bin/python network/ansible/render.py --inventory inventory/fabric-a.yaml \
+		--out artifacts --check
+
+verify-render: ## prove determinism, validation, diffs and that the render matches the fabric
+	./bin/verify-render.sh
 
 quarantine-list: build ## devices taken out of automatic remediation
 	./bin/vdc quarantine list

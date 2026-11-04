@@ -42,11 +42,18 @@ answering, mgmt link (`./bin/sonic-mgmt-up.sh <node>`), then the fabric itself
 
 ```bash
 systemctl status vdc-nats vdc-temporal vdc-worker
-systemctl restart vdc-worker        # after rebuilding the binary: make build first
+make deploy-worker                  # rebuild AND restart the worker (this is the one to use)
+systemctl restart vdc-worker        # only if you already built
 sudo ./bin/install-lab-services.sh  # install/reinstall the units from this repo
 journalctl -u vdc-worker -n 50      # worker's own log
 temporal operator cluster health    # the Temporal frontend
 ```
+
+**`make build` is not enough.** The worker owns the activities, so it owns the rules the
+activities apply (including how a restore is verified). Measured: after a change to the
+comparison rule, `make build` left the previous binary running, the worker reported six
+FRR-owned lines as "unexpected" after a restore, treated a successful restore as failed,
+and quarantined a healthy device after three attempts. Build and restart together.
 
 The units are in `platform/systemd/`, the NATS config in `platform/nats/nats.conf`,
 and the worker is started from `bin/vdc worker`. If Temporal is down, rollouts
@@ -67,6 +74,20 @@ temporal workflow show --workflow-id vdc-rollout:<change ID>   # the durable his
 A rollout is idempotent per change ID: the workflow ID is derived from it, so
 resubmitting the same change returns the earlier execution's result instead of
 starting a second rollout. Use a new change ID for a new rollout.
+
+## Rendering: from the inventory to the device
+
+```bash
+make render            # validate the inventory, render it, install it as intended state
+make render-check      # do not write: exit 2 if the artifacts are stale
+make verify-render     # determinism, validation, diffs, staleness, rendered == running
+```
+
+Details, including what validation catches and what is deliberately not implemented yet,
+are in `docs/rendering.md`. The short version: `inventory/fabric-a.yaml` is the source of
+truth, `network/ansible/templates/frr.conf.j2` is the only writer of configuration, and
+the rendered config is what `vdc drift check` compares the devices against. Exit `3` means
+the inventory is invalid and nothing was rendered at all.
 
 ## The event path
 
@@ -103,7 +124,14 @@ workflow returns `quarantined` with zero attempts rather than retrying.
 ./bin/vdc quarantine list
 # fix the underlying problem (device reachable? intended state captured?)
 ./bin/vdc quarantine clear --device <device>
+# and if the device is still drifting, the automatic path cannot help: the same
+# observation deduplicates against the event that already failed. Start it by hand:
+./bin/vdc remediate --device <device>
 ```
+
+`vdc remediate` runs the same workflow, with the drift as it is now, under a workflow ID
+that is deliberately not derived from the observation, because a human action is not an
+observation. It exits `2` if the outcome is not `repaired` or `already-clean`.
 
 ### A rollout fails
 
@@ -129,5 +157,10 @@ loop forever; they appear in the consumer's log line, not as a stream backlog.
 
 - No authentication or TLS on NATS (loopback only, lab service).
 - No StorageClass in the adopted cluster, so nothing here uses a Kubernetes PV.
-- Management is `docker exec` + `vtysh` for SONiC; the boxes do have sshd but that
-  path is untested and therefore unclaimed.
+- Management is `docker exec` + `vtysh` for SONiC; the boxes do have sshd (the netlab
+  containers listen on `:22` with an `admin` user) but that path is untested and therefore
+  unclaimed.
+- No Ansible playbooks and no Netmiko adapter yet: rendering is Jinja2 driven by
+  `network/ansible/render.py`, and device I/O is still the Go driver. No Batfish pre-change
+  analysis and no pyATS parser checks either. See `docs/rendering.md` for the full list of
+  limits rather than assuming a component exists because it is in the plan.

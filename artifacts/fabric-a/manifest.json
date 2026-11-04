@@ -1,0 +1,20 @@
+{
+  "artifacts": [
+    {
+      "device": "s1",
+      "path": "fabric-a/s1.conf",
+      "sha256": "80f720a6c5abbe8d7a608d14ce6b8029261558f581131dcdf606129ca38c6c7f"
+    },
+    {
+      "device": "s2",
+      "path": "fabric-a/s2.conf",
+      "sha256": "cb6d08b0b78c0725901ce4dd50d794cdb16d3cb1dfd7f7e61fda036d59b4292e"
+    }
+  ],
+  "fabric": "fabric-a",
+  "inventory": {
+    "path": "inventory/fabric-a.yaml",
+    "sha256": "536f31682ed6f5f8c178ec2079572594988b71b355c42d953adf52b3b0e5993f"
+  },
+  "revision": "26620c7+536f31682ed6"
+}

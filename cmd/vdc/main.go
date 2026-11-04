@@ -81,6 +81,8 @@ func run(args []string) int {
 		return eventsTail(args[1:])
 	case "react":
 		return reactCmd(args[1:])
+	case "remediate":
+		return remediateCmd(args[1:])
 	case "quarantine":
 		return quarantineCmd(args[1:])
 	case "drift":

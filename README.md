@@ -43,6 +43,12 @@ the profiles this host can actually run, plus the evidence that they run.
 | `internal/temporalwf/react.go` | drift remediation workflow: re-measure, repair, bounded attempts, cooldown, quarantine marker | 5 workflow tests + live |
 | `vdc react` / `vdc quarantine list\|clear` | the reaction worker and the operator's return-to-service path | live |
 | `docs/runbooks.md` | operator runbooks: fabric lifecycle, services, drift, react, quarantine | current |
+| `network/ansible/render.py` + `templates/frr.conf.j2` | validates the address plan, then renders each device's config from the inventory | 11 checks + live |
+| `inventory/fabric-a.yaml` | the source of truth: pools, fabric options, per-device addresses, peers | drives rendering |
+| `artifacts/` | rendered configuration + manifest (input revision, per-file sha256) | tracked, reviewable |
+| `bin/verify-render.sh` | determinism, validation, diffs, staleness, and that the render matches the fabric | 11/11 pass |
+| `docs/rendering.md` | the pipeline, the shared significance rule and the limits | current |
+| `docs/evidence/vdc-rendering.txt` | the proof script's output and the change loop, plus the failures found | captured |
 | `docs/evidence/vdc-reaction-remediation.txt` | drift repaired, remediation quarantined after bounded attempts, duplicate reaction refused | captured |
 | `recovered/`, `docs/recovery.md` | config read out of the five stopped lab VMs (no VM started) | done |
 | `bin/inspect-stopped-vm-disk.sh` | zfs snapshot + read-only clone inspection helper | done |

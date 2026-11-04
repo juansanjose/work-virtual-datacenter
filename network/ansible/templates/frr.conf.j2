@@ -1,0 +1,55 @@
+{#
+  The only place a line of Fabric A's configuration is written.
+
+  It renders what the devices actually run, so the rendered artifact and the running
+  configuration are comparable through the device's significance rule (blank lines,
+  comments, "end" and FRR's own build lines do not count). That is the point: the
+  inventory is the source of truth, this file is the only writer, and `vdc drift
+  check` is what proves the device agrees.
+
+  Whitespace is deliberate: with trim_blocks/lstrip_blocks a line holding only a
+  block tag emits no newline, so the output is exactly the line structure below.
+#}
+!
+hostname {{ node.name }}
+!
+{% for intf in node.interfaces %}
+interface {{ intf.name }}
+ description {{ intf.description }}
+exit
+!
+{% endfor %}
+router bgp {{ node.asn }}
+ bgp router-id {{ node.router_id }}
+{% if not options.ebgp_requires_policy %}
+ no bgp ebgp-requires-policy
+{% endif %}
+{% if not options.default_ipv4_unicast %}
+ no bgp default ipv4-unicast
+{% endif %}
+{% if options.show_hostname %}
+ bgp default show-hostname
+{% endif %}
+{% if options.show_nexthop_hostname %}
+ bgp default show-nexthop-hostname
+{% endif %}
+{% if options.bestpath_as_path_multipath_relax %}
+ bgp bestpath as-path multipath-relax
+{% endif %}
+{% for peer in node.peers %}
+ neighbor {{ peer.address }} remote-as {{ peer.asn }}
+ neighbor {{ peer.address }} description {{ peer.description }}
+{% endfor %}
+ !
+ address-family ipv4 unicast
+{% for net in node.advertise %}
+  network {{ net }}
+{% endfor %}
+{% for peer in node.peers %}
+  neighbor {{ peer.address }} activate
+  {# FRR's normalised output for the default set minus extended communities. #}
+  no neighbor {{ peer.address }} send-community extended
+{% endfor %}
+ exit-address-family
+exit
+!
