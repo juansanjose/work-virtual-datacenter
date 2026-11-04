@@ -126,16 +126,7 @@ func submitCmd(args []string) int {
 	}
 	defer c.Close()
 
-	ctx, cancel := context.WithTimeout(context.Background(), *wait)
-	defer cancel()
-
 	wfID := temporalwf.WorkflowIDFor(ch.ID)
-	opts := client.StartWorkflowOptions{
-		ID:                                       wfID,
-		TaskQueue:                                *queue,
-		WorkflowIDReusePolicy:                    temporalwf.DuplicatePolicy(),
-		WorkflowExecutionErrorWhenAlreadyStarted: true,
-	}
 	req := temporalwf.RolloutRequest{
 		Change:       ch,
 		Devices:      fab.NodeNames(),
@@ -143,23 +134,13 @@ func submitCmd(args []string) int {
 		MaxRetries:   *retries,
 		VerifyWindow: *window,
 	}
-
-	run, err := c.ExecuteWorkflow(ctx, opts, temporalwf.RolloutWorkflow, req)
-	if err != nil {
-		var already *serviceerror.WorkflowExecutionAlreadyStarted
-		if errors.As(err, &already) {
-			// Durable dedupe: report what the earlier execution did, and touch nothing.
-			fmt.Printf("change %s already has a workflow (%s); not submitting again\n", ch.ID, wfID)
-			run = c.GetWorkflow(ctx, wfID, "")
-		} else {
-			fmt.Fprintln(os.Stderr, "error: cannot submit workflow:", err)
-			return exitError
-		}
+	res, existed, err := submitRollout(c, *queue, wfID, req, *wait)
+	if existed {
+		// Durable dedupe: report what the earlier execution did, and touch nothing.
+		fmt.Printf("change %s already has a workflow (%s); not submitting again\n", ch.ID, wfID)
 	}
-
-	var res temporalwf.RolloutResult
-	if err := run.Get(ctx, &res); err != nil {
-		fmt.Fprintln(os.Stderr, "error: workflow did not complete:", err)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "error:", err)
 		return exitError
 	}
 	fmt.Printf("workflow %s\nrun      %s\n\n", res.WorkflowID, res.RunID)
@@ -177,6 +158,41 @@ func submitCmd(args []string) int {
 		return exitValidation
 	}
 	return exitVerify
+}
+
+// submitRollout submits the rollout for a change under a given workflow ID and waits for it.
+//
+// Shared by `vdc submit` and the merge-triggered entry point so the two cannot disagree about what a
+// deployment is: the same workflow ID derivation, the same duplicate handling, the same reporting.
+//
+// alreadyExisted reports a replayed event or a retried submission: nothing was started, and the
+// earlier execution's outcome is what came back.
+func submitRollout(c client.Client, queue, wfID string, req temporalwf.RolloutRequest, wait time.Duration) (temporalwf.RolloutResult, bool, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), wait)
+	defer cancel()
+	opts := client.StartWorkflowOptions{
+		ID:                                       wfID,
+		TaskQueue:                                queue,
+		WorkflowIDReusePolicy:                    temporalwf.DuplicatePolicy(),
+		WorkflowExecutionErrorWhenAlreadyStarted: true,
+	}
+	run, err := c.ExecuteWorkflow(ctx, opts, temporalwf.RolloutWorkflow, req)
+	existed := false
+	if err != nil {
+		var already *serviceerror.WorkflowExecutionAlreadyStarted
+		if !errors.As(err, &already) {
+			return temporalwf.RolloutResult{}, false, fmt.Errorf("cannot submit workflow: %w", err)
+		}
+		existed = true
+		run = c.GetWorkflow(ctx, wfID, "")
+	}
+	var res temporalwf.RolloutResult
+	if err := run.Get(ctx, &res); err != nil {
+		// The partial result comes back with the error: a workflow that failed still recorded what
+		// it managed to do, and that is what an operator needs to see.
+		return res, existed, fmt.Errorf("workflow did not complete: %w", err)
+	}
+	return res, existed, nil
 }
 
 func containsAny(haystack string, needles ...string) bool {

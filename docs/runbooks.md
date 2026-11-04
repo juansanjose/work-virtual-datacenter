@@ -113,6 +113,24 @@ Without it, SSH login succeeds and every vtysh call fails with a permission erro
 transport facts are in `docs/python-adapter.md`; the password comes from `VDC_SSH_PASSWORD` or from
 the lab's generated netlab state, never from this repository.
 
+## The merge-triggered deployment entry point
+
+```bash
+make verify-deploy                            # 16 checks: refusals, a deployment, a replay
+./bin/vdc deploy --event EV.json --signature-file EV.sig \
+  --secret-file /srv/vdc/webhook-secret --dry-run     # decide and check, deploy nothing
+./bin/vdc deploy --event EV.json --signature-file EV.sig --secret-file /srv/vdc/webhook-secret --json
+./bin/webhook-event.py --out EV.json --sig-out EV.sig --secret-file /srv/vdc/webhook-secret \
+  --commit "$(git rev-parse HEAD)" --pr 42 --merged --base main    # craft a realistic event
+```
+
+Order is the design: authenticate, decide against the policy, pin the artifacts to the commit, check
+the fabric against its baseline, then deploy under an identity derived from the repo, the commit and
+the artifact revision. Exit codes: `1` credential or configuration failure, `2` the baseline check
+failed, `3` the policy or the reviewed-bytes check refused, `0` otherwise. The policy and what it
+does not cover are in `docs/deployment.md`; the webhook secret lives outside the repository
+(`/srv/vdc/webhook-secret`) and is never a flag value.
+
 ## The event path
 
 ```bash

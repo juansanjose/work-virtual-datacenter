@@ -142,6 +142,12 @@ verify-render: ## prove determinism, validation, diffs and that the render match
 verify-python: ## prove the Python device adapter reaches the devices and agrees with the Go side
 	./bin/verify-python-adapter.sh
 
+verify-deploy: ## prove the merge-triggered entry point: refusals, a deployment, and a replay
+	./bin/verify-deploy.sh
+
+deploy-event: build ## deploy from a webhook event (needs --event/--signature; see docs/deployment.md)
+	@echo "usage: ./bin/vdc deploy --event EVENTS.json --signature-file SIG --secret-file /srv/vdc/webhook-secret [--dry-run] [--json]"
+
 change-from-artifact: build ## generate a change file from the rendered artifact manifest
 	./bin/vdc change-from-artifact --manifest artifacts/fabric-a/manifest.json
 

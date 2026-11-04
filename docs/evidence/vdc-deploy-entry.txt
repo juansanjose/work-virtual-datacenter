@@ -1,0 +1,102 @@
+# The merge-triggered deployment entry point
+
+Run 2026-11-04 on servidor. Raw proof-script output for the whole path: authentication, policy, the
+reviewed-bytes check, the baseline check, a real deployment, and an idempotent replay.
+
+What is proven here:
+
+1. Authentication is a credential decision, not a policy one: with no secret configured, with an
+   unsigned event, and with a signature made by another secret, the entry point exits 1 and never
+   reaches the decision.
+2. The policy refuses with a reason an operator can act on: an unmerged pull request, a merge into
+   another branch, a push to a topic branch, and an event whose commit is not the one the artifacts
+   on disk came from ("superseded", naming both commits).
+3. The bytes on disk must be the bytes in the commit the event names. Both halves are checked: the
+   manifest against the commit, and the artifacts against the manifest.
+4. The baseline check refuses a fabric that has already drifted, because a change to a fabric that
+   is not where you think it is cannot be attributed to the change.
+5. A valid merge event deploys the reviewed artifact, and the deployment's workflow ID IS its
+   identity: deploy:<repo>:<commit>:<artifact revision>.
+6. Replaying the same event starts nothing ("already existed; nothing was started", exit 0) and the
+   server holds exactly one execution for that deployment.
+
+The bug this drill found in my own work: tampering with the MANIFEST deployed happily.
+
+The first version checked that each artifact's recorded hash matched the artifact's bytes in the
+commit, and that the bytes on disk matched the manifest. Both passed for a manifest whose revision
+field had been rewritten, because every check compared the manifest with something else and nothing
+compared the manifest with the commit. The entry point deployed a manifest that no commit contained.
+
+That is exactly the kind of hole a policy is supposed to close, and it is why the check now pins the
+manifest itself first: it is the document that says which bytes were reviewed, so a manifest that is
+not in the commit is a claim without evidence. The refusal reads:
+
+    refused: artifacts/fabric-a/manifest.json differs from the version in commit d5a9b42e7277:
+    the manifest on disk is not the reviewed one
+
+## Raw log
+
+
+=== 0. build ===
+  PASS  bin/vdc rebuilt
+
+=== 1. an event with no configured secret is a configuration error ===
+  PASS  no secret anywhere (exit 1)
+
+=== 2. an unsigned event never reaches the decision ===
+        error: event rejected: no X-Hub-Signature-256 header: an unsigned event cannot be authenticated
+  PASS  unsigned event refused (exit 1)
+
+=== 3. a signature from another secret does not authenticate ===
+        error: event rejected: signature does not verify
+  PASS  forged signature refused (exit 1)
+
+=== 4-6. the policy refuses what must not deploy, and says why ===
+        refused: pull request #42 is not merged; deployments come from merges
+  PASS  unmerged refused
+        refused: pull request #42 targets "release-1", not "main"
+  PASS  wrongbranch refused
+        refused: the event is a push to "refs/heads/topic", not to "refs/heads/main"
+  PASS  push-topic refused
+        refused: superseded: the event names commit 000000000000 but the artifacts on disk come from d5a9b42e7277; re-render from the commit that merged them, or re-run the deployment for that commit
+  PASS  superseded refused
+
+=== 7. the bytes on disk must be the bytes in the commit the event names ===
+        refused: artifacts/fabric-a/manifest.json differs from the version in commit d5a9b42e7277: the manifest on disk is not the reviewed one
+  PASS  tampered refused
+
+=== 8. the baseline check refuses a fabric that already drifted ===
+        (re-render and reconcile first, or pass --allow-drift to document that you meant it)
+  PASS  drifted refused
+
+=== 9. a valid merge event deploys the reviewed artifact ===
+        {
+          "repository": "juansanjose/virtual-datacenter",
+          "commit": "d5a9b42e72777ec6b2e08296c844c11eba49bc76",
+          "pullRequest": 42,
+          "artifactRevision": "83c35d1+536f31682ed6",
+          "artifacts": [
+            {
+              "device": "s1",
+              "lines": 19,
+              "sha256": "80f720a6c5abbe8d7a608d14ce6b8029261558f581131dcdf606129ca38c6c7f"
+            },
+            {
+              "device": "s2",
+              "lines": 19,
+              "sha256": "cb6d08b0b78c0725901ce4dd50d794cdb16d3cb1dfd7f7e61fda036d59b4292e"
+            }
+          ],
+          "changeId": "fabric-a/rendered-83c35d1-536f31682ed6",
+          "deploymentId": "deploy:juansanjose-virtual-datacenter:d5a9b42e7277:83c35d1-536f31682ed6",
+          "workflowId": "deploy:juansanjose-virtual-datacenter:d5a9b42e7277:83c35d1-536f3  PASS  deployment submitted (exit 0)
+  PASS  the record says applied
+  PASS  the workflow ID is the deployment identity (deploy:juansanjose-virtual-datacenter:d5a9b42e7277:83c35d1-536f31682ed6)
+  PASS  the fabric is converged afterwards
+
+=== 10. replaying the same event starts nothing ===
+        already existed; nothing was started
+  PASS  replay exits 0 (idempotent, not an error)
+  PASS  exactly one workflow execution for that deployment
+
+deployment entry point: 16 passed, 0 failed
