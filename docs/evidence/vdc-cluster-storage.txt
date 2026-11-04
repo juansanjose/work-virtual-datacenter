@@ -14,17 +14,17 @@ What each step exists to catch is in the script's own header; this file is the o
   PASS  the host share /srv/k8s exists
 
 === 1-3. a claim binds, a pod mounts it, and the pod reads back what it wrote ===
-  PASS  the claim is Bound (pvc-daaa3989-361e-423f-aa76-976f97f36a87)
+  PASS  the claim is Bound (pvc-a53e93fa-1cb7-433a-8de8-132a38d8657b)
   PASS  the pod is Running with the volume mounted
-  PASS  the pod reads back: written by a pod on writer at 2026-11-04T13:04:38+00:00
-        pod sees:                           1.5T      1.0M      1.5T   0% /data
+  PASS  the pod reads back: written by a pod on writer at 2026-11-04T13:08:41+00:00
+        pod sees:                           1.5T         0      1.5T   0% /data
 
 === 4. the bytes are on the Proxmox pool (the only proof that counts) ===
-  PASS  the provisioner made /srv/k8s/vdc-storage-proof-1793797477-proof-pvc-daaa3989-361e-423f-aa76-976f97f36a87 on the host
-  PASS  the pod's file is on the Proxmox pool: written by a pod on writer at 2026-11-04T13:04:38+00:00
+  PASS  the provisioner made /srv/k8s/vdc-storage-proof-1793797719-proof-pvc-a53e93fa-1cb7-433a-8de8-132a38d8657b on the host
+  PASS  the pod's file is on the Proxmox pool: written by a pod on writer at 2026-11-04T13:08:41+00:00
 
 === 5. it is persistent: the pod can die and the data survives ===
-  PASS  the new pod sees the same file (written by a pod on writer at 2026-11-04T13:04:38+00:00)
+  PASS  the new pod sees the same file (written by a pod on writer at 2026-11-04T13:08:41+00:00)
 
 === 6. Retain means the directory outlives the claim ===
   PASS  the volume is Released, not deleted
