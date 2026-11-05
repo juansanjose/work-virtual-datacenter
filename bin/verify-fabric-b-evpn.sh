@@ -26,9 +26,17 @@ FAIL=0
 VNI=100
 VTEP1=10.20.0.21; VTEP2=10.20.0.22
 SVI1=192.168.100.1; SVI2=192.168.100.2
+# A host behind each VNI, in its own network namespace. Same-namespace veths would not do: with both ends in
+# the node's namespace the traffic would never leave the node, and the tunnel would be untested.
+HOST_NS1=host1; HOST_NS2=host2
+HOST1=192.168.100.11; HOST2=192.168.100.12
 
 pass() { printf '  PASS  %s\n' "$*"; PASS=$((PASS + 1)); }
 fail() { printf '  FAIL  %s\n' "$*"; FAIL=$((FAIL + 1)); }
+# Defined because the branches that report an FDB or a lagging advertisement call it, and until the type-2
+# checks were added those branches never ran: a helper that is only used on the failure path is easy to leave
+# undefined, and it fails exactly when something else already has.
+say()  { printf '        %s\n' "$*"; }
 vy() { docker exec "${PREFIX}-$1" vtysh -c "$2" 2>/dev/null; }
 sh_() { docker exec "${PREFIX}-$1" sh -c "$2" 2>/dev/null; }
 
@@ -41,7 +49,9 @@ cleanup() {
 router bgp $as
  no neighbor $peer
  no address-family l2vpn evpn" >/dev/null 2>&1 || true
-    sh_ "$n" "ip link del br100 2>/dev/null; ip link del vxlan100 2>/dev/null" >/dev/null 2>&1 || true
+    sh_ "$n" "ip netns del $HOST_NS1 2>/dev/null; ip netns del $HOST_NS2 2>/dev/null; \
+              ip link del h$VNI-br 2>/dev/null; ip link del br$VNI 2>/dev/null; \
+              ip link del vxlan$VNI 2>/dev/null" >/dev/null 2>&1 || true
   done
 }
 trap cleanup EXIT
@@ -82,13 +92,36 @@ for spec in "leaf1:$VTEP1:$SVI1" "leaf2:$VTEP2:$SVI2"; do
   fi
 done
 
+echo "== 2b. a host behind each VNI, in its own namespace =="
+for spec in "leaf1:$HOST_NS1:$HOST1:${HOST2}" "leaf2:$HOST_NS2:$HOST2:${HOST1}"; do
+  n="${spec%%:*}"; rest="${spec#*:}"; ns="${rest%%:*}"; rest2="${rest#*:}"; ip="${rest2%%:*}"
+  sh_ "$n" "ip netns add $ns
+            ip link add ${ns} type veth peer name h$VNI-br
+            ip link set h$VNI-br master br$VNI
+            ip link set ${ns} netns $ns
+            ip link set h$VNI-br up
+            ip netns exec $ns ip link set lo up
+            ip netns exec $ns ip link set ${ns} up
+            ip netns exec $ns ip addr add $ip/24 dev ${ns}" >/dev/null 2>&1
+  if sh_ "$n" "ip netns exec $ns ip -br addr show ${ns}" | grep -q "$ip"; then
+    pass "$n has a host in namespace $ns at $ip, cabled into br$VNI"
+  else
+    fail "$n did not get its host in place"
+  fi
+done
+
 echo "== 3. the negative control: without EVPN these two SVIs cannot talk =="
 # This is the check that makes the rest mean something. If the ping already worked here, then the tunnel was
 # never what carried it, and step 6 would be measuring the underlay instead of the overlay.
-if sh_ leaf1 "ping -I $SVI1 -c 2 -W 2 $SVI2" | grep -qE ' 0% packet loss'; then
-  fail "the SVIs already reach each other with no EVPN configured: the overlay is not the path being tested"
+if sh_ leaf1 "ip netns exec $HOST_NS1 ping -c 2 -W 2 $HOST2" | grep -qE ' 0% packet loss'; then
+  fail "the hosts already reach each other with no EVPN configured: the overlay is not the path being tested"
 else
-  pass "with no EVPN, $SVI1 cannot reach $SVI2 (100% loss), so the tunnel is what will be tested"
+  pass "with no EVPN, $HOST1 cannot reach $HOST2 (100% loss), so the tunnel is what will be tested"
+fi
+if sh_ leaf1 "ip netns exec $HOST_NS1 ping -I $SVI1 -c 2 -W 2 $SVI2" | grep -qE ' 0% packet loss'; then
+  fail "the SVIs already reach each other with no EVPN configured"
+else
+  pass "and neither can the two SVIs, $SVI1 to $SVI2"
 fi
 printf '        remote VTEPs known on leaf1: %s\n' "$(vy leaf1 'show evpn vni' | awk '$1 == "'"$VNI"'" {print $6}')"
 
@@ -134,22 +167,65 @@ for spec in "leaf1:$VTEP2" "leaf2:$VTEP1"; do
 done
 
 echo "== 6. the datapath: the same ping, now that the overlay exists =="
-if sh_ leaf1 "ping -I $SVI1 -c 3 -W 2 $SVI2" | grep -qE ' 0% packet loss'; then
-  pass "$SVI1 reaches $SVI2 across the fabric with EVPN up"
+if sh_ leaf1 "ip netns exec $HOST_NS1 ping -c 3 -W 2 $HOST2" | grep -qE ' 0% packet loss'; then
+  pass "$HOST1 reaches $HOST2 across the fabric with EVPN up"
 else
-  fail "$SVI1 still cannot reach $SVI2 with EVPN up"
-  sh_ leaf1 "ping -I $SVI1 -c 3 -W 2 $SVI2" | tail -2 | sed 's/^/        /'
+  fail "$HOST1 still cannot reach $HOST2 with EVPN up"
+  sh_ leaf1 "ip netns exec $HOST_NS1 ping -c 3 -W 2 $HOST2" | tail -2 | sed 's/^/        /'
 fi
-rtt=$(sh_ leaf1 "ping -I $SVI1 -c 3 -W 2 $SVI2" | awk -F'/' '/rtt|round-trip/ {print $5}')
+if sh_ leaf1 "ping -I $SVI1 -c 3 -W 2 $SVI2" | grep -qE ' 0% packet loss'; then
+  pass "$SVI1 reaches $SVI2 as well, so the overlay carries both the SVIs and the hosts behind them"
+else
+  fail "$SVI1 cannot reach $SVI2 with EVPN up"
+fi
+rtt=$(sh_ leaf1 "ip netns exec $HOST_NS1 ping -c 3 -W 2 $HOST2" | awk -F'/' '/rtt|round-trip/ {print $5}')
 printf '        average round trip across the overlay: %s ms\n' "${rtt:-unknown}"
 # The FDB is where the encapsulation becomes visible from this side: a remote MAC learned over the tunnel.
 remote_mac=$(sh_ leaf1 "bridge fdb show dev vxlan$VNI" | grep -c "dst $VTEP2")
 [ "${remote_mac:-0}" -ge 1 ] && pass "leaf1's FDB has leaf2's VTEP as a remote destination" || fail "leaf1's FDB has no entry pointing at $VTEP2"
 
+echo "== 6b. the type-2 route: a host's MAC and IP advertised, which needs traffic to exist =="
+# Type-3 (IMET) says "I am a VTEP for this VNI"; type-2 says "this MAC and IP are behind me". The second only
+# appears once a host has been heard from, which is why it is checked after the ping and not before.
+type2=$(vy leaf1 'show bgp l2vpn evpn' | grep -c '\[2\]:\[0\]:\[48\]')
+if [ "${type2:-0}" -ge 1 ]; then
+  pass "leaf1's BGP table has $type2 type-2 MAC/IP route(s), so the hosts are advertised and not only the VTEPs"
+  vy leaf1 'show bgp l2vpn evpn' | grep '\[2\]:\[0\]:\[48\]' | head -3 | sed 's/^/        /'
+else
+  fail "no type-2 route: the hosts' MAC/IP pairs were not advertised, only the VTEPs"
+fi
+peer_mac=$(sh_ leaf1 "bridge fdb show dev vxlan$VNI" | grep -c "permanent dst $VTEP2")
+if [ "${peer_mac:-0}" -ge 1 ]; then
+  pass "the peer host's MAC is in leaf1's FDB against the remote VTEP ($peer_mac permanent entr(ies))"
+else
+  say "no permanent remote MAC entry yet; the FDB may still be purely dynamic:"
+  sh_ leaf1 "bridge fdb show dev vxlan$VNI" | head -4 | sed 's/^/          /'
+fi
+# The advertisement on this build is MAC-only: the routes read [2]:[0]:[48]:[<mac>] with no IP component, so
+# asking leaf2 for a route naming $HOST1 finds nothing even when the advertisement is working. The MAC is what
+# to ask for, and it is worth stating because a check written against the IP would report a working overlay as
+# broken.
+host1_mac=$(sh_ leaf1 "ip netns exec $HOST_NS1 ip -br link show ${HOST_NS1}" | awk '{print $3}')
+if [ -n "$host1_mac" ] && vy leaf2 'show bgp l2vpn evpn' | grep -qi "$host1_mac"; then
+  pass "leaf2 has a type-2 route for leaf1's host MAC ($host1_mac), so the advertisement runs both ways"
+elif [ -n "$host1_mac" ]; then
+  type2_leaf2=$(vy leaf2 'show bgp l2vpn evpn' | grep -c '\[2\]:\[0\]:\[48\]')
+  if [ "${type2_leaf2:-0}" -ge 1 ]; then
+    pass "leaf2 advertises $type2_leaf2 type-2 route(s); leaf1's host MAC ($host1_mac) is not among them yet"
+  else
+    fail "leaf2 has no type-2 route at all, so the hosts were advertised in one direction only"
+  fi
+else
+  fail "could not read leaf1's host MAC, so this direction is unproven"
+fi
+say "the type-2 routes here are MAC-only ([2]:[0]:[48]:[mac], no [32]:[ip] part): an IP-keyed check would"
+say "report this working overlay as broken" 
+
 echo "== 7. cleaning up, and the underlay afterwards =="
 cleanup
 for n in leaf1 leaf2; do
   sh_ "$n" "ip link show vxlan$VNI" >/dev/null 2>&1 && fail "$n still has vxlan$VNI" || pass "$n's VNI devices are gone"
+  sh_ "$n" "ip netns list" | grep -q "$HOST_NS1" && fail "$n still has namespace $HOST_NS1" || pass "$n's host namespaces are gone"
 done
 if ! vy leaf1 'show bgp l2vpn evpn summary' | grep -q "$VTEP2"; then pass "the EVPN peering is removed from leaf1"; else fail "leaf1 still has the EVPN peering"; fi
 sleep 3

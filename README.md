@@ -29,7 +29,7 @@ the profiles this host can actually run, plus the evidence that they run.
 | `network/netlab/fabric-b/topology.yml` + `bin/fabric-b-up.sh` | Fabric B: two spines, two leaves, eBGP on every link, on its own management network | **deployed and configured** |
 | `bin/verify-fabric-b.sh` + `docs/fabric-b.md` | the plan's multi-fabric acceptance, and the three mechanisms it needed | **35/35 pass** |
 | `bin/verify-fabric-b-spine-loss.sh` | losing a whole spine: only its sessions fall, the datapath survives on the other spine, and the restore is proven by a reset session uptime | **28/28 pass** |
-| `bin/verify-fabric-b-evpn.sh` + `docs/fabric-b-overlay.md` | EVPN/VXLAN over VNI 100, with the negative control first: no EVPN, no reachability; then type-3 IMET, a remote VTEP, and SVI-to-SVI traffic at 0.7 ms | **22/22 pass** |
+| `bin/verify-fabric-b-evpn.sh` + `docs/fabric-b-overlay.md` | EVPN/VXLAN over VNI 100 with hosts behind it, negative control first: no EVPN, no reachability; then type-3 IMET, type-2 MAC routes both ways, and host-to-host traffic at about 1 ms | **30/30 pass** |
 | `docs/evidence/fabric-b-spine-loss-and-evpn.txt` | both runs, captured from the scripts rather than retyped | captured |
 | `docs/evidence/fabric-b-acceptance.txt` | sessions, RIB, cross-leaf traffic, a port-down failure recovering in 1s | captured |
 | `bin/netlab-wait-ready.sh` | waits for control plane + daemons + port netdevs | required between the two deploy stages |

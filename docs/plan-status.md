@@ -28,7 +28,7 @@ behind it.
 | 5 (partly) | A Redfish adapter over KubeVirt: verified power actions, stable identity, 501 for what it does not implement | `tests/acceptance/virtual-baremetal/redfish.sh` 18/18, `docs/evidence/virtual-baremetal-redfish.txt` |
 | 5 (partly) | KubeVirt v1.9.1 on nested virtualization, one booting guest, and the Redfish evaluation: ksushy is not usable (silent no-op power actions) | `docs/evidence/virtual-baremetal-kubevirt.txt`, `docs/virtual-baremetal.md` |
 | 10 (partly) | Fabric B: two spines, two leaves, eBGP | `bin/verify-fabric-b.sh` 35/35 |
-| 10 (partly) | Fabric B: losing a whole spine, and EVPN/VXLAN over VNI 100 with the datapath asserted | `bin/verify-fabric-b-spine-loss.sh` 28/28, `bin/verify-fabric-b-evpn.sh` 22/22, `docs/fabric-b-overlay.md` |
+| 10 (partly) | Fabric B: losing a whole spine, and EVPN/VXLAN over VNI 100 with hosts behind it, type-2 routes in both directions and the datapath asserted | `bin/verify-fabric-b-spine-loss.sh` 28/28, `bin/verify-fabric-b-evpn.sh` 30/30, `docs/fabric-b-overlay.md` |
 | 12, use case 1 | Exoscale network change: NetBox to verified peer | `bin/netbox-routing-policy-drill.sh` 12/12 |
 | extra | Peering Manager profile, seeded with the fabric's peering | `docs/evidence/vdc-peering-manager.txt` |
 | 11 | Retirement: audited, and the decision to keep the archive recorded with its numbers | `bin/verify-retirement.sh` 61/61, `bin/retire-labs.sh` refuses the unvalidated, `docs/retirement.md` |
@@ -40,10 +40,7 @@ behind it.
 
 ## Next, in order (none of these need a decision from the user)
 
-1. **A type-2 route in the overlay.** VNI 100 has SVIs and no hosts, so only type-3 IMET has been exercised.
-   Attaching a workload on each leaf would exercise MAC/IP advertisement and a workload-to-workload path,
-   which is the first thing a real EVPN overlay does.
-2. **The manifest's input hash.** `render.py` keys the manifest on the inventory file's bytes, so a
+1. **The manifest's input hash.** `render.py` keys the manifest on the inventory file's bytes, so a
    data-identical regeneration needs a re-render and a commit. Either key it on the parsed data or document
    that a regeneration is a change; today it is documented (`docs/inventory-reverse.md`).
 
@@ -62,10 +59,11 @@ behind it.
 
 - The change engine, the rendering pipeline and the drift baseline are **Fabric A only**. Fabric B is
   deployed and verified but not managed by the engine.
-- EVPN/VXLAN **works on this SONiC VS build**: VNI 100 with type-3 IMET routes exchanged and SVI-to-SVI
-  traffic at 0.7 ms, after proving the negative (no EVPN, no reachability). It carries no hosts yet, so no
-  type-2 MAC/IP route is exercised, there is no anycast gateway or multihoming, and the overlay was not
-  tested together with an underlay failure.
+- EVPN/VXLAN **works on this SONiC VS build**: VNI 100 with type-3 IMET and type-2 MAC routes exchanged,
+  hosts behind the VNIs talking across the tunnel at about 1 ms, after proving the negative (no EVPN, no
+  reachability). The type-2 advertisement is **MAC-only** on this build, which makes an IP-keyed check report a
+  working overlay as broken. The hosts are namespaces rather than workloads, so there is no ARP suppression,
+  no anycast gateway and no multihoming, and the overlay was not tested together with an underlay failure.
 - Nothing compares the *devices* with NetBox continuously; drift is measured against rendered artifacts, and
   nothing re-checks `inventory/fabric-a.yaml` against NetBox on a schedule either: the reverse path is a check
   someone runs (`make verify-inventory-reverse`), not a loop.

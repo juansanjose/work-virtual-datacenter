@@ -5,22 +5,23 @@ Host: servidor, Fabric B as built in docs/fabric-b.md (spine1/spine2/leaf1/leaf2
 
 Both runs below are the captured output of the two scripts, not a reconstruction.
 
-  bin/verify-fabric-b-spine-loss.sh    the two-spine failure the base acceptance does not cover
-  bin/verify-fabric-b-evpn.sh          whether this SONiC VS build encapsulates at all, which plan-status.md
-                                       listed as unverified
+  bin/verify-fabric-b-spine-loss.sh    the two-spine failure the base acceptance does not cover   28 checks
+  bin/verify-fabric-b-evpn.sh          whether this SONiC VS build encapsulates, and what it advertises
+                                       once hosts exist behind the VNIs                        30 checks
 
-Two things the scripts caught in themselves while being written, kept because they are the kind of error that
-would otherwise have been reported as a fabric fault:
+Three things the scripts caught in themselves while being written, kept because each would otherwise have been
+reported as a fabric fault:
 
   - the spine-loss script first read the prefix-count column as $9, which is Up/Down, so every session was
     reported as down at a moment when all eight were Established. The right column is $10.
   - the EVPN script first compared the EVPN peer's first field to the bare address, but FRR prints that peer
     as "leaf2(10.20.0.22)": name and address together. The comparison never matched, so the run said the
     session had not come up while the next section printed the routes it had exchanged.
+  - the EVPN script also called a helper it never defined (say), in branches that only run when something
+    needs reporting. It surfaced as "say: command not found" beside a type-2 route that had just been proven.
 
-Another check was tightened rather than left as it was: after the spine returned, the session was Established
-with 0 prefixes for a moment, and "Established" was accepted. It now waits for the prefix count to return
-(section 6 of the spine-loss run reports 2 and 3 prefixes, which is the baseline).
+One check was tightened rather than left as it was: after the spine returned, the session was Established with
+0 prefixes for a moment, and "Established" was accepted. It now waits for the prefix count to return.
 
 ==============================================================================
 1. losing a spine, then getting it back
@@ -70,9 +71,11 @@ with 0 prefixes for a moment, and "Established" was accepted. It now waits for t
 
 fabric B spine loss: 28 passed, 0 failed
 
+
 ==============================================================================
-2. EVPN/VXLAN over the same fabric
+2. EVPN/VXLAN over the same fabric, with hosts behind the VNIs
 ==============================================================================
+
 == 1. the underlay, before anything overlay-shaped is added ==
   PASS  spine1 is running
   PASS  spine2 is running
@@ -83,41 +86,83 @@ fabric B spine loss: 28 passed, 0 failed
 == 2. VNI 100 on both leaves, with no EVPN yet ==
   PASS  leaf1 has vxlan100 and br100 with 192.168.100.1
   PASS  leaf2 has vxlan100 and br100 with 192.168.100.2
+== 2b. a host behind each VNI, in its own namespace ==
+  PASS  leaf1 has a host in namespace host1 at 192.168.100.11, cabled into br100
+  PASS  leaf2 has a host in namespace host2 at 192.168.100.12, cabled into br100
 == 3. the negative control: without EVPN these two SVIs cannot talk ==
-  PASS  with no EVPN, 192.168.100.1 cannot reach 192.168.100.2 (100% loss), so the tunnel is what will be tested
+  PASS  with no EVPN, 192.168.100.11 cannot reach 192.168.100.12 (100% loss), so the tunnel is what will be tested
+  PASS  and neither can the two SVIs, 192.168.100.1 to 192.168.100.2
         remote VTEPs known on leaf1: 0
 == 4. BGP EVPN between the leaves, over the loopbacks ==
   PASS  the EVPN session between the leaves is Established
 == 5. the control plane: the VNI is advertised and the peer's VTEP is known ==
   PASS  leaf1 has both type-3 IMET routes (2), its own and the peer's
-        leaf1: 100        L2   vxlan100              0        0        1               default                              
+        leaf1: 100        L2   vxlan100              2        0        1               default                              
   PASS  leaf1 has VNI 100 on vxlan100
   PASS  leaf1 knows 1 remote VTEP for VNI 100
-        leaf2: 100        L2   vxlan100              0        0        1               default                              
+        leaf2: 100        L2   vxlan100              2        0        1               default                              
   PASS  leaf2 has VNI 100 on vxlan100
   PASS  leaf2 knows 1 remote VTEP for VNI 100
 == 6. the datapath: the same ping, now that the overlay exists ==
-  PASS  192.168.100.1 reaches 192.168.100.2 across the fabric with EVPN up
-        average round trip across the overlay: 0.706 ms
+  PASS  192.168.100.11 reaches 192.168.100.12 across the fabric with EVPN up
+  PASS  192.168.100.1 reaches 192.168.100.2 as well, so the overlay carries both the SVIs and the hosts behind them
+        average round trip across the overlay: 0.930 ms
   PASS  leaf1's FDB has leaf2's VTEP as a remote destination
+== 6b. the type-2 route: a host's MAC and IP advertised, which needs traffic to exist ==
+  PASS  leaf1's BGP table has 2 type-2 MAC/IP route(s), so the hosts are advertised and not only the VTEPs
+         *>  [2]:[0]:[48]:[52:75:6c:17:72:75]
+         *>  [2]:[0]:[48]:[12:36:0a:c4:12:62]
+        no permanent remote MAC entry yet; the FDB may still be purely dynamic:
+          d6:e4:88:f3:49:ff master br100 
+          12:36:0a:c4:12:62 vlan 1 extern_learn master br100 
+          12:36:0a:c4:12:62 extern_learn master br100 
+          82:9f:32:cf:d6:35 vlan 1 master br100 permanent
+  PASS  leaf2 has a type-2 route for leaf1's host MAC (52:75:6c:17:72:75), so the advertisement runs both ways
+        the type-2 routes here are MAC-only ([2]:[0]:[48]:[mac], no [32]:[ip] part): an IP-keyed check would
+        report this working overlay as broken
 == 7. cleaning up, and the underlay afterwards ==
   PASS  leaf1's VNI devices are gone
+  PASS  leaf1's host namespaces are gone
   PASS  leaf2's VNI devices are gone
+  PASS  leaf2's host namespaces are gone
   PASS  the EVPN peering is removed from leaf1
   PASS  both leaves still have both underlay sessions Established
   PASS  the underlay still carries leaf1's loopback to leaf2's loopback
         leaf1 VNI list after cleanup: 0
 
-fabric B EVPN/VXLAN: 22 passed, 0 failed
+fabric B EVPN/VXLAN: 30 passed, 0 failed
+
+
+==============================================================================
+The finding: the advertisement is MAC-only, and an IP-keyed check would call this broken
+==============================================================================
+The type-2 routes on this build read:
+
+  *>  [2]:[0]:[48]:[52:75:6c:17:72:75]
+
+That is a MAC and nothing else: no [32]:[<ip>] part. So asking leaf2 for a route naming 192.168.100.11 finds
+nothing even while the overlay carries that host's traffic, and the first version of this check did exactly
+that and printed "leaf2 has no route naming 192.168.100.11 yet". The check now reads leaf1's host MAC out of
+its namespace and asks leaf2 for that, which is what is actually advertised, and it passes.
+
+The related detail, also in the run: the peer's MAC appears in the FDB with `extern_learn`, not `permanent`,
+because it was learned over the tunnel rather than provisioned. A check for "permanent" would fail on a
+working overlay for the same reason the IP-keyed one did.
+
+Two hosts exist behind the VNIs, each a network namespace on its own SONiC node with a veth into the bridge.
+They exist to generate a MAC and traffic: without them the overlay only ever demonstrated type-3 IMET, which
+is the VTEPs talking about VTEPs.
 
 ==============================================================================
 3. What these two runs do NOT show
 ==============================================================================
   - the spine-loss run removes one spine from the leaves' point of view by shutting the leaf ports facing it.
-    It does not stop the spine container or test what the spine does when its own side fails first.
-  - the overlay carries no hosts: VNI 100 has SVIs on the two leaves and no attached workload, so no type-2
-    MAC/IP route is exercised. What is proven is the type-3 IMET path and the datapath across it.
-  - no anycast gateway, no multi-VNI, no EVPN multihoming (no ESI/all-active), no BUM replication beyond a
-    single remote VTEP, and no interaction between an overlay failure and the underlay failure above.
-  - the overlay is built with `ip link` on the SONiC node's kernel netdevs, not through SONiC's config
-    database, and the script removes it again. Nothing here is a SONiC-supported overlay configuration.
+    It does not stop the spine container, and it does not test what the spine does when its own side fails
+    first.
+  - the hosts behind the VNIs are namespaces, not workloads on a hypervisor: no ARP suppression, no anycast
+    gateway, no multi-VNI, no EVPN multihoming (no ESI/all-active), and no BUM replication beyond a single
+    remote VTEP.
+  - the overlay is built with `ip link` on the SONiC node's kernel netdevs, not through SONiC's configuration
+    database, and the script removes it again, including the namespaces. Nothing here is a SONiC-supported
+    overlay configuration.
+  - neither run combines with the other: an overlay failure during an underlay failure was not tested.
