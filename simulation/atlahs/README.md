@@ -47,6 +47,26 @@ Upstream pins nothing here, so the image's own content is whatever NGC's `24.10-
 day it is pulled. The reproduction script records the image id it built, so a later run can tell whether the
 tag moved under it.
 
+## How the first run went, in order, including what is slow
+
+Recorded because the plan asks for the quick test to be reproduced and each of these is part of what
+reproducing it costs:
+
+1. **The pin holds.** `fb51a99` with all 17 submodules at their recorded commits, which the script checks
+   before doing anything else.
+2. **The base image is 22.9 GB** and pulls without credentials.
+3. **Upstream's Dockerfile does not build**, for the reason in the header of `Dockerfile.lab`: chakra from a
+   moving branch now needs Python >= 3.11 and the image has 3.10.12. With that one line pinned to chakra's
+   only tag, the build completes. It is also **flaky over the network**: the pip layer logged 240
+   `Name or service not known` retry warnings and recovered from every one, so a single failure there is not
+   a verdict on the build.
+4. **`atlahs build -r` completes**, building AstraSim and finding the schedgen binary.
+5. **The quick test is not quick.** It converts an AI trace (Llama-7B on 128 GPUs) and an HPC trace to GOAL
+   and simulates them with LogGOPSim and htsim. On this host the LogGOPSim case alone ran for more than ten
+   minutes at 100% of one core, which is the simulator being a sequential flow-level model over a 128-rank
+   workload rather than a hang. LogGOPSim was confirmed running with its parameters on the command line
+   (`-L 3700 -o 200 -g 5 -G 0.04 -O 0 -S 0`) on the binary GOAL file it had just produced.
+
 ## What this does NOT claim
 
 - No cluster integration and no Kubernetes Job: the plan's item 5 asks for `simulation/atlahs/` with a
