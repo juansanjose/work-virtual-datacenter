@@ -50,8 +50,6 @@ a second operator instead of upgrading the running one.
 Both labs' repositories are clean, so there is no uncommitted work to rescue before retirement. The
 kubeconfigs are the one asset that lives only on this host.
 
-## Secrets and data that must not enter git
-
 ## Repositories the plan names that do not exist on this host
 
 Phase 0 asks for the repositories for networking, kube-ovn, DRA/KubeVirt, Slinky/Slurm, GPU Operator,
