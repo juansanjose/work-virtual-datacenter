@@ -114,3 +114,7 @@ misleading result rather than an error:
     verbs traffic on the physical path, which does not exist yet.
   - no congestion, loss or recovery behaviour: rxe runs over an ordinary Ethernet path with none of the
     characteristics those tests are about.
+
+The teardown path was exercised after this run rather than left untested: `bin/rdma-soft-roce.sh down` removes
+the rxe device on both peers, and both then report zero links and zero infiniband devices. The endpoints are
+left removed; `up` recreates them.

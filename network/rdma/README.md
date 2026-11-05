@@ -57,6 +57,10 @@ simulation", and emulation cannot supply the counters: **`rxe` exposes no
 `/sys/class/infiniband/rxe0/ports/1/counters` at all on this kernel**, which is stated in the run rather than
 worked around.
 
+The teardown path is exercised too, rather than left as the branch nobody runs: `down` removes the rxe device
+on both peers and both then report zero links and zero infiniband devices. The pinned packages stay installed,
+which is intended: they are the profile.
+
 `rping` is not in `rdma-core` or `libibverbs-utils` on this image, so the RDMA connection-manager handshake is
 not exercised. The two pingpong primitives use the same provider without it. Adding that package to exercise
 the CM path is a deliberate choice, not something to slip in.
