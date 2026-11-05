@@ -95,3 +95,38 @@ The host lifecycle the plan specifies (`discovered -> provisioning -> validating
 repairing -> ready`, with quarantine and decommission branches, persistent state, versioned transitions and
 health checks that gate readiness). The adapter gives that model something real to drive: it can power a host
 on, verify it came up, and take it down again.
+
+## The host lifecycle (plan item 5)
+
+`internal/hostlifecycle` models the life the plan specifies: `discovered -> provisioning -> validating ->
+ready -> draining -> repairing -> ready`, with `quarantined` and `decommissioned` branches. `vdc host
+add|list|get|transition|health` is its operator surface.
+
+Three properties, each chosen because of a way this goes wrong in practice:
+
+- **State is persisted outside the process** (`/srv/vdc/virtual-baremetal/hosts.json`, written
+  temp-file-then-rename). A restart does not forget that a host is draining or quarantined, and a crash
+  during a write cannot leave a half-parsed history.
+- **Every transition is versioned**, and a caller may pass the version it read. If the host moved on, the
+  transition is refused with `the host has moved on: expected version 1, it is at 4` rather than silently
+  overwriting somebody else's decision.
+- **Entering `ready` requires a health check to pass.** A caller cannot assert readiness; it can only ask.
+  A failed check quarantines the host and records the reason, and the CLI exits **3** so a script can tell a
+  health refusal from a bad argument (2) or a cluster problem (1).
+
+The machine drives the guest through the Redfish adapter's own KubeVirt backend (`*KubeVirt` satisfies the
+`Driver` interface directly), so the BMC view and the lifecycle view cannot disagree about whether a host is
+powered on. Transitions have effects: validation powers on, repair powers off first, decommission powers off.
+
+`tests/acceptance/virtual-baremetal/lifecycle.sh`, **22 checks, 0 failures**
+(`docs/evidence/virtual-baremetal-lifecycle.txt`), including the plan's two acceptance clauses:
+
+- **failed health validation prevents readiness**: the guest is stopped underneath the lifecycle while the
+  host is `draining`, and the request to return to `ready` is answered by quarantine with the reason
+  (`the guest is not powered on`), exit 3;
+- **drain and repair return a healthy guest to service**: `draining` leaves the guest running (in-flight work
+  can finish), `repairing` powers it off, `validating` powers it back on, and `ready` passes the health check.
+
+What it does not do yet: draining is a decision, not a drain. Nothing cordons or evicts work from the guest,
+because there is no workload on it. That changes when guests run Kubernetes workers (plan item 6), and the
+drain belongs there.

@@ -113,6 +113,8 @@ func run(args []string) int {
 		return changeFromArtifactCmd(args[1:])
 	case "session":
 		return sessionCmd(args[1:])
+	case "host":
+		return hostCmd(args[1:])
 	case "redfish":
 		return redfishCmd(args[1:])
 	case "inference":

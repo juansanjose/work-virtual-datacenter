@@ -1,0 +1,84 @@
+# Phase 5 plan item 5: the host lifecycle, and its acceptance (2026-11-04)
+
+Command: tests/acceptance/virtual-baremetal/lifecycle.sh      Result: 22 passed, 0 failed
+State:   /srv/vdc/virtual-baremetal/hosts-acceptance.json (outside the process, on the Proxmox pool)
+
+## the run
+  
+  == 0. a clean host record ==
+    added bm-01 in state discovered (version 1)
+    PASS  a new host starts in discovered
+  
+  == 1. provisioning and validation ==
+    bm-01 -> provisioning (version 2, power unknown, health false)
+    PASS  discovered -> provisioning
+    bm-01 -> validating (version 3, power On, health false)
+    PASS  provisioning -> validating
+    PASS  validation powered the guest on: VMI Running
+    bm-01 -> ready (version 4, power On, health true)
+    PASS  validating -> ready
+    PASS  the transition raised the version (3 -> 4)
+  
+  == 2. a stale version is refused rather than overwriting a decision ==
+    PASS  a stale -expect-version is refused: the host has moved on: expected version 1, it is at 4
+    PASS  the refused transition changed nothing
+  
+  == 3. failed health validation prevents readiness ==
+    bm-01 -> draining (version 5, power On, health true)
+    PASS  ready -> draining
+    PASS  draining did not kill the guest: in-flight work can finish
+      stopping the guest underneath the lifecycle, which is the failure this check is about:
+    bm-01 is now quarantined: health validation failed, so the host was quarantined instead of made ready: the guest is not powered on
+    PASS  the host went to quarantine instead of ready
+    PASS  the CLI exits 3 for a health refusal, so a script can branch on it
+    PASS  the reason is recorded in the history
+  
+  == 4. repair returns a healthy guest to service ==
+    bm-01 -> repairing (version 7, power Off, health false)
+    PASS  quarantined -> repairing
+    bm-01 -> validating (version 8, power On, health false)
+    PASS  repair powered the guest back on
+    bm-01 -> ready (version 9, power On, health true)
+    PASS  the host returned to service as ready
+  
+  == 5. identity and state survive a restart of the tooling ==
+    ID         STATE           VERSION  POWER  HEALTH   LAST TRANSITION
+    bm-01      ready           9        On     true     validated after repair
+    PASS  reading the state does not rewrite it
+    PASS  state lives outside the process (/srv/vdc/virtual-baremetal/hosts-acceptance.json)
+    PASS  the history is readable by a new process, with versions
+  
+  == 6. decommission ==
+    bm-01 -> decommissioned (version 10, power Off, health true)
+    PASS  ready -> decommissioned
+    PASS  decommissioning powered the guest off (no Running VMI)
+    PASS  decommissioned is terminal: decommissioned is terminal: cannot move to ready
+  
+  host lifecycle acceptance: 22 passed, 0 failed
+
+## the state it left behind
+  (the acceptance uses its own store file, so the operational one is untouched)
+
+## what the plan asked for, and where it is
+  lifecycle states      discovered -> provisioning -> validating -> ready -> draining -> repairing ->
+                        ready, with quarantined and decommissioned branches, in one transition table
+  persistent state      one JSON file, written temp-file-and-rename so a crash cannot leave a
+                        half-parsed history
+  versioned transitions every transition raises the version and records it against the step; a caller
+                        can pass the version it read and be refused if the host moved on
+  health checks         entering ready runs a health check, and a failed one quarantines the host with
+                        the reason instead of making it ready
+
+## three bugs the acceptance found, all of them mine
+  1. Go's flag package stops parsing at the first positional argument, so 'vdc host transition bm-01
+     draining -expect-version 1' parsed no flags at all and applied the transition the check meant to
+     be refusing. The CLI now splits positionals from flags wherever they appear.
+  2. the acceptance counted a VMI in Succeeded/Failed as a running guest, so a healthy decommission
+     looked like a failure. It now asks whether the phase is Running.
+  3. the first version of the record kept a half-finished helper in the health path; the compiler
+     caught it, and it is gone.
+
+## what this does not do
+  Draining is a decision, not a drain: nothing cordons or evicts work from the guest, because there is
+  no workload on it yet. When guests run Kubernetes workers (plan item 6) the drain has to mean
+  something, and that is where it belongs.

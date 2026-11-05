@@ -336,3 +336,11 @@ virtual_baremetal:
     verdict: not adopted. Reset returns 204 while the guest stays Off; kcli's replace hits a
       resourceVersion conflict and reports success, and ksushy's handler catches only CalledProcessError.
     next: minimal Redfish adapter over KubeVirt's API (plan item 4)
+
+host_lifecycle:
+  code: internal/hostlifecycle (states, transitions, store, machine), cmd/vdc host
+  state: /srv/vdc/virtual-baremetal/hosts.json (temp-file-and-rename; survives restarts)
+  driver: redfish.KubeVirt satisfies hostlifecycle.Driver directly, so the BMC view and the lifecycle view
+    cannot disagree about power state
+  verified: 2026-11-04, tests/acceptance/virtual-baremetal/lifecycle.sh 22 passed 0 failed
+  exit_codes: 0 ok, 1 error, 2 usage, 3 health refusal

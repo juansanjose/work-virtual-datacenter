@@ -227,6 +227,12 @@ acceptance-redfish: ## Phase 5: a Redfish request changes the guest, and the end
 redfish-up: ## run the Redfish endpoint from the working tree (the systemd unit runs the same binary)
 	./bin/vdc redfish serve -namespace virtual-baremetal -listen :9100 -credentials /srv/vdc/virtual-baremetal/redfish-credentials
 
+acceptance-lifecycle: ## Phase 5: the host lifecycle, health gating, drain and repair (22 checks)
+	tests/acceptance/virtual-baremetal/lifecycle.sh
+
+hosts: ## the host lifecycle records
+	./bin/vdc host list
+
 inference-up: ## deploy vLLM on the T4, prove inference, kill the worker, prove it comes back
 	./bin/inference-backend-up.sh
 
