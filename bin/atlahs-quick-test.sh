@@ -98,13 +98,21 @@ fi
 echo "== 5. what the quick test exercised =="
 # Asserted from its own output and artifacts, because a zero exit status from a pipeline like this can mean
 # "nothing to do" as easily as "everything worked".
-for backend in LogGOPSim htsim; do
-  if grep -qi "$backend" /srv/vdc/atlahs-quick-test.log 2>/dev/null; then
-    pass "the run names $backend"
+# Asserted on the binary being *executed*, not on the string appearing: "htsim" appears in the log from the
+# very first download (case_studies/llama_lgs_vs_htsim.bin), so a name-match would pass while the backend had
+# never run. That is exactly the kind of check that cannot fail, and the first version of this script had it.
+for spec in "LogGOPSim:/workspace/sim/LogGOPSim/LogGOPSim" "htsim:/workspace/sim/htsim-backend/sim/htsim"; do
+  name="${spec%%:*}"; exe="${spec#*:}"
+  ran=$(grep -E "Running command:.*${exe}" /srv/vdc/atlahs-quick-test.log 2>/dev/null | wc -l)
+  if [ "${ran:-0}" -ge 1 ]; then
+    pass "$name was executed ($ran invocation(s) of its binary at the pinned revision)"
   else
-    fail "the run never mentions $backend, so that backend is unverified"
+    fail "$name was never executed in this run: its binary is present but nothing ran it"
   fi
 done
+say "raw traces to GOAL to binary is the conversion chain; the binarised form is what the simulators read"
+bins=$(find "$CLONE/data" -name '*.bin' -newermt '-4 hours' 2>/dev/null | wc -l)
+[ "${bins:-0}" -ge 1 ] && pass "txt2bin produced $bins binary workload(s) for the simulators" || fail "no binarised workloads were produced"
 goals=$(find "$CLONE" -name '*.goal' -newermt '-2 hours' 2>/dev/null | wc -l)
 if [ "${goals:-0}" -ge 1 ]; then
   pass "GOAL workloads were produced ($goals file(s) written in the last two hours)"
