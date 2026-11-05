@@ -1,0 +1,112 @@
+Phase 7, plan item 3: the HPE Lustre CSI driver, evaluated for static PV/PVC access
+==================================================================================
+Date: 2026-11-05
+Host: servidor (Proxmox VE 9.2.3)
+Filesystem: 192.168.1.130@tcp:/lab, served by guest 130 (built in docs/evidence/lustre-cluster.txt)
+Evaluation cluster: k3s on guest 132 (one of Phase 7's Lustre clients)
+
+1. What the driver requires, in upstream's own words
+----------------------------------------------------
+Upstream's sbin/README.md, from the repository at the tag evaluated here:
+
+  "It is assumed that the host kernel running the Lustre CSI driver container already has lustre client
+   capabilities. Since the host kernel is used by the CSI container, all that is needed in the container are
+   any user-space tools that get invoked during the `mount -t lustre <mgs_nid_list> <dest>` operation."
+
+So the image supplies mount.lustre and the **node** supplies the kernel modules. A node with no Lustre client
+cannot mount anything this driver publishes, whatever the pod spec says.
+
+2. Why the evaluation is not on the adopted cluster
+---------------------------------------------------
+Two independent reasons, either of which would decide it:
+
+  a) the pinned compatibility matrix. Upstream's README states v0.1.8+ supports Kubernetes v1.29-v1.34. The
+     adopted cluster runs v1.36.5, outside the range. The evaluation cluster runs v1.34.13.
+
+  b) the node prerequisite. The adopted cluster's nodes run Ubuntu 24.04 on kernel 6.8.0-147 with no Lustre
+     client, and AGENTS.md §6 forbids modifying VMs 100-102 without being asked. Satisfying the prerequisite
+     there means compiling a Lustre kernel module on a node of a cluster that is in use.
+
+The lab client guests already have the client, which is what makes them the right place to test whether the
+driver works at all.
+
+3. What is deployed, and from where
+-----------------------------------
+  upstream      HewlettPackard/lustre-csi-driver, tag v0.1.13, commit 77ba4ffa6b56e4154f83790a4aa713a2313cabd9
+  manifests     platform/k8s/lustre-csi/ (upstream's kustomize base, every image pinned by digest)
+  driver image  ghcr.io/hewlettpackard/lustre-csi-driver:0.1.13
+                @sha256:4f07b2242b1fb0aea23105827729d7329864acdf595ad838e01d0bba8782aea7
+  k3s           v1.34.13+k3s1, binary sha256 b9a7c47aab81db66d0253378ddea0d06f8a6dca4dace7a26db3f00fa2f0e3717
+                verified against upstream's own sha256sum-amd64.txt ("k3s: OK")
+  sidecars      csi-node-driver-registrar v2.12.0, livenessprobe v2.14.0, busybox 1.34.1, each pinned by digest
+
+No controller Deployment is deployed, and that is deliberate: this is static provisioning, so only kubelet
+talks to the node plugin. Nothing calls CreateVolume, so no external-provisioner or attacher sidecar is needed.
+
+4. The run
+----------
+  $ bin/lustre-csi-lab-up.sh
+
+  1. the guest must actually be a Lustre client, because the driver cannot supply the kernel modules
+     lustre module loaded on 192.168.1.132 (kernel 5.14.0-611.13.1_lustre.el9.x86_64)
+  2. releasing the plain client mount on 192.168.1.132, so the only mount is the driver's
+     not mounted
+  3. k3s v1.34.13+k3s1, verified against upstream's own checksum
+     k3s: OK
+     binary installed and verified
+  4. waiting for the node to be Ready
+  6. the driver: CSIDriver, node plugin, namespace
+     namespace/lustre-csi-system created
+     csidriver.storage.k8s.io/lustre-csi.hpe.com created
+     daemonset.apps/lustre-csi-node created
+  7. waiting for the node plugin
+     lustre-csi-node-pfppr   3/3   Running   0   16s   10.42.0.4   lustre-c2   <none>   <none>
+     CSIDriver: lustre-csi.hpe.com attachRequired=false
+  8. the static volume, and a pod that writes to it
+     persistentvolume/pv-lustre-lab created
+     persistentvolumeclaim/pvc-lustre-lab created
+     pod/app-lustre created
+     pv-lustre-lab    1Gi   RWX   Retain   Bound     default/pvc-lustre-lab   lustre-fs   <unset>   6s
+     pvc-lustre-lab   Bound          pv-lustre-lab   1Gi   RWX   lustre-fs   <unset>   6s
+     app-lustre       1/1   Running   0     5s
+  9. what the driver actually mounted
+     192.168.1.130@tcp:/lab on /mnt/lus type lustre (rw,seclabel,checksum,encrypt,flock,lazystatfs,lruresize,
+       nolock,statfs_project,nouser_fid2path,nouser_xattr,verbose)
+     total 1253
+     -rw-r--r-- 1 root root  231037 Nov  5 02:37 from-131.txt
+     -rw-r--r-- 1 root root 1048576 Nov  5 02:37 from-132.bin
+     -rw-r--r-- 1 root root       0 Nov  5 02:37 from-132.txt
+     -rw-r--r-- 1 root root      24 Nov  5 02:51 from-pod.txt
+     -rw-r--r-- 1 root root  135091 Nov  5 02:51 pod-payload.txt
+    692d2a8ca23b8bf0fcc525e4844781d923d555a138868ed475ee8db629cefcd2  /mnt/lus/pod-payload.txt
+     135091 bytes
+  10. and the same bytes, read from the other client through the same filesystem
+     from the pod (through the CSI driver): 692d2a8ca23b8bf0fcc525e4844781d923d555a138868ed475ee8db629cefcd2
+     from guest 192.168.1.131:              692d2a8ca23b8bf0fcc525e4844781d923d555a138868ed475ee8db629cefcd2
+     MATCH: a Kubernetes workload's bytes are on the filesystem the other client reads
+
+Note what the pod saw when it listed the directory: the files the two clients wrote earlier in
+docs/evidence/lustre-cluster.txt (from-131.txt, from-132.bin, from-132.txt). The pod is reading the same
+filesystem, not an empty mount that happens to share a name.
+
+5. The conclusion the plan asks for
+-----------------------------------
+The driver works as advertised for static provisioning: a PV whose volumeHandle is the MGS NID list plus the
+filesystem name, a PVC bound to it, and a pod that mounts it. It is suitable, with two conditions that are
+recorded rather than assumed: the node must have a Lustre client, and the Kubernetes version should be inside
+the v1.29-v1.34 matrix.
+
+It is therefore not installed on the adopted cluster, for the two reasons in section 2. That is the plan's own
+item 4 outcome (document the integration) rather than a driver defect: the client path is proven, and
+workload consumption is proven where the prerequisite can be met without touching a cluster that is in use.
+
+6. What this does NOT show
+--------------------------
+  - no dynamic provisioning and no snapshots: only the node plugin is deployed, by design. Both would need the
+    controller sidecars, which were not added.
+  - no multi-node scheduling: one node, one DaemonSet pod. ReadWriteMany across nodes is implied by Lustre and
+    not demonstrated here.
+  - no teardown drill recorded: the script prints the teardown commands but the pod was left running at the
+    time of writing, so the unmount path is untested.
+  - no multi-OST striping, no quotas, no RDMA. The drivers here are the same ones the plain-client test used.
+  - k3s is a lab cluster on a 3 GiB guest, not a production control plane.

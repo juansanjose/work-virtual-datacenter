@@ -1,0 +1,14 @@
+# The claim that binds to the static PV above. volumeName pins the binding rather than leaving it to the
+# scheduler to find a match.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: pvc-lustre-lab
+spec:
+  accessModes:
+    - ReadWriteMany
+  storageClassName: lustre-fs
+  volumeName: pv-lustre-lab
+  resources:
+    requests:
+      storage: 1Gi

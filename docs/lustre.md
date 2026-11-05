@@ -69,6 +69,11 @@ No failover or high availability: one MGS, one MDS, one OSS. Killing the server 
 and that was not tested because it is not in doubt. No multi-OST striping, no quotas, no HSM, no InfiniBand
 (the transport is TCP on `vmbr0`, and the host has no mlx5, which lives inside VM 102).
 
-The CSI driver is deliberately absent. `versions.yaml` holds the rule from the platform survey: install the
-HPE CSI only after two clients can mount the filesystem without it, and only after checking it against
-Kubernetes v1.36.5. The first half of that condition now holds; the second has not been checked.
+## The CSI driver, evaluated
+
+`docs/lustre-csi.md` records the evaluation the plan asked for: the HPE Lustre CSI driver works for static
+PV/PVC access to this filesystem, verified by a pod whose bytes were read back identically from the other
+client. It is not installed on the adopted cluster, and the two reasons are in that document: the cluster runs
+v1.36.5 and the driver's matrix is v1.29-v1.34, and the driver needs a Lustre client on the node while
+`AGENTS.md` §6 keeps its hands off VMs 100-102. `platform/k8s/lustre-csi/` holds the manifests it ran from,
+with every image pinned by digest.

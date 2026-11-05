@@ -1,0 +1,17 @@
+# The CSIDriver object, from upstream deploy/kubernetes/base/driver.yaml at v0.1.13.
+#
+# attachRequired is false because the driver implements no ControllerPublishVolume: a Lustre filesystem is
+# mounted, not attached, so no attach/detach controller is involved.
+apiVersion: storage.k8s.io/v1
+kind: CSIDriver
+metadata:
+  name: lustre-csi.hpe.com
+  labels:
+    app.kubernetes.io/instance: lustre-csi.hpe.com
+    app.kubernetes.io/part-of: lustre-csi-driver
+    app.kubernetes.io/name: lustre-csi.hpe.com
+    app.kubernetes.io/component: csi-driver
+spec:
+  fsGroupPolicy: None
+  attachRequired: false
+  podInfoOnMount: true

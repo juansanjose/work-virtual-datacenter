@@ -101,6 +101,8 @@ the profiles this host can actually run, plus the evidence that they run.
 | `bin/inspect-stopped-vm-disk.sh` | zfs snapshot + read-only clone inspection helper | done |
 | `bin/lustre-guests-up.sh`, `bin/lustre-server-up.sh`, `bin/lustre-clients-up.sh` | Phase 7: three el9 guests on the pool, a combined MGS/MDS+OSS with the MDT and OST on their own devices, two clients | **up and mounted** |
 | `docs/lustre.md`, `docs/evidence/lustre-cluster.txt` | the platform decision and its consequence, and the two-client proof: both directions, same sha256 on both sides | captured |
+| `bin/lustre-csi-lab-up.sh`, `platform/k8s/lustre-csi/` | Phase 7 item 3: the HPE Lustre CSI driver evaluated for static PV/PVC access, every image pinned by digest, on a Kubernetes version inside its matrix | **evaluated, works; not on the adopted cluster, with the reasons recorded** |
+| `docs/lustre-csi.md`, `docs/evidence/lustre-csi.txt` | the run, the mount the driver created, and the pod's bytes read back identically from the other client | captured |
 
 Everything else in the plan is planned, not present. The adopted cluster (VMs 100-102) *is* now
 touched, deliberately and only through the Kubernetes API: a node prerequisite installed by a

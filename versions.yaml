@@ -384,8 +384,22 @@ phase_7_lustre:
   resource_estimate: "7 GiB of guest memory as built (MGS/MDS+OSS 3 GiB, two clients 2 GiB each; the clients
     need 2 GiB because dnf's metadata cache is OOM-killed at 1 GiB)"
   dkms_build_cost: "6m41s, 309 objects, two vCPUs, against the patched kernel"
-  csi: hpe-storage/hpe-csi-driver 3.3.0 available; compatibility against Kubernetes v1.36.5 to be checked
-    before it is installed, and only after two clients can mount the filesystem without it
+  csi:
+    driver: HewlettPackard/lustre-csi-driver    # not hpe-storage/hpe-csi-driver: that driver has no Lustre backend
+    tag: v0.1.13
+    commit: 77ba4ffa6b56e4154f83790a4aa713a2313cabd9
+    image: ghcr.io/hewlettpackard/lustre-csi-driver@sha256:4f07b2242b1fb0aea23105827729d7329864acdf595ad838e01d0bba8782aea7
+    kubernetes_matrix: v1.29-v1.34
+    evaluated: >-
+      k3s v1.34.13+k3s1 on guest 132 (a Lustre client). Static PV/PVC over 192.168.1.130@tcp:/lab, and the
+      pod's bytes read back identically from guest 131. docs/evidence/lustre-csi.txt
+    node_requirement: >-
+      the host kernel must already have Lustre client capabilities; the image only supplies mount.lustre
+    not_on_adopted_cluster: >-
+      two reasons: the cluster is v1.36.5, outside the matrix, and its nodes have no Lustre client, which
+      would mean compiling a kernel module on a node of a cluster that is in use
+    csi_controllers: >-
+      none deployed, by design: static provisioning only, so nothing calls CreateVolume
   guest_images:
     rocky9: /var/lib/vz/template/iso/Rocky-9-GenericCloud-Base.latest.x86_64.qcow2
     rocky9_sha256: 92c206cc6f790c61583247eefe87890f8828420662c17cacf247cec78ab4eec8

@@ -20,6 +20,7 @@ behind it.
 | 3 | Inventory as a source of truth (NetBox, Nautobot over one fixture) | `bin/verify-netbox-source.sh` 8/8, `bin/verify-inventory-agreement.sh` 9/9 |
 | 4 | Go rollout engine, Temporal, NATS, drift, react, quarantine, lease, reconcile | 70+ Go tests, `bin/verify-lease.sh` 19/19, `bin/verify-deploy.sh` 18/18 |
 | 7 | Lustre: one MGS/MDS+OSS guest and two clients, TCP, MDT and OST on their own devices. Servers and clients both el9 on Whamcloud's patched kernel | `docs/evidence/lustre-cluster.txt` (both directions, sha256 on both clients), `docs/lustre.md` |
+| 7 | Lustre CSI: the HPE Lustre CSI driver evaluated for static PV/PVC access, on a Kubernetes version inside its matrix; a pod's bytes read back identically from the other client | `bin/lustre-csi-lab-up.sh`, `docs/evidence/lustre-csi.txt`, `platform/k8s/lustre-csi/` |
 | 5A, 5B (surveyed) | NICo and BRAVE pinned, measured and gated; ownership recorded. Neither installed: both need memory this host does not have free | `profiles/infra-controller.yaml`, `profiles/brave.yaml`, `docs/operator-ownership.md` |
 | 5 (partly) | The host lifecycle: discovered to decommissioned with persistent state, versioned transitions and health gating | `tests/acceptance/virtual-baremetal/lifecycle.sh` 22/22, 26 lifecycle unit tests |
 | 5 (partly) | A Redfish adapter over KubeVirt: verified power actions, stable identity, 501 for what it does not implement | `tests/acceptance/virtual-baremetal/redfish.sh` 18/18, `docs/evidence/virtual-baremetal-redfish.txt` |
@@ -36,15 +37,13 @@ behind it.
 
 ## Next, in order (none of these need a decision from the user)
 
-1. **Phase 7, Lustre over CSI.** The filesystem exists and two clients mount it without any driver, which was
-   the condition `versions.yaml` set before the HPE CSI is worth installing. Next: check
-   `hpe-storage/hpe-csi-driver` 3.3.0 against Kubernetes v1.36.5, then install it with static provisioning
-   over `192.168.1.130@tcp:/lab` and run a pod that writes to it.
-2. **Fabric B, the parts not attempted.** EVPN/VXLAN on the Fabric B nodes is unverified (whether this SONiC
-   VS build encapsulates at all), and losing a spine is untested. Both are stated as gaps rather than
-   claimed, and both are cheap to try.
-3. **The inventory path in reverse.** `make render-from-netbox` installs intended state from NetBox, but a
+1. **Fabric B, the parts not attempted.** EVPN/VXLAN on the Fabric B nodes is unverified (whether this SONiC
+   VS build encapsulates at all), and losing a spine is untested. Both are almost certainly cheap to try.
+2. **The inventory path in reverse.** `make render-from-netbox` installs intended state from NetBox, but a
    NetBox edit does not flow back into `inventory/fabric-a.yaml`. Today the profiles mirror the fixture.
+3. **`docs/compatibility.md`** (plan line 150): one table of component, version, upstream source, dependencies,
+   tested combination and outstanding gate, gathered from what this repo has actually measured rather than
+   from the plan's intentions.
 
 ## Gated: needs a decision that is not mine
 

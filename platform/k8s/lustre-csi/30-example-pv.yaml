@@ -1,0 +1,23 @@
+# A static PersistentVolume over the lab's Lustre filesystem.
+#
+# volumeHandle is the MGS NID list plus the filesystem name. This is the whole of the "static provisioning"
+# contract: the filesystem already exists, and the PV points at it.
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: pv-lustre-lab
+spec:
+  capacity:
+    storage: 1Gi
+  volumeMode: Filesystem
+  accessModes:
+    - ReadWriteMany
+  storageClassName: lustre-fs
+  persistentVolumeReclaimPolicy: Retain
+  claimRef:
+    name: pvc-lustre-lab
+    namespace: default
+  csi:
+    driver: lustre-csi.hpe.com
+    volumeHandle: "192.168.1.130@tcp:/lab"
+    fsType: lustre

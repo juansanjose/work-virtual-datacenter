@@ -1,0 +1,8 @@
+# The driver's namespace. Upstream keeps it in the kustomize base; applied first by name order.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: lustre-csi-system
+  labels:
+    app.kubernetes.io/instance: lustre-csi.hpe.com
+    app.kubernetes.io/part-of: lustre-csi-driver
