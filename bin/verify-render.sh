@@ -76,6 +76,39 @@ head1 "4. --check reports staleness instead of writing"
 "$PY" network/ansible/render.py --inventory "$TMP/changed.yaml" --out "$TMP/c1" --check >/dev/null 2>&1
 [ $? -eq 2 ] && ok "--check on stale artifacts exits 2" || bad "--check on stale artifacts did not exit 2"
 
+head1 "4b. staleness is about the inventory's data, not its bytes"
+# A hand-written inventory carries comments and key order, and those are not data. Rewording one must not
+# invalidate a rendered configuration that did not change; changing a value must. Both halves are asserted,
+# and the mutation is verified before it is judged, because a replace that silently does nothing would make
+# this section pass while testing the other case.
+cp "$INV" "$TMP/inv.keep"
+printf '\n# a comment: not data, so not a reason to re-render\n' >> "$INV"
+if "$PY" network/ansible/render.py --inventory "$INV" --out "$TMP/c1" --check >"$TMP/rc.txt" 2>&1; then
+  if grep -q "manifest needs refreshing" "$TMP/rc.txt"; then
+    ok "a comment-only change exits 0 and says the manifest needs refreshing"
+  else
+    bad "a comment-only change exited 0 but said nothing about the manifest"; sed 's/^/        /' "$TMP/rc.txt"
+  fi
+else
+  bad "a comment-only change was reported as stale: comments are not data"; sed 's/^/        /' "$TMP/rc.txt"
+fi
+python3 - "$INV" <<'MUTATE'
+import pathlib, sys, yaml
+p = pathlib.Path(sys.argv[1]); text = p.read_text()
+old = "      - 10.0.0.1/32\n"
+assert text.count(old) == 1, f"expected one advertise line, found {text.count(old)}"
+p.write_text(text.replace(old, old + "      - 10.1.0.0/30\n", 1))
+d = yaml.safe_load(p.read_text())
+got = next(n["advertise"] for n in d["nodes"] if n["name"] == "s1")
+assert len(got) == 2, f"the mutation did not take: s1 advertises {got}"
+MUTATE
+"$PY" network/ansible/render.py --inventory "$INV" --out "$TMP/c1" --check >"$TMP/rc2.txt" 2>&1
+[ $? -eq 2 ] && ok "a value change is still stale (exit 2), mutation verified first" || {
+  bad "a value change was not reported as stale"; sed 's/^/        /' "$TMP/rc2.txt"; }
+cp "$TMP/inv.keep" "$INV"
+"$PY" network/ansible/render.py --inventory "$INV" --out "$TMP/c1" --check >/dev/null 2>&1 \
+  && ok "restoring the inventory returns --check to 0" || bad "--check is not 0 after the inventory was restored"
+
 head1 "5. the rendered configuration IS the running fabric"
 # Install the rendered config as the intended state, then let the device-side drift
 # check judge it. This is the check that matters: if the template and the device

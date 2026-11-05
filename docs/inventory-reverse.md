@@ -37,23 +37,27 @@ A human who decides the database should win still runs `--write` against the rep
 field-level difference first, so a change worth commenting can be landed by hand from that diff instead, and
 it keeps the file's leading comment block either way.
 
-## The finding: the manifest keys on the file's bytes, not its meaning
+## The finding this uncovered, and what was done about it
 
-Regenerating the fixture from an unchanged database produced the same data and different bytes, and
-`make render-check` reported:
+Regenerating the fixture from an unchanged database produced the same data and different bytes, and at the
+time `make render-check` reported:
 
     s1: artifact up to date (artifacts/fabric-a/s1.conf)
     s2: artifact up to date (artifacts/fabric-a/s2.conf)
     manifest is stale (artifacts/fabric-a/manifest.json)
 
-`render.py` records the manifest's input as `sha256` of the inventory **file's raw bytes** and the revision as
-`<git revision>+<first 12 of that hash>`. Comments and key order are not the data, so a data-identical
-regeneration still invalidates the manifest, while the rendered configuration does not change by a byte.
+The manifest recorded the input as `sha256` of the inventory **file's raw bytes**, and comments and key order
+are not the data. So a data-identical regeneration invalidated the manifest while the rendered configuration
+did not change by a byte.
 
-That is defensible for the deploy path, which pins the reviewed bytes rather than their meaning. It is worth
-knowing for the other direction too: a regeneration that changes no configuration still needs a re-render and
-a commit. It is recorded here rather than silently fixed, because changing it would change what the deploy
-path pins.
+`render.py` now records **two** hashes and judges staleness on the second: `inventory.sha256` is still the
+reviewed bytes, which is what the deploy path pins, and `inventory.data_sha256` is the parsed structure
+canonically serialised. A comment-only change exits 0 and reports that the manifest needs refreshing; a value
+change still exits 2. The revision moves only when the data does, since it is derived from the data hash.
+
+`bin/verify-render.sh` asserts both halves, and verifies the mutation took effect before judging it, because
+a replace that silently does nothing would make the check pass while testing the other case. That is not
+hypothetical: the first version of that check did exactly that.
 
 ## Not shown
 

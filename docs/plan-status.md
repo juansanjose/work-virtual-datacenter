@@ -17,7 +17,7 @@ behind it.
 | 1A | Adopt Slinky/Slurm, run a CPU job | `docs/evidence/vdc-slurm-cpu-job.txt`, `srun` on `cpu-workers-0` |
 | 1B | Recover the stopped labs, plan retirement | 14 ZFS snapshots `@retire-20261104`, `inventory/retirement.yaml` |
 | 2 | Fabric A through netlab, and Fabric A to the cluster | `bin/verify-netlab-sonic-bgp.sh`, `docs/fabric-cluster-link.md`, pod reaches both loopbacks |
-| 3 | Inventory and configuration generation | `bin/verify-render.sh` 11/11, `inventory/fabric-a.yaml` drives the artifacts |
+| 3 | Inventory and configuration generation, with staleness judged on the inventory's data rather than its bytes | `bin/verify-render.sh` 14/14, `inventory/fabric-a.yaml` drives the artifacts |
 | 3 | Inventory as a source of truth (NetBox, Nautobot over one fixture) | `bin/verify-netbox-source.sh` 8/8, `bin/verify-inventory-agreement.sh` 9/9 |
 | 4 | Go rollout engine, Temporal, NATS, drift, react, quarantine, lease, reconcile | 70+ Go tests, `bin/verify-lease.sh` 19/19, `bin/verify-deploy.sh` 18/18 |
 | 7 | Lustre: one MGS/MDS+OSS guest and two clients, TCP, MDT and OST on their own devices. Servers and clients both el9 on Whamcloud's patched kernel | `docs/evidence/lustre-cluster.txt` (both directions, sha256 on both clients), `docs/lustre.md` |
@@ -40,9 +40,7 @@ behind it.
 
 ## Next, in order (none of these need a decision from the user)
 
-1. **The manifest's input hash.** `render.py` keys the manifest on the inventory file's bytes, so a
-   data-identical regeneration needs a re-render and a commit. Either key it on the parsed data or document
-   that a regeneration is a change; today it is documented (`docs/inventory-reverse.md`).
+Nothing is left here that is not gated: see the table below for what is waiting on capacity or a decision.
 
 ## Gated: needs a decision that is not mine
 
@@ -67,8 +65,10 @@ behind it.
 - Nothing compares the *devices* with NetBox continuously; drift is measured against rendered artifacts, and
   nothing re-checks `inventory/fabric-a.yaml` against NetBox on a schedule either: the reverse path is a check
   someone runs (`make verify-inventory-reverse`), not a loop.
-- The rendered manifest keys on the inventory file's **bytes**, so a regeneration that changes no
-  configuration still invalidates it and needs a re-render and a commit (`docs/inventory-reverse.md`).
+- The rendered manifest records the inventory's bytes and its data, and judges staleness on the data: a
+  comment-only change reports that the manifest needs refreshing rather than failing, and a value change is
+  stale. What it cannot do is tell a *deliberate* comment change from a typo, so the recorded bytes hash and
+  the revision still move on every rewrite of the file.
 - Peering Manager's sessions are checked against the inventory and the live fabric, but the
   engine still does not *generate* neighbour configuration from it: the artifact's `neighbor`
   lines come from the inventory, and this check is what catches the two drifting apart.

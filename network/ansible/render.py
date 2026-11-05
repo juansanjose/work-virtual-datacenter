@@ -317,6 +317,18 @@ def sha256_bytes(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+def sha256_data(value) -> str:
+    """The hash of what the inventory MEANS, not of how it is typed.
+
+    Key order, indentation and comments are not data, so a file regenerated from the same source of truth
+    hashes the same here while its bytes differ. Staleness is judged on this: the repo's fixture is
+    hand-written and documented, and rewording a comment in it must not invalidate a rendered configuration
+    that did not change.
+    """
+    canonical = json.dumps(value, sort_keys=True, separators=(",", ":"), default=str)
+    return hashlib.sha256(canonical.encode()).hexdigest()
+
+
 def git_revision(path: pathlib.Path) -> str:
     """The last commit that touched the inventory, or 'nogit' outside a repository."""
     try:
@@ -363,7 +375,8 @@ def main() -> int:
     validate(inv)
 
     fabric = inv["fabric"]
-    revision = f"{git_revision(inv_path)}+{sha256_bytes(raw)[:12]}"
+    data_sha = sha256_data(inv)
+    revision = f"{git_revision(inv_path)}+{data_sha[:12]}"
     rendered = render_all(inv)
 
     out_dir = pathlib.Path(args.out) / fabric
@@ -401,13 +414,33 @@ def main() -> int:
         # The path as the caller wrote it, not as resolved on this host: an absolute
         # path would make the manifest environment-specific and break the determinism
         # the artifact tree is supposed to have.
-        "inventory": {"path": args.inventory, "sha256": sha256_bytes(raw)},
+        # Two hashes, because they answer different questions. sha256 is the reviewed BYTES, which is what the
+        # deploy path pins. data_sha256 is what the inventory MEANS, which is what staleness is judged on: a
+        # hand-written file with different comments describes the same fabric.
+        "inventory": {"path": args.inventory, "sha256": sha256_bytes(raw), "data_sha256": data_sha},
         "artifacts": entries,
     }
     manifest_text = json.dumps(manifest, indent=2, sort_keys=True) + "\n"
     manifest_path = out_dir / MANIFEST
     current_manifest = manifest_path.read_text() if manifest_path.exists() else None
-    if current_manifest != manifest_text:
+
+    # The verdict is about meaning. If the data hash is unchanged, a different recorded bytes hash (and with
+    # it the revision, which is derived from the data hash and so only moves when the data does) is not
+    # staleness: the manifest needs its byte record brought up to date. A data change is stale as before.
+    needs_refresh = False
+    if current_manifest is not None:
+        try:
+            current = json.loads(current_manifest)
+        except ValueError:
+            current = None
+        if current and current.get("inventory", {}).get("data_sha256") == data_sha:
+            normalised = json.loads(manifest_text)
+            normalised["inventory"]["sha256"] = current["inventory"].get("sha256")
+            normalised["revision"] = current.get("revision")
+            if json.dumps(normalised, indent=2, sort_keys=True) + "\n" == current_manifest:
+                needs_refresh = True
+
+    if current_manifest != manifest_text and not needs_refresh:
         if args.check:
             status = EXIT_STALE
             print(f"manifest is stale ({manifest_path})")
@@ -418,6 +451,12 @@ def main() -> int:
             # Touching a last-modification marker keeps make-style callers honest without
             # putting a timestamp inside any artifact (that would break determinism).
             (out_dir / LASTMOD).touch()
+    elif needs_refresh and not args.check:
+        manifest_path.write_text(manifest_text)
+        print(f"manifest refreshed ({manifest_path}): the inventory's bytes changed, its data did not")
+        (out_dir / LASTMOD).touch()
+    elif needs_refresh:
+        print(f"manifest needs refreshing ({manifest_path}): the inventory's bytes changed, its data did not")
 
     if args.intended_dir:
         intended = pathlib.Path(args.intended_dir)

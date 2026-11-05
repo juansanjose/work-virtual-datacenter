@@ -22,9 +22,22 @@ Exit codes: `0` fine, `2` the artifacts are stale relative to the inventory (`--
 
 `artifacts/<fabric>/<device>.conf` plus `artifacts/<fabric>/manifest.json`. The manifest
 records the input revision (the last commit that touched the inventory, joined with the
-inventory's sha256) and a sha256 per artifact. The rendered configs and the manifest are
-tracked in git on purpose: a rendered configuration is the reviewable artifact, and the
+inventory's **data** hash) and a sha256 per artifact. The rendered configs and the manifest
+are tracked in git on purpose: a rendered configuration is the reviewable artifact, and the
 diff in a pull request is the review.
+
+The inventory is recorded **two ways**, because they answer different questions:
+
+- `inventory.sha256` is the hash of the file's **bytes**, which is what the deploy path pins
+  when it asks which bytes were reviewed;
+- `inventory.data_sha256` is the hash of what the inventory **means** (its parsed structure,
+  canonically serialised), and it is what staleness is judged on.
+
+Comments, indentation and key order are not data. A hand-written inventory carries all three,
+so rewording a comment does not invalidate a rendered configuration that did not change: that
+run exits 0 and reports that the manifest needs refreshing, because its byte record is out of
+date. Changing a value still makes the artifacts stale and exits 2. `bin/verify-render.sh`
+asserts both halves, with the mutation verified before it is judged.
 
 Determinism is deliberate and enforced by the proof script:
 

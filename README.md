@@ -58,8 +58,8 @@ the profiles this host can actually run, plus the evidence that they run.
 | `docs/runbooks.md` | operator runbooks: fabric lifecycle, services, drift, react, quarantine | current |
 | `network/ansible/render.py` + `templates/frr.conf.j2` | validates the address plan, then renders each device's config from the inventory | 11 checks + live |
 | `inventory/fabric-a.yaml` | the source of truth: pools, fabric options, per-device addresses, peers | drives rendering |
-| `artifacts/` | rendered configuration + manifest (input revision, per-file sha256) | tracked, reviewable |
-| `bin/verify-render.sh` | determinism, validation, diffs, staleness, and that the render matches the fabric | 11/11 pass |
+| `artifacts/` | rendered configuration + manifest (input revision, the inventory's bytes and data hashes, per-file sha256) | tracked, reviewable |
+| `bin/verify-render.sh` | determinism, validation, diffs, staleness (on the inventory's data, not its bytes), and that the render matches the fabric | 14/14 pass |
 | `docs/rendering.md` | the pipeline, the shared significance rule and the limits | current |
 | `docs/evidence/vdc-rendering.txt` | the proof script's output and the change loop, plus the failures found | captured |
 | `vdc change-from-artifact` + `internal/render/` | turns an artifact manifest into a change file with verified provenance | live |

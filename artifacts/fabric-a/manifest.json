@@ -13,8 +13,9 @@
   ],
   "fabric": "fabric-a",
   "inventory": {
+    "data_sha256": "6fd0b5c1163db2d48a710bb2be8f66102e9868a86b6fbfaf84f4ad9765692fe3",
     "path": "inventory/fabric-a.yaml",
     "sha256": "536f31682ed6f5f8c178ec2079572594988b71b355c42d953adf52b3b0e5993f"
   },
-  "revision": "83c35d1+536f31682ed6"
+  "revision": "83c35d1+6fd0b5c1163d"
 }
