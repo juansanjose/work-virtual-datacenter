@@ -344,3 +344,24 @@ host_lifecycle:
     cannot disagree about power state
   verified: 2026-11-04, tests/acceptance/virtual-baremetal/lifecycle.sh 22 passed 0 failed
   exit_codes: 0 ok, 1 error, 2 usage, 3 health refusal
+
+phase_5a_nico:
+  upstream: https://github.com/dsx-ai-factory/infra-controller
+  pinned_tag: v2.4.0-rc.5
+  profile: profiles/infra-controller.yaml
+  dev_path: kind + DevSpace; bootstrap installs cert-manager, PostgreSQL, Vault, Temporal, Keycloak
+  status: pinned and measured, NOT installed
+  gate: 7 GiB of 125 GiB available; the stack is a kind node plus four dependencies plus Core, REST,
+    Site Agent and Machine-a-Tron, and upstream publishes no resource figure
+  measured: docker 29.9.2 present; overlay and nf_nat loaded, br_netfilter is not; kind and devspace absent;
+    helm and kubectl present; 394 GiB disk free
+
+phase_5b_brave:
+  upstream: https://github.com/RafaySystems/brave
+  pinned_ref: main (no release tags exist upstream)
+  profile: profiles/brave.yaml
+  mechanism: VirtualBox + Vagrant VMs joined by a VirtualBox NAT network; power by VBoxManage, no BMC
+  status: surveyed and pinned, NOT installed
+  gate: same memory gate; a lab VM has to be started to host VirtualBox
+  measured: lab VMs use cpu=host so vmx reaches the guest and /dev/kvm exists, making the infra_exists path
+    on a disposable VM plausible; VirtualBox on the Proxmox host is refused outright

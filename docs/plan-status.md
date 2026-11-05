@@ -19,6 +19,7 @@ behind it.
 | 3 | Inventory and configuration generation | `bin/verify-render.sh` 11/11, `inventory/fabric-a.yaml` drives the artifacts |
 | 3 | Inventory as a source of truth (NetBox, Nautobot over one fixture) | `bin/verify-netbox-source.sh` 8/8, `bin/verify-inventory-agreement.sh` 9/9 |
 | 4 | Go rollout engine, Temporal, NATS, drift, react, quarantine, lease, reconcile | 70+ Go tests, `bin/verify-lease.sh` 19/19, `bin/verify-deploy.sh` 18/18 |
+| 5A, 5B (surveyed) | NICo and BRAVE pinned, measured and gated; ownership recorded. Neither installed: both need memory this host does not have free | `profiles/infra-controller.yaml`, `profiles/brave.yaml`, `docs/operator-ownership.md` |
 | 5 (partly) | The host lifecycle: discovered to decommissioned with persistent state, versioned transitions and health gating | `tests/acceptance/virtual-baremetal/lifecycle.sh` 22/22, 26 lifecycle unit tests |
 | 5 (partly) | A Redfish adapter over KubeVirt: verified power actions, stable identity, 501 for what it does not implement | `tests/acceptance/virtual-baremetal/redfish.sh` 18/18, `docs/evidence/virtual-baremetal-redfish.txt` |
 | 5 (partly) | KubeVirt v1.9.1 on nested virtualization, one booting guest, and the Redfish evaluation: ksushy is not usable (silent no-op power actions) | `docs/evidence/virtual-baremetal-kubevirt.txt`, `docs/virtual-baremetal.md` |
@@ -34,10 +35,9 @@ behind it.
 
 ## Next, in order (none of these need a decision from the user)
 
-1. **Phase 5A/5B**, the NVIDIA Infra Controller and BRAVE profiles. The lifecycle model they would build on
-   exists now; neither has been evaluated, and both are large enough that they start with a survey of what
-   the operators need (a control plane, credentials, and in 5B's case a multi-node topology).
-2. **Phase 7, Lustre.** Redfish against a real KubeVirt guest (`ksushy`), then the
+1. **Phase 7, Lustre.** HPE CSI with static provisioning over a pre-created filesystem; the host has no
+   Lustre today, so it starts with deciding whether a lab filesystem is worth the disk.
+ Redfish against a real KubeVirt guest (`ksushy`), then the
    NVIDIA Infra Controller and BRAVE profiles. Heavy: KubeVirt on the adopted cluster is a real change
    to a cluster that is in use (see the standing rules in `docs/operating-mode.md`).
  HPE CSI with static provisioning over a pre-created filesystem. The host has
@@ -48,6 +48,7 @@ behind it.
 | Item | Gate |
 |---|---|
 | Phase 8B (Run:ai ~20 GiB), 9B (NVCF ~64 GiB), 10 (Hedgehog VLAB ~19 GiB), and any multi-GPU placement claim | RAM. VMs 101 and 102 hold 96 GiB of 125 GiB and are a pre-existing, in-use cluster; exporting or shrinking them needs the owner's say-so |
+| Phase 5A (NICo) and 5B (BRAVE) | RAM. NICo's dev stack is a kind node plus cert-manager, PostgreSQL, Vault, Temporal, Keycloak, Core, REST, a site agent and Machine-a-Tron; BRAVE needs a lab VM started to host VirtualBox. With 7 GiB of 125 GiB free from VMs 101-102, neither fits without risking the adopted cluster |
 | *not* gated: real inference on the single T4 | it works today. `k8s-w1` advertises `nvidia.com/gpu=1` and vLLM serves real completions there; this row used to be listed as RAM-blocked and that was wrong |
 | Changes to VMs 100-102 | `AGENTS.md` §6: do not modify, restart or reinstall unless explicitly asked |
 | Edits to `AGENTS.md` / `SOUL.md` | protected instruction files; needs one click |
