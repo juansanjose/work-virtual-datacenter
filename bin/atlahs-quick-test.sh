@@ -101,7 +101,10 @@ echo "== 5. what the quick test exercised =="
 # Asserted on the binary being *executed*, not on the string appearing: "htsim" appears in the log from the
 # very first download (case_studies/llama_lgs_vs_htsim.bin), so a name-match would pass while the backend had
 # never run. That is exactly the kind of check that cannot fail, and the first version of this script had it.
-for spec in "LogGOPSim:/workspace/sim/LogGOPSim/LogGOPSim" "htsim:/workspace/sim/htsim-backend/sim/htsim"; do
+# The htsim pattern is deliberately a path prefix rather than one binary name: that tree's Makefile builds many
+# targets (htsim, htsim_dumbell_roce, htsim_dumbell_hpcc, htsim_mpswift ...) and which one the pipeline uses is
+# upstream's business, so matching "/sim/htsim" accepts any of them without accepting a file name.
+for spec in "LogGOPSim:/sim/LogGOPSim/LogGOPSim" "htsim:/sim/htsim"; do
   name="${spec%%:*}"; exe="${spec#*:}"
   ran=$(grep -E "Running command:.*${exe}" /srv/vdc/atlahs-quick-test.log 2>/dev/null | wc -l)
   if [ "${ran:-0}" -ge 1 ]; then
