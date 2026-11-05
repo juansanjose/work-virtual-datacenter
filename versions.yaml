@@ -378,3 +378,11 @@ phase_7_lustre:
   resource_estimate: "about 5 GiB of guest memory (MGS/MDS+OSS 3 GiB, two clients 1 GiB each)"
   csi: hpe-storage/hpe-csi-driver 3.3.0 available; compatibility against Kubernetes v1.36.5 to be checked
     before it is installed, and only after two clients can mount the filesystem without it
+  guest_images:
+    rocky9: /var/lib/vz/template/iso/Rocky-9-GenericCloud-Base.latest.x86_64.qcow2
+    rocky9_sha256: 92c206cc6f790c61583247eefe87890f8828420662c17cacf247cec78ab4eec8
+    ubuntu2404: /var/lib/vz/template/iso/noble-server-cloudimg-amd64.img
+    ubuntu2404_sha256: 04e8f2461a16a44e78a370284471f29616cdd9baf1893df25807b71f985b6c94
+    note: >-
+      the Ubuntu image already on the host did not match upstream's current digest (5fa5b05e...), so it was
+      re-fetched: the client packages are built for kernel 6.8.0-35 and a stale image would not match them
