@@ -40,7 +40,36 @@ behind it.
 
 ## Next, in order (none of these need a decision from the user)
 
-Nothing is left here that is not gated: see the table below for what is waiting on capacity or a decision.
+Re-read against PLAN.md's phase list, because an earlier version of this section said nothing was left. That
+was wrong: phases 6, 8, 8C and parts of 10 are neither done nor gated on capacity. They are:
+
+1. **Phase 6, ATLAHS.** Pin `spcl/atlahs` with its recursive submodules, reproduce its documented container
+   build and quick test with supplied traces, then add `simulation/atlahs/` with a container build, a
+   Kubernetes Job manifest and recorded provenance (source revision, trace provenance, backend, topology,
+   parameters, results). No GPU is needed: it is a simulator. Verify backend support (LogGOPSim, HTSim) at the
+   pinned revision rather than assuming it.
+2. **Phase 8, the RDMA groundwork that needs no hardware.** `network/rdma/` recording required and available
+   modules (`mlx5_core`, `mlx5_ib`, `ib_core`, `ib_uverbs`, `rdma_cm`) verified per host and guest kernel
+   rather than loaded blindly, and a **software-RDMA profile** using `rdma_rxe` if the kernel supports it,
+   with verbs traffic between two test endpoints, labelled functional emulation with no performance claims.
+   The plan's own acceptance for Phase 8 is "RDMA verbs traffic works between two test endpoints", which this
+   can meet without an mlx5.
+3. **Phase 8, DRANET's requirements.** Pin DRANET and verify its Kubernetes DRA, runtime and NRI requirements
+   against this cluster. DRA is already known to be served here; the runtime and NRI are exactly the two
+   things `docs/compatibility.md` marks unmeasured, so this is what would measure them.
+4. **Phase 8C, distributed launch.** A single-GPU NCCL or PyTorch smoke test on the T4 and a CPU MPI job on
+   the Slurm pool, stating plainly what one GPU does not prove (multi-GPU NCCL correctness, cross-node
+   collectives).
+5. **Phase 6, the fake GPU fleet.** The Run:ai fake GPU operator in a dedicated simulation profile, with the
+   scheduling drills (fragmentation, bin-packing, admission failure, simulated node health) and allocation
+   events wired to the host lifecycle workflows. The plan warns to verify its coexistence rules before sharing
+   a cluster with real GPU components, so the lab k3s (the Lustre CSI evaluation's cluster) is the natural
+   place rather than the adopted cluster.
+
+Gated or absent, and *not* in the list above: RDMA over the physical mlx5 (it lives inside VM 102, and
+AGENTS.md §6 keeps hands off VMs 100-102), Hedgehog's VLAB and its operator (no checkout on this host, and its
+documented mesh asks for ~19 GiB), NMX-C/ATLAHS trace capture of real workloads (needs the simulator pinned
+first), and the four RAM-budgeted platforms in the gate table below.
 
 ## Gated: needs a decision that is not mine
 
