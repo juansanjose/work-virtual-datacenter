@@ -1,0 +1,114 @@
+#!/usr/bin/env bash
+# Phase 6, item 1: reproduce ATLAHS's documented container build and quick test at a pinned revision.
+#
+#   bin/atlahs-quick-test.sh            build the components if needed, then run the quick test
+#   bin/atlahs-quick-test.sh --image    only build the container image (long: the base is an NGC image)
+#
+# The plan asks for the pin, the documented build, the quick test with supplied traces, and verification that
+# the backends exist at that revision. The quick test is that verification: it converts upstream traces to
+# GOAL and simulates them with LogGOPSim and htsim, so a passing quick test is backend support demonstrated
+# rather than asserted.
+#
+# Two things this script refuses to paper over:
+#
+#   - the revision. spcl/atlahs publishes no tags, so it is pinned by commit. If the clone is not at that
+#     commit the script stops, because a quick test from a different revision proves nothing about this one.
+#   - the submodules. A clone with --shallow-submodules lands on each submodule's branch tip instead of the
+#     recorded commit, and `git submodule status` marks those with a leading `+`. That state renders, so it is
+#     checked rather than assumed: it changes which version of vllm, astra-sim or lammps is in play.
+set -uo pipefail
+
+ATLAHS_PIN=fb51a99f908e550318056ebb3e084f3d2fff55bd
+CLONE=/srv/vdc/vendor/atlahs
+IMAGE=atlahs
+PASS=0
+FAIL=0
+
+pass() { printf '  PASS  %s\n' "$*"; PASS=$((PASS + 1)); }
+fail() { printf '  FAIL  %s\n' "$*"; FAIL=$((FAIL + 1)); }
+say()  { printf '        %s\n' "$*"; }
+
+echo "== 1. the clone is at the pinned revision, with the recorded submodules =="
+if [ ! -d "$CLONE/.git" ]; then
+  fail "$CLONE is not a clone; run: git clone --recurse-submodules https://github.com/spcl/atlahs.git $CLONE"
+  echo; echo "atlahs: $PASS passed, $FAIL failed"; exit "$FAIL"
+fi
+head=$(git -C "$CLONE" rev-parse HEAD)
+if [ "$head" = "$ATLAHS_PIN" ]; then
+  pass "atlahs is at the pinned commit ${ATLAHS_PIN:0:12}"
+else
+  fail "atlahs is at ${head:0:12}, not the pinned ${ATLAHS_PIN:0:12}: this run would not be about the pinned revision"
+fi
+off=$(git -C "$CLONE" submodule status --recursive 2>/dev/null | grep -c '^+')
+if [ "${off:-0}" -eq 0 ]; then
+  pass "all submodules are at the revisions the superproject records"
+else
+  fail "$off submodule(s) are off their recorded commits (the leading + in git submodule status)"
+  git -C "$CLONE" submodule status --recursive 2>/dev/null | grep '^+' | head -5 | sed 's/^/          /'
+fi
+say "submodules: $(git -C "$CLONE" submodule status 2>/dev/null | wc -l) recorded"
+
+echo "== 2. the container image, from the repository's own Dockerfile =="
+img=$(docker image inspect "$IMAGE" --format '{{.Id}}' 2>/dev/null)
+if [ -n "$img" ]; then
+  pass "image $IMAGE is present (${img:0:19})"
+elif [ "${1:-}" = "--image" ] || ! docker image inspect "$IMAGE" >/dev/null 2>&1; then
+  say "base image: $(grep -m1 '^FROM' "$CLONE/Dockerfile" | awk '{print $2}')  (an NGC image, pulls without credentials)"
+  say "building; this takes a long time and several tens of GB of layers"
+  if ( cd "$CLONE" && docker build -t "$IMAGE" . ) > /srv/vdc/atlahs-docker-build.log 2>&1; then
+    img=$(docker image inspect "$IMAGE" --format '{{.Id}}' 2>/dev/null)
+    pass "image built (${img:0:19}); the build log is /srv/vdc/atlahs-docker-build.log"
+  else
+    fail "the image build failed; the last lines are in /srv/vdc/atlahs-docker-build.log"
+    tail -8 /srv/vdc/atlahs-docker-build.log | sed 's/^/          /'
+    echo; echo "atlahs: $PASS passed, $FAIL failed"; exit "$FAIL"
+  fi
+fi
+[ "${1:-}" = "--image" ] && { echo; echo "atlahs image: $PASS passed, $FAIL failed"; exit "$FAIL"; }
+
+echo "== 3. the components the documented flow builds =="
+# `build -r` compiles what is needed to reproduce the paper's results. The container is run as the calling
+# user and the repository is mounted at /workspace, exactly as the README documents.
+if ( cd "$CLONE" && docker run --user "$(id -u):$(id -g)" -v "$PWD":/workspace "$IMAGE" build -r ) \
+     > /srv/vdc/atlahs-build-components.log 2>&1; then
+  pass "atlahs build -r completed"
+else
+  fail "atlahs build -r failed; last lines:"
+  tail -10 /srv/vdc/atlahs-build-components.log | sed 's/^/          /'
+fi
+
+echo "== 4. the quick test: upstream traces, converted to GOAL, simulated =="
+if ( cd "$CLONE" && docker run --user "$(id -u):$(id -g)" -v "$PWD":/workspace "$IMAGE" run -q ) \
+     > /srv/vdc/atlahs-quick-test.log 2>&1; then
+  pass "atlahs run -q completed"
+else
+  fail "atlahs run -q failed; last lines:"
+  tail -12 /srv/vdc/atlahs-quick-test.log | sed 's/^/          /'
+fi
+
+echo "== 5. what the quick test exercised =="
+# Asserted from its own output and artifacts, because a zero exit status from a pipeline like this can mean
+# "nothing to do" as easily as "everything worked".
+for backend in LogGOPSim htsim; do
+  if grep -qi "$backend" /srv/vdc/atlahs-quick-test.log 2>/dev/null; then
+    pass "the run names $backend"
+  else
+    fail "the run never mentions $backend, so that backend is unverified"
+  fi
+done
+goals=$(find "$CLONE" -name '*.goal' -newermt '-2 hours' 2>/dev/null | wc -l)
+if [ "${goals:-0}" -ge 1 ]; then
+  pass "GOAL workloads were produced ($goals file(s) written in the last two hours)"
+  find "$CLONE" -name '*.goal' -newermt '-2 hours' 2>/dev/null | head -3 | sed 's/^/          /'
+else
+  fail "no GOAL files were produced, so nothing was converted"
+fi
+for f in "$CLONE/sim/LogGOPSim" "$CLONE/sim/htsim-backend"; do
+  [ -e "$f" ] && pass "the backend is vendored in-tree: ${f#"$CLONE"/}" || fail "missing: ${f#"$CLONE"/}"
+done
+say "trace source, per the README: the ATLAHS trace collection at http://storage2.spcl.ethz.ch/traces/"
+say "the run's own log: /srv/vdc/atlahs-quick-test.log"
+
+echo
+echo "atlahs: $PASS passed, $FAIL failed"
+exit "$FAIL"
