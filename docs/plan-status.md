@@ -19,7 +19,7 @@ behind it.
 | 3 | Inventory and configuration generation | `bin/verify-render.sh` 11/11, `inventory/fabric-a.yaml` drives the artifacts |
 | 3 | Inventory as a source of truth (NetBox, Nautobot over one fixture) | `bin/verify-netbox-source.sh` 8/8, `bin/verify-inventory-agreement.sh` 9/9 |
 | 4 | Go rollout engine, Temporal, NATS, drift, react, quarantine, lease, reconcile | 70+ Go tests, `bin/verify-lease.sh` 19/19, `bin/verify-deploy.sh` 18/18 |
-| 7 (resolved) | Lustre's supported kernel/server/client combination, from upstream's own trees: el9.7 servers with a patched kernel, Ubuntu 24.04 clients only | `storage/lustre/PLATFORM.md`, `versions.yaml` |
+| 7 | Lustre: one MGS/MDS+OSS guest and two clients, TCP, MDT and OST on their own devices. Servers and clients both el9 on Whamcloud's patched kernel | `docs/evidence/lustre-cluster.txt` (both directions, sha256 on both clients), `docs/lustre.md` |
 | 5A, 5B (surveyed) | NICo and BRAVE pinned, measured and gated; ownership recorded. Neither installed: both need memory this host does not have free | `profiles/infra-controller.yaml`, `profiles/brave.yaml`, `docs/operator-ownership.md` |
 | 5 (partly) | The host lifecycle: discovered to decommissioned with persistent state, versioned transitions and health gating | `tests/acceptance/virtual-baremetal/lifecycle.sh` 22/22, 26 lifecycle unit tests |
 | 5 (partly) | A Redfish adapter over KubeVirt: verified power actions, stable identity, 501 for what it does not implement | `tests/acceptance/virtual-baremetal/redfish.sh` 18/18, `docs/evidence/virtual-baremetal-redfish.txt` |
@@ -36,15 +36,15 @@ behind it.
 
 ## Next, in order (none of these need a decision from the user)
 
-1. **Phase 7, Lustre: create the guests.** The supported combination is resolved and written down
-   (`storage/lustre/PLATFORM.md`): servers must be el9 guests on Whamcloud's patched kernel, because
-   upstream publishes no Ubuntu 24.04 server build at all. Next: one combined MGS/MDS+OSS guest with a
-   dedicated OST device, and two Ubuntu clients, which fits in about 5 GiB of guest memory.
- Redfish against a real KubeVirt guest (`ksushy`), then the
-   NVIDIA Infra Controller and BRAVE profiles. Heavy: KubeVirt on the adopted cluster is a real change
-   to a cluster that is in use (see the standing rules in `docs/operating-mode.md`).
- HPE CSI with static provisioning over a pre-created filesystem. The host has
-   no Lustre today; this starts with deciding whether a lab filesystem is worth the disk.
+1. **Phase 7, Lustre over CSI.** The filesystem exists and two clients mount it without any driver, which was
+   the condition `versions.yaml` set before the HPE CSI is worth installing. Next: check
+   `hpe-storage/hpe-csi-driver` 3.3.0 against Kubernetes v1.36.5, then install it with static provisioning
+   over `192.168.1.130@tcp:/lab` and run a pod that writes to it.
+2. **Fabric B, the parts not attempted.** EVPN/VXLAN on the Fabric B nodes is unverified (whether this SONiC
+   VS build encapsulates at all), and losing a spine is untested. Both are stated as gaps rather than
+   claimed, and both are cheap to try.
+3. **The inventory path in reverse.** `make render-from-netbox` installs intended state from NetBox, but a
+   NetBox edit does not flow back into `inventory/fabric-a.yaml`. Today the profiles mirror the fixture.
 
 ## Gated: needs a decision that is not mine
 

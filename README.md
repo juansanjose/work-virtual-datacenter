@@ -99,6 +99,8 @@ the profiles this host can actually run, plus the evidence that they run.
 | `docs/fabric-cluster-link.md`, `docs/evidence/vdc-fabric-cluster-link.txt` | every bridge and route, and what the link does not do yet | captured |
 | `recovered/`, `docs/recovery.md` | config read out of the five stopped lab VMs (no VM started) | done |
 | `bin/inspect-stopped-vm-disk.sh` | zfs snapshot + read-only clone inspection helper | done |
+| `bin/lustre-guests-up.sh`, `bin/lustre-server-up.sh`, `bin/lustre-clients-up.sh` | Phase 7: three el9 guests on the pool, a combined MGS/MDS+OSS with the MDT and OST on their own devices, two clients | **up and mounted** |
+| `docs/lustre.md`, `docs/evidence/lustre-cluster.txt` | the platform decision and its consequence, and the two-client proof: both directions, same sha256 on both sides | captured |
 
 Everything else in the plan is planned, not present. The adopted cluster (VMs 100-102) *is* now
 touched, deliberately and only through the Kubernetes API: a node prerequisite installed by a

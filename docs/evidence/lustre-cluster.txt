@@ -1,0 +1,149 @@
+Phase 7: Lustre, server and two clients, on disposable lab guests
+=================================================================
+Date: 2026-11-05
+Host: servidor (Proxmox VE 9.2.3, kernel 7.0.12-1-pve)
+Guests: 130 lustre-mds (Rocky 9 / el9), 131 lustre-c1, 132 lustre-c2 (both Rocky 9 / el9)
+
+Nothing in this file was simulated. Every command was run against the guests named above, and the failures
+are kept in the order they happened, because the order is the part that is expensive to rediscover.
+
+1. The server: which platform, and why
+--------------------------------------
+Upstream publishes a Lustre server build for Enterprise Linux 9 only in this release, and that build carries
+its own patched kernel. storage/lustre/PLATFORM.md has the survey; this is the consequence:
+
+  release            2.17.0
+  server tree        https://downloads.whamcloud.com/public/lustre/lustre-2.17.0/el9.7/server/
+  patched kernel     5.14.0-611.13.1_lustre.el9
+  transport          TCP (vmbr0, 192.168.1.130)
+
+2. The dependency that reads like a missing Lustre package
+----------------------------------------------------------
+  $ sudo dnf install -y lustre kmod-lustre-osd-ldiskfs lustre-osd-ldiskfs-mount
+  Error:
+   Problem: conflicting requests
+    - nothing provides ldiskfsprogs >= 1.44.3.wc1 needed by kmod-lustre-osd-ldiskfs
+
+`ldiskfsprogs` is not a Lustre package. It is the name Whamcloud's patched e2fsprogs provides, published in
+a third tree:
+
+  [whamcloud-e2fsprogs]
+  baseurl=https://downloads.whamcloud.com/public/e2fsprogs/latest/el9/
+
+With that repository present, the same install completes. This is recorded because "nothing provides
+ldiskfsprogs" sends you looking for a Lustre component that does not exist.
+
+3. The server, running
+----------------------
+  $ uname -r
+  5.14.0-611.13.1_lustre.el9.x86_64
+
+  $ lsblk -o NAME,SIZE,TYPE,MOUNTPOINT
+  sdb                10G disk            <- the OST, its own virtio disk on the pool
+  sdc                 5G disk            <- the MDT, also its own disk
+
+  $ sudo mkfs.lustre --fsname=lab --ost --index=0 --mgsnode=192.168.1.130@tcp /dev/sdb
+  $ sudo mkfs.lustre --fsname=lab --mgs --mdt --index=0 /dev/sdc
+  $ sudo mount -t lustre /dev/sdc /lustre/mdt
+  $ sudo mount -t lustre /dev/sdb /lustre/ost
+
+  $ sudo lctl list_nids
+  192.168.1.130@tcp
+
+  $ sudo lctl dl | grep -E 'mdt|ost'
+  UP mdt lab-MDT0000 lab-MDT0000_UUID
+  UP ost OSS OSS_uuid
+  UP osp lab-OST0000-osc-MDT0000 lab-MDT0000-mdtlov_UUID
+
+So the filesystem is on its own devices, not inside a file on somebody else's filesystem. The MDT device was
+added after the guest was created, which is why the VM has two extra disks rather than one.
+
+4. The clients: five failures, in order
+---------------------------------------
+Upstream publishes `lustre-client-modules-6.8.0-35-generic` for Ubuntu 24.04 as a prebuilt package. The
+first client guests ran Ubuntu 24.04 with kernel 6.8.0-147. Lustre modules are tied to an exact kernel, so
+that package installs and then fails at modprobe; the Ubuntu path is therefore a source build through
+module-assistant. The clients were rebuilt as el9 so that one kernel serves everything.
+
+On el9 the prebuilt path looked available (`kmod-lustre-client`) and is not, for a reason dnf only states
+after the kernel is in place:
+
+  a) before the patched kernel is installed:
+     nothing provides kernel(vfs_create) = 0x46947afc needed by kmod-lustre-client-2.17.0-1.el9
+
+  b) after it is installed:
+     package kmod-lustre-client-2.17.0-1.el9.x86_64 conflicts with kernel-lustre provided by
+     kernel-core-5.14.0-611.13.1_lustre.el9.x86_64
+
+The prebuilt module requires the patched kernel's symbols and then refuses to coexist with it. The modules
+therefore come from `lustre-client-dkms`, which builds against the running kernel:
+
+  c) dkms comes from EPEL and libyaml-devel from CRB. Neither is in the Whamcloud trees nor enabled by
+     default on Rocky 9, and the error is "No match for argument: dkms".
+
+  d) at 1 GiB of RAM the guests cannot even cache the metadata:
+       bash: line 4:  5219 Killed    sudo dnf -q makecache
+     The OOM killer reads like a network failure. Both clients run at 2 GiB.
+
+  e) after a successful build, DKMS reports "installed" and the module is still invisible:
+       $ sudo dkms status
+       lustre-client/2.17.0, 5.14.0-611.13.1_lustre.el9.x86_64, x86_64: installed
+       $ sudo modprobe lustre
+       modprobe: FATAL: Module lustre not found in directory /lib/modules/5.14.0-611.13.1_lustre.el9.x86_64
+     The module is present at /lib/modules/<kver>/extra/lustre.ko.xz; the dependency cache predates it.
+     `sudo depmod -a $(uname -r)` is what makes modprobe find it.
+
+Build cost, measured: 6 minutes 41 seconds, exit code 0, 309 object files, on two vCPUs.
+
+5. The clients, mounted
+-----------------------
+  $ dkms status
+  lustre-client/2.17.0, 5.14.0-611.13.1_lustre.el9.x86_64, x86_64: installed
+
+  $ mount -t lustre 192.168.1.130@tcp:/lab /mnt/lustre
+  $ findmnt -n -t lustre -o SOURCE /mnt/lustre
+  192.168.1.130@tcp:/lab                      (on both 131 and 132)
+
+  $ lfs df -h /mnt/lustre
+  lab-MDT0000_UUID          2.8G      1.6M      2.5G   1%  /mnt/lustre[MDT:0]
+  lab-OST0000_UUID          9.2G      1.6M      8.7G   1%  /mnt/lustre[OST:0]
+
+6. The property that matters: two clients, one filesystem
+---------------------------------------------------------
+Written by 131, read by 132:
+
+  131: sha256sum /mnt/lustre/from-131.txt   -> 5c5090d742bf27c03819b7db6988618e04b099dd6e9e639ccfb54f62c764fb1f
+       231037 bytes
+  132: sha256sum /mnt/lustre/from-131.txt   -> 5c5090d742bf27c03819b7db6988618e04b099dd6e9e639ccfb54f62c764fb1f
+       231037 bytes
+
+Written by 132, read by 131:
+
+  132: sudo dd if=/dev/urandom of=/mnt/lustre/from-132.bin bs=1M count=1
+       sha256 9ad66ed8d45100259c471c4d9d1094e308ed2fee1cdf4e9f80e5807eec0e6003, 1048576 bytes
+  131: sha256 9ad66ed8d45100259c471c4d9d1094e308ed2fee1cdf4e9f80e5807eec0e6003, 1048576 bytes
+
+Both directions, byte for byte, on a filesystem served by a third guest.
+
+A trap worth recording from this test: the reverse direction was first run without sudo and produced an empty
+file, whose sha256 then matched on both clients. Two agreeing hashes of the empty string is not evidence, and
+it looked like a pass.
+
+7. What this does NOT show
+--------------------------
+  - no failover and no high availability: one MGS, one MDS, one OSS. Killing the server takes the filesystem
+    down, and that was not tested either, because it is not in doubt.
+  - no multi-OST striping, no quotas, no HSM, no ldiskfs tuning beyond the default.
+  - no InfiniBand: TCP on vmbr0 only, and the host has no mlx5 (it is inside VM 102).
+  - no CSI driver. Per versions.yaml, the HPE CSI is only installed after two clients mount without it,
+    which is what section 6 is for. It is not installed yet.
+  - the guests are disposable lab capacity on the lab-ssd pool, not production and not HA.
+
+8. Reproducing it
+-----------------
+  bin/lustre-guests-up.sh     three guests on the pool (server 3 GiB, clients 2 GiB each, el9)
+  bin/lustre-server-up.sh     repos, patched kernel, MDT and OST formatted and mounted
+  bin/lustre-clients-up.sh    per client: patched kernel, dkms build, depmod, mount
+
+All three are idempotent and refuse to guess: the client script skips a guest that is already mounted and
+stops rather than mounting when the module is absent.

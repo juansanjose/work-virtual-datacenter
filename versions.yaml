@@ -370,12 +370,20 @@ phase_7_lustre:
   release: lustre-2.17.0
   tree: https://downloads.whamcloud.com/public/lustre/lustre-2.17.0/
   server_platform: "el9.7 yum repository, including the patched kernel kernel-5.14.0-611.13.1_lustre.el9"
-  client_platform: "ubuntu2404 .debs (lustre-client-modules-6.8.0-35-generic) or the el9 repository"
+  client_platform: "el9.7 yum repository, modules built by lustre-client-dkms against the patched kernel"
   ubuntu2404_server_build: none   # upstream publishes client only for Ubuntu 24.04, which decides the topology
+  ubuntu2404_client_note: >-
+    upstream's Ubuntu client modules are built for kernel 6.8.0-35 and a current Ubuntu 24.04 guest runs
+    6.8.0-147, so the Ubuntu path compiles from source through module-assistant as well. The el9 prebuilt
+    kmod-lustre-client is not usable either: it requires the patched kernel's symbols and then conflicts with
+    kernel-lustre, which that kernel provides. Clients are el9 and build via dkms.
+  server_kernel: 5.14.0-611.13.1_lustre.el9        # the only kernel the server modules load on
   transport: TCP
   decision_record: storage/lustre/PLATFORM.md
-  status: combination resolved, guests not created yet
-  resource_estimate: "about 5 GiB of guest memory (MGS/MDS+OSS 3 GiB, two clients 1 GiB each)"
+  status: built and verified; two clients mount and agree byte for byte (docs/evidence/lustre-cluster.txt)
+  resource_estimate: "7 GiB of guest memory as built (MGS/MDS+OSS 3 GiB, two clients 2 GiB each; the clients
+    need 2 GiB because dnf's metadata cache is OOM-killed at 1 GiB)"
+  dkms_build_cost: "6m41s, 309 objects, two vCPUs, against the patched kernel"
   csi: hpe-storage/hpe-csi-driver 3.3.0 available; compatibility against Kubernetes v1.36.5 to be checked
     before it is installed, and only after two clients can mount the filesystem without it
   guest_images:
