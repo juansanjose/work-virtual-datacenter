@@ -61,6 +61,40 @@ this lab would use against a shared cluster.
 | The target VM | this repository | a disposable lab VM's disk on the pool | one provisioning owner at a time; BRAVE and NICo never both touch it |
 | Generated state and credentials | BRAVE | outside Git | recorded by path in `compute/brave/`, never committed |
 
+## The chain: physical host to Kubernetes node to KubeVirt guest
+
+The plan asks for this explicitly, and it is worth having in one place because every link has a different
+owner and a different blast radius:
+
+    servidor  (Proxmox VE 9.2.3, kernel 7.0.12-1-pve)          owner: its operator
+      |
+      |-- VM 100 k8s-cp1, VM 101 k8s-w1, VM 102 k8s-w2         owner: the cluster (AGENTS.md §6: hands off)
+      |     |
+      |     |-- Kubernetes nodes v1.36.5 / v1.36.2             owner: the cluster
+      |           |
+      |           |-- virt-launcher pods                       owner: KubeVirt, installed by this repository
+      |                 |
+      |                 |-- KubeVirt guest bm-01                owner: this repository (guest-bm-01.yaml)
+      |                       on node k8s-w1, pod IP out of the pod CIDR
+      |
+      |-- VM 130 (Lustre MGS/MDS+OSS), 131, 132 (Lustre clients, one running k3s)
+      |                                                         owner: this repository, disposable
+      |
+      |-- VM 121 (the retired DRA lab, stopped)                 owner: the retirement archive
+
+The hardware chain is the same shape and is what makes a GPU usable from a guest:
+
+    T4 10de:1eb8 @ 0000:3b:00.0   -> VM 101 (k8s-w1)  -> advertised as nvidia.com/gpu: 1  -> used by the
+                                                          inference CRD and its controller
+    T4 10de:1eb8 @ 0000:d8:00.0   stays on the host (driver 615.71.09): the second one, not in the cluster
+    mlx5 15b3:1017 @ 0000:5e:00.0 -> VM 102 (k8s-w2): the only ConnectX-5, so the host has no mlx5 at all
+    82599 8086:10fb @ 0000:19:00.1 -> VM 121 (stopped): the retired lab's passthrough NIC
+
+**Why the chain matters rather than the table alone**: a guest's "physical host" is a Kubernetes node, whose
+physical host is a Proxmox VM, whose host is `servidor`. So an action on a guest that reaches the kernel
+reaches a node of a cluster that is in use, which is exactly why the lab guests are on `lab-ssd` and why
+VirtualBox on the Proxmox host is refused.
+
 ## Why this document exists
 
 Three of the four gates in this project have been about ownership rather than capability: a fabric nobody

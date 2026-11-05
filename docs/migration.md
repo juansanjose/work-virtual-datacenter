@@ -52,6 +52,23 @@ kubeconfigs are the one asset that lives only on this host.
 
 ## Secrets and data that must not enter git
 
+## Repositories the plan names that do not exist on this host
+
+Phase 0 asks for the repositories for networking, kube-ovn, DRA/KubeVirt, Slinky/Slurm, GPU Operator,
+cert-manager, Hedgehog and ATLAHS to be inventoried. The first seven are covered above: the networking work
+lives inside this repository (`network/netlab/`, `network/lab/`), and the adopted releases are in-cluster
+rather than checked out. Two of them are **not present anywhere on this host**:
+
+    $ find /root /srv /opt /home -maxdepth 5 -iname '*hedgehog*' -o -maxdepth 5 -iname '*atlahs*'
+    (no output)
+
+That is the finding, not an omission. There is nothing to inventory for either, which also means neither has
+ever been run here and no claim in this repository depends on them. A profile that needs Hedgehog's VLAB or
+ATLAHS starts by obtaining the source and pinning the revision, which is what the `to_verify` entries in
+`versions.yaml` record.
+
+## Secrets to exclude, and what was excluded
+
 | Asset | Location | Handling |
 |---|---|---|
 | webhook HMAC secret | `/srv/vdc/webhook-secret` | stays outside the repository; referenced by path only |
