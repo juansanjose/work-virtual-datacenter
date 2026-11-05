@@ -365,3 +365,16 @@ phase_5b_brave:
   gate: same memory gate; a lab VM has to be started to host VirtualBox
   measured: lab VMs use cpu=host so vmx reaches the guest and /dev/kvm exists, making the infra_exists path
     on a disposable VM plausible; VirtualBox on the Proxmox host is refused outright
+
+phase_7_lustre:
+  release: lustre-2.17.0
+  tree: https://downloads.whamcloud.com/public/lustre/lustre-2.17.0/
+  server_platform: "el9.7 yum repository, including the patched kernel kernel-5.14.0-611.13.1_lustre.el9"
+  client_platform: "ubuntu2404 .debs (lustre-client-modules-6.8.0-35-generic) or the el9 repository"
+  ubuntu2404_server_build: none   # upstream publishes client only for Ubuntu 24.04, which decides the topology
+  transport: TCP
+  decision_record: storage/lustre/PLATFORM.md
+  status: combination resolved, guests not created yet
+  resource_estimate: "about 5 GiB of guest memory (MGS/MDS+OSS 3 GiB, two clients 1 GiB each)"
+  csi: hpe-storage/hpe-csi-driver 3.3.0 available; compatibility against Kubernetes v1.36.5 to be checked
+    before it is installed, and only after two clients can mount the filesystem without it
