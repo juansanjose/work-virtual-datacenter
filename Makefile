@@ -187,6 +187,15 @@ verify-inventory-reverse: ## prove the reverse path both ways: edit NetBox, see 
 verify-fabric-b: ## Fabric B acceptance: sessions, RIB, cross-leaf traffic, a link failure and its recovery
 	./bin/verify-fabric-b.sh
 
+rdma-inventory: ## read-only: RDMA modules per kernel, devices and tools, loading nothing
+	./bin/rdma-inventory.sh
+
+rdma-soft-roce: ## soft-RDMA on two guests, and verbs traffic between them (emulation, no perf claims)
+	./bin/rdma-soft-roce.sh up
+
+rdma-soft-roce-down: ## remove the rxe endpoints
+	./bin/rdma-soft-roce.sh down
+
 verify-fabric-b-spine-loss: ## Fabric B: lose a whole spine and get it back, with the datapath asserted
 	./bin/verify-fabric-b-spine-loss.sh
 

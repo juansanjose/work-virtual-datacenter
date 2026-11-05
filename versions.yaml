@@ -372,6 +372,18 @@ phase_5b_brave:
   measured: lab VMs use cpu=host so vmx reaches the guest and /dev/kvm exists, making the infra_exists path
     on a disposable VM plausible; VirtualBox on the Proxmox host is refused outright
 
+rdma:
+  inventory: "bin/rdma-inventory.sh, 2026-11-05, read-only: every kernel this lab touches asked separately, because availability for one is not availability for another"
+  modules_available: "all six checked (mlx5_core, mlx5_ib, ib_core, ib_uverbs, rdma_cm, rdma_rxe) on the host kernel 7.0.12-1-pve and on the el9 guests' 5.14.0-611.13.1_lustre.el9"
+  host_has_no_hardware: "mlx5_core and mlx5_ib are loaded on the host with no device to bind: the only ConnectX-5 (15b3:1017 at 0000:5e:00.0) is passed through to VM 102"
+  the_one_pf_has_no_rdma_device: "on k8s-w2 (VM 102), mlx5_core is bound to the ConnectX-5 and mlx5_ib is not loaded, so /sys/class/infiniband is empty. Loading it is a change to a node of a cluster in use: AGENTS.md section 6"
+  physical_endpoints_today: zero   # one PF in one guest; host-to-host verbs needs two
+  soft_roce_profile: "bin/rdma-soft-roce.sh: rdma_rxe on guests 131 and 132, one device each on eth0, verified 2026-11-05: 11/11 -- both ports PORT_ACTIVE, ibv_rc_pingpong and ibv_ud_pingpong 1000 round trips each, with the client's and the server's own summaries agreeing (8192000 bytes, ~0.10 s per side). Labelled functional emulation: the plan requires no hardware performance claims"
+  tools: "rdma-core 61.0-2.el9 and libibverbs-utils 61.0-2.el9, the versions the distribution ships, installed by that exact version rather than by tag"
+  no_counters_in_emulation: "rxe exposes no /sys/class/infiniband/rxe0/ports/1/counters on this kernel, so the plan's observed hardware counters cannot be met in emulation; the two sides' own summaries are the evidence"
+  not_shown: "RDMA-CM (rping is not in rdma-core or libibverbs-utils on this image), SR-IOV, device-plugin or DRANET allocation, Lustre over RDMA, and any congestion or loss behaviour"
+  evidence: docs/evidence/vdc-rdma.txt
+
 phase_7_lustre:
   release: lustre-2.17.0
   tree: https://downloads.whamcloud.com/public/lustre/lustre-2.17.0/

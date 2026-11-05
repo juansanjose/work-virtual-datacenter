@@ -1,0 +1,116 @@
+RDMA: the inventory, and verbs traffic between two endpoints over soft-RDMA
+============================================================================
+Date: 2026-11-05
+Host: servidor (Proxmox VE 9.2.3), guests 130/131/132 on lab-ssd, the adopted cluster read-only
+
+Two runs, in the order the plan asks for them: the survey first (read-only, nothing loaded), then the
+emulation profile that meets Phase 8's acceptance ("RDMA verbs traffic works between two test endpoints")
+without the hardware, which this environment does not have. Both are captured output, not a reconstruction.
+
+  bin/rdma-inventory.sh     read-only: modules per kernel, devices, tools. Loads nothing, installs nothing.
+  bin/rdma-soft-roce.sh up  two endpoints over rdma_rxe, verbs traffic, both sides' own records.
+
+==============================================================================
+1. What exists, per kernel, before anything was loaded
+==============================================================================
+== the host (servidor) ==
+  kernel: 7.0.12-1-pve
+    mlx5_core: available for this kernel
+    mlx5_ib: available for this kernel
+    ib_core: available for this kernel
+    ib_uverbs: available for this kernel
+    rdma_cm: available for this kernel
+    rdma_rxe: available for this kernel
+  loaded now: rdma_ucm ib_iser rdma_cm ib_umad ib_ipoib ib_cm mlx5_ib ib_uverbs ib_core mlx5_core 
+  devices: 
+  tools: rdma=yes ibv_rc_pingpong=yes
+  physical NICs, from the passthrough map in versions.yaml: no mlx5 on the host (it is inside VM 102)
+== the lab guests (el9, Whamcloud's patched kernel) ==
+  130 (192.168.1.130, the Lustre server): kernel 5.14.0-611.13.1_lustre.el9.x86_64, 6/6 modules available, verbs tools: no
+  131 (192.168.1.131, Lustre client): kernel 5.14.0-611.13.1_lustre.el9.x86_64, 6/6 modules available, verbs tools: yes
+  132 (192.168.1.132, Lustre client, runs the k3s): kernel 5.14.0-611.13.1_lustre.el9.x86_64, 6/6 modules available, verbs tools: yes
+== the adopted cluster's workers, read-only ==
+  k8s-w1 (192.168.1.61): kernel 6.8.0-147-generic, mellanox devices: 0, mlx5 modules: none loaded, ib devices: none
+  k8s-w2 (192.168.1.62): kernel 6.8.0-147-generic, mellanox devices: 1, mlx5 modules: mlx5_core , ib devices: none
+== what the guests' repositories provide, by version ==
+  
+
+  Nothing was loaded, installed or changed. To build soft-RDMA on top of this: bin/rdma-soft-roce.sh
+
+==============================================================================
+2. The emulation profile: verbs traffic between two guests
+==============================================================================
+== 1. the modules each peer must be able to load ==
+  PASS  192.168.1.131 can load ib_core ib_uverbs rdma_cm rdma_rxe
+  PASS  192.168.1.132 can load ib_core ib_uverbs rdma_cm rdma_rxe
+== 2. the verbs tools, from the distribution's own packages ==
+  PASS  192.168.1.131 already has the verbs tools
+  PASS  192.168.1.132 already has the verbs tools
+== 3. one soft-RDMA device per peer, on its real interface ==
+  PASS  192.168.1.131: link rxe0/1 state ACTIVE physical_state LINK_UP netdev eth0 
+  PASS  192.168.1.132: link rxe0/1 state ACTIVE physical_state LINK_UP netdev eth0 
+== 4. the provider sees a port, and the port is active ==
+  PASS  192.168.1.131: ibv_devinfo reports PORT_ACTIVE on rxe0
+        	fw_ver:				0.0.0
+  PASS  192.168.1.132: ibv_devinfo reports PORT_ACTIVE on rxe0
+        	fw_ver:				0.0.0
+== 5. verbs traffic between the two endpoints ==
+  PASS  the client reports 1000 round trips
+          remote address: LID 0x0000, QPN 0x000011, PSN 0xb562f2, GID fe80::be24:11ff:fe62:4c21
+        8192000 bytes in 0.14 seconds = 473.27 Mbit/sec
+        1000 iters in 0.14 seconds = 138.48 usec/iter
+  PASS  the server's own record of the same exchange agrees: 8192000 bytes in 0.14 seconds = 473.03 Mbit/sec
+        rxe exposes no /sys/class/infiniband/rxe0/ports/1/counters on this kernel, so there are no hardware
+        counters to report: the plan asks for observed counters on the physical path, and emulation cannot
+        supply them. The two summaries above are the evidence for this profile.
+== 6. the second primitive: unreliable datagram ==
+  PASS  unreliable-datagram pingpong exchanged 1000 round trips
+== 7. the RDMA-CM path, which is what a real application uses ==
+        rping is not installed on this image, so the RDMA-CM path is not exercised here: the two pingpong
+        primitives above use the same provider without the CM handshake
+
+== 8. what this emulation is, and what it is not ==
+        transport: rdma_rxe (software), over the guests' ordinary Ethernet path on vmbr0
+        proven: queue pairs, memory registration, the provider and libibverbs, RC and UD primitives, both sides
+        NOT proven: throughput, latency, congestion behaviour or lossless-fabric operation; rxe has none of the
+                   hardware's characteristics, and none of these numbers are a performance measurement
+        physical endpoints today: zero. The only mlx5 is the PF inside VM 102, where mlx5_core is bound and no
+                   ib device exists, and the host has no mlx5 at all (bin/rdma-inventory.sh)
+
+soft-RDMA: 11 passed, 0 failed
+
+==============================================================================
+3. The three things this run establishes, and the one it cannot
+==============================================================================
+  - the host has no mlx5 at all: mlx5_core and mlx5_ib are loaded with no device to bind, because the only
+    ConnectX-5 is passed through to VM 102. "Driver loaded" does not mean "hardware present", and this is the
+    check that shows the difference.
+  - the one PF that exists has no RDMA device: on k8s-w2, mlx5_core is bound to the ConnectX-5 and mlx5_ib is
+    not loaded, so /sys/class/infiniband/ is empty there. Bringing it up is a change to a node of a cluster
+    that is in use, which AGENTS.md section 6 puts behind an explicit request.
+  - so physical RoCE has zero endpoints today, not one: one PF, in one guest, and host-to-host verbs needs
+    two.
+  - what the emulation cannot supply is the counters. rxe exposes no
+    /sys/class/infiniband/rxe0/ports/1/counters on this kernel, so the plan's "observed hardware counters and
+    performance separately from simulation" cannot be met here. The numbers the tools print (a few hundred
+    Mbit/s, tens of microseconds per iteration) are software-copy numbers over an ordinary Ethernet path and
+    are not a performance measurement.
+
+Two faults of my own, both in this script's first version and both kept here because each produced a
+misleading result rather than an error:
+
+  - the rdma tool was called without sudo and without an absolute path, and its stderr went to /dev/null. The
+    symptom was "rdma link: nothing" three steps later, with the actual "Operation not permitted" discarded.
+  - the check for traffic asserted on port_rcv_data in sysfs, which rxe does not expose. It failed on a working
+    exchange, and the fix was to assert on what both ends actually report instead.
+
+==============================================================================
+4. What this file does not show
+==============================================================================
+  - no physical RoCE, for the three reasons in section 3.
+  - no RDMA-CM handshake: rping is not in rdma-core or libibverbs-utils on this image, so the two pingpong
+    primitives exercise the provider without the connection manager.
+  - no SR-IOV, no device plugin, no DRANET allocation, and no Lustre over RDMA: the plan orders those after
+    verbs traffic on the physical path, which does not exist yet.
+  - no congestion, loss or recovery behaviour: rxe runs over an ordinary Ethernet path with none of the
+    characteristics those tests are about.

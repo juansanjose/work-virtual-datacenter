@@ -28,6 +28,7 @@ behind it.
 | 5 (partly) | A Redfish adapter over KubeVirt: verified power actions, stable identity, 501 for what it does not implement | `tests/acceptance/virtual-baremetal/redfish.sh` 18/18, `docs/evidence/virtual-baremetal-redfish.txt` |
 | 5 (partly) | KubeVirt v1.9.1 on nested virtualization, one booting guest, and the Redfish evaluation: ksushy is not usable (silent no-op power actions) | `docs/evidence/virtual-baremetal-kubevirt.txt`, `docs/virtual-baremetal.md` |
 | 10 (partly) | Fabric B: two spines, two leaves, eBGP | `bin/verify-fabric-b.sh` 35/35 |
+| 8 (partly) | RDMA: the module survey per kernel (nothing loaded blindly), the physical path measured, and verbs traffic between two endpoints over soft-RDMA, labelled emulation | `bin/rdma-inventory.sh`, `bin/rdma-soft-roce.sh` 11/11, `network/rdma/README.md`, `docs/evidence/vdc-rdma.txt` |
 | 10 (partly) | Fabric B: losing a whole spine, and EVPN/VXLAN over VNI 100 with hosts behind it, type-2 routes in both directions and the datapath asserted | `bin/verify-fabric-b-spine-loss.sh` 28/28, `bin/verify-fabric-b-evpn.sh` 30/30, `docs/fabric-b-overlay.md` |
 | 12, use case 1 | Exoscale network change: NetBox to verified peer | `bin/netbox-routing-policy-drill.sh` 12/12 |
 | extra | Peering Manager profile, seeded with the fabric's peering | `docs/evidence/vdc-peering-manager.txt` |
@@ -48,26 +49,21 @@ was wrong: phases 6, 8, 8C and parts of 10 are neither done nor gated on capacit
    Kubernetes Job manifest and recorded provenance (source revision, trace provenance, backend, topology,
    parameters, results). No GPU is needed: it is a simulator. Verify backend support (LogGOPSim, HTSim) at the
    pinned revision rather than assuming it.
-2. **Phase 8, the RDMA groundwork that needs no hardware.** `network/rdma/` recording required and available
-   modules (`mlx5_core`, `mlx5_ib`, `ib_core`, `ib_uverbs`, `rdma_cm`) verified per host and guest kernel
-   rather than loaded blindly, and a **software-RDMA profile** using `rdma_rxe` if the kernel supports it,
-   with verbs traffic between two test endpoints, labelled functional emulation with no performance claims.
-   The plan's own acceptance for Phase 8 is "RDMA verbs traffic works between two test endpoints", which this
-   can meet without an mlx5.
-3. **Phase 8, DRANET's requirements.** Pin DRANET and verify its Kubernetes DRA, runtime and NRI requirements
+2. **Phase 8, DRANET's requirements.** Pin DRANET and verify its Kubernetes DRA, runtime and NRI requirements
    against this cluster. DRA is already known to be served here; the runtime and NRI are exactly the two
    things `docs/compatibility.md` marks unmeasured, so this is what would measure them.
-4. **Phase 8C, distributed launch.** A single-GPU NCCL or PyTorch smoke test on the T4 and a CPU MPI job on
+3. **Phase 8C, distributed launch.** A single-GPU NCCL or PyTorch smoke test on the T4 and a CPU MPI job on
    the Slurm pool, stating plainly what one GPU does not prove (multi-GPU NCCL correctness, cross-node
    collectives).
-5. **Phase 6, the fake GPU fleet.** The Run:ai fake GPU operator in a dedicated simulation profile, with the
+4. **Phase 6, the fake GPU fleet.** The Run:ai fake GPU operator in a dedicated simulation profile, with the
    scheduling drills (fragmentation, bin-packing, admission failure, simulated node health) and allocation
    events wired to the host lifecycle workflows. The plan warns to verify its coexistence rules before sharing
    a cluster with real GPU components, so the lab k3s (the Lustre CSI evaluation's cluster) is the natural
    place rather than the adopted cluster.
 
-Gated or absent, and *not* in the list above: RDMA over the physical mlx5 (it lives inside VM 102, and
-AGENTS.md §6 keeps hands off VMs 100-102), Hedgehog's VLAB and its operator (no checkout on this host, and its
+Gated or absent, and *not* in the list above: RDMA over the physical mlx5 (the one PF is inside VM 102 with
+`mlx5_core` bound and no `mlx5_ib`, so there are zero physical endpoints, and AGENTS.md §6 keeps hands off
+VMs 100-102), Hedgehog's VLAB and its operator (no checkout on this host, and its
 documented mesh asks for ~19 GiB), NMX-C/ATLAHS trace capture of real workloads (needs the simulator pinned
 first), and the four RAM-budgeted platforms in the gate table below.
 
