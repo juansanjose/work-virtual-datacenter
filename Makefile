@@ -181,6 +181,12 @@ fabric-b-up: ## Fabric B: two spines, two leaves, eBGP, its own management netwo
 verify-fabric-b: ## Fabric B acceptance: sessions, RIB, cross-leaf traffic, a link failure and its recovery
 	./bin/verify-fabric-b.sh
 
+verify-fabric-b-spine-loss: ## Fabric B: lose a whole spine and get it back, with the datapath asserted
+	./bin/verify-fabric-b-spine-loss.sh
+
+verify-fabric-b-evpn: ## Fabric B: VNI 100 over EVPN/VXLAN, with the negative control first
+	./bin/verify-fabric-b-evpn.sh
+
 fabric-b-down: ## tear Fabric B down by container name, never via clab.yml
 	@# Deliberately not `containerlab destroy -t clab.yml`: netlab regenerates that file with its default
 	@# management network (netlab_mgmt), which is Fabric A's, and a destroy would take that bridge with it.

@@ -1,0 +1,123 @@
+Fabric B: losing a spine, and EVPN/VXLAN over the same fabric
+==============================================================
+Date: 2026-11-05
+Host: servidor, Fabric B as built in docs/fabric-b.md (spine1/spine2/leaf1/leaf2, eBGP full mesh)
+
+Both runs below are the captured output of the two scripts, not a reconstruction.
+
+  bin/verify-fabric-b-spine-loss.sh    the two-spine failure the base acceptance does not cover
+  bin/verify-fabric-b-evpn.sh          whether this SONiC VS build encapsulates at all, which plan-status.md
+                                       listed as unverified
+
+Two things the scripts caught in themselves while being written, kept because they are the kind of error that
+would otherwise have been reported as a fabric fault:
+
+  - the spine-loss script first read the prefix-count column as $9, which is Up/Down, so every session was
+    reported as down at a moment when all eight were Established. The right column is $10.
+  - the EVPN script first compared the EVPN peer's first field to the bare address, but FRR prints that peer
+    as "leaf2(10.20.0.22)": name and address together. The comparison never matched, so the run said the
+    session had not come up while the next section printed the routes it had exchanged.
+
+Another check was tightened rather than left as it was: after the spine returned, the session was Established
+with 0 prefixes for a moment, and "Established" was accepted. It now waits for the prefix count to return
+(section 6 of the spine-loss run reports 2 and 3 prefixes, which is the baseline).
+
+==============================================================================
+1. losing a spine, then getting it back
+==============================================================================
+== 1. baseline: both spines in service, cross-leaf traffic on the wire ==
+  PASS  spine1 is running
+  PASS  spine2 is running
+  PASS  leaf1 is running
+  PASS  leaf2 is running
+  PASS  leaf1 sees spine1 Established, receiving 3 prefixes
+  PASS  leaf1 sees spine2 Established, receiving 2 prefixes
+  PASS  leaf2 sees spine1 Established, receiving 2 prefixes
+  PASS  leaf2 sees spine2 Established, receiving 3 prefixes
+  PASS  spine1 sees leaf1 Established, receiving 3 prefixes
+  PASS  spine1 sees leaf2 Established, receiving 3 prefixes
+  PASS  spine2 sees leaf1 Established, receiving 2 prefixes
+  PASS  spine2 sees leaf2 Established, receiving 2 prefixes
+  PASS  baseline: leaf1 loopback reaches leaf2 loopback
+        the path leaf1 is using now: 10.20.0.22 via 10.21.3.1 dev Ethernet4 src 10.21.3.2 uid 0 
+== 2. spine1 goes away: both leaf ports facing it are shut ==
+        shut Ethernet0 on leaf1
+        shut Ethernet0 on leaf2
+== 3. the sessions to spine1 fall, and only those ==
+  PASS  leaf1's session to spine1 is no longer Established
+  PASS  leaf2's session to spine1 is no longer Established
+  PASS  leaf1's session to spine2 stayed Established, still receiving 2 prefixes
+  PASS  leaf2's session to spine2 stayed Established, still receiving 2 prefixes
+== 4. the datapath survives on the remaining spine ==
+  PASS  leaf1 loopback still reaches leaf2 loopback with spine1 gone
+        where it goes now: 10.20.0.22 via 10.21.3.1 dev Ethernet4 src 10.21.3.2 uid 0 
+  PASS  leaf1 now reaches leaf2 through the spine2 link (10.21.3.1), not the spine1 link
+  PASS  no remaining route points at spine1's link address
+== 5. and the other spine has taken the whole table ==
+  PASS  spine2 still has leaf1's loopback
+  PASS  spine2 still has leaf2's loopback
+        spine2 BGP routes:
+          B>* 10.20.0.21/32 [20/0] via 10.21.3.2, Ethernet0, weight 1, 07:06:44
+          B>* 10.20.0.22/32 [20/0] via 10.21.4.2, Ethernet4, weight 1, 07:23:18
+== 6. spine1 comes back ==
+  PASS  leaf1's session to spine1 is Established again and carrying 2 prefixes
+  PASS  leaf2's session to spine1 is Established again and carrying 3 prefixes
+  PASS  cross-leaf traffic still works after the spine returned
+  PASS  leaf1's BGP table has the path through spine1 again (2 reference(s) to 10.21.1.1)
+        session uptimes on leaf1: spine1=00:00:11 spine2=07:07:00
+  PASS  spine1's session uptime reset (00:00:11), so it really went down and came back
+  PASS  spine2's session was never disturbed (07:07:00)
+
+fabric B spine loss: 28 passed, 0 failed
+
+==============================================================================
+2. EVPN/VXLAN over the same fabric
+==============================================================================
+== 1. the underlay, before anything overlay-shaped is added ==
+  PASS  spine1 is running
+  PASS  spine2 is running
+  PASS  leaf1 is running
+  PASS  leaf2 is running
+  PASS  both leaves have both underlay sessions Established
+  PASS  the underlay carries leaf1's loopback to leaf2's loopback
+== 2. VNI 100 on both leaves, with no EVPN yet ==
+  PASS  leaf1 has vxlan100 and br100 with 192.168.100.1
+  PASS  leaf2 has vxlan100 and br100 with 192.168.100.2
+== 3. the negative control: without EVPN these two SVIs cannot talk ==
+  PASS  with no EVPN, 192.168.100.1 cannot reach 192.168.100.2 (100% loss), so the tunnel is what will be tested
+        remote VTEPs known on leaf1: 0
+== 4. BGP EVPN between the leaves, over the loopbacks ==
+  PASS  the EVPN session between the leaves is Established
+== 5. the control plane: the VNI is advertised and the peer's VTEP is known ==
+  PASS  leaf1 has both type-3 IMET routes (2), its own and the peer's
+        leaf1: 100        L2   vxlan100              0        0        1               default                              
+  PASS  leaf1 has VNI 100 on vxlan100
+  PASS  leaf1 knows 1 remote VTEP for VNI 100
+        leaf2: 100        L2   vxlan100              0        0        1               default                              
+  PASS  leaf2 has VNI 100 on vxlan100
+  PASS  leaf2 knows 1 remote VTEP for VNI 100
+== 6. the datapath: the same ping, now that the overlay exists ==
+  PASS  192.168.100.1 reaches 192.168.100.2 across the fabric with EVPN up
+        average round trip across the overlay: 0.706 ms
+  PASS  leaf1's FDB has leaf2's VTEP as a remote destination
+== 7. cleaning up, and the underlay afterwards ==
+  PASS  leaf1's VNI devices are gone
+  PASS  leaf2's VNI devices are gone
+  PASS  the EVPN peering is removed from leaf1
+  PASS  both leaves still have both underlay sessions Established
+  PASS  the underlay still carries leaf1's loopback to leaf2's loopback
+        leaf1 VNI list after cleanup: 0
+
+fabric B EVPN/VXLAN: 22 passed, 0 failed
+
+==============================================================================
+3. What these two runs do NOT show
+==============================================================================
+  - the spine-loss run removes one spine from the leaves' point of view by shutting the leaf ports facing it.
+    It does not stop the spine container or test what the spine does when its own side fails first.
+  - the overlay carries no hosts: VNI 100 has SVIs on the two leaves and no attached workload, so no type-2
+    MAC/IP route is exercised. What is proven is the type-3 IMET path and the datapath across it.
+  - no anycast gateway, no multi-VNI, no EVPN multihoming (no ESI/all-active), no BUM replication beyond a
+    single remote VTEP, and no interaction between an overlay failure and the underlay failure above.
+  - the overlay is built with `ip link` on the SONiC node's kernel netdevs, not through SONiC's config
+    database, and the script removes it again. Nothing here is a SONiC-supported overlay configuration.
