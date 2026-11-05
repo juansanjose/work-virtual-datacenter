@@ -12,6 +12,7 @@ behind it.
 | Phase | What it is | How it is proven |
 |---|---|---|
 | 0 | Discover host, cluster, PCI, pools, versions | `docs/inventory.md`, `inventory/lab.yaml` |
+| 0 | Compatibility: component, version, upstream source, dependencies, tested combination and gate, for everything this repo runs plus the plan's named topics (SONiC availability, netlab coverage, kube-ovn/KubeVirt networking, nested virtualization, Redfish, DRA/runtime/NRI, Lustre kernels, T4 serving) | `docs/compatibility.md`: every tested row names its evidence, and the unmeasured ones say so |
 | 1 | Repository and adopted Kubernetes baseline | repo + `PLAN.md` + pinned `versions.yaml` |
 | 1A | Adopt Slinky/Slurm, run a CPU job | `docs/evidence/vdc-slurm-cpu-job.txt`, `srun` on `cpu-workers-0` |
 | 1B | Recover the stopped labs, plan retirement | 14 ZFS snapshots `@retire-20261104`, `inventory/retirement.yaml` |
@@ -39,13 +40,10 @@ behind it.
 
 ## Next, in order (none of these need a decision from the user)
 
-1. **`docs/compatibility.md`** (plan line 150): one table of component, version, upstream source, dependencies,
-   tested combination and outstanding gate, gathered from what this repo has actually measured rather than
-   from the plan's intentions.
-2. **A type-2 route in the overlay.** VNI 100 has SVIs and no hosts, so only type-3 IMET has been exercised.
+1. **A type-2 route in the overlay.** VNI 100 has SVIs and no hosts, so only type-3 IMET has been exercised.
    Attaching a workload on each leaf would exercise MAC/IP advertisement and a workload-to-workload path,
    which is the first thing a real EVPN overlay does.
-3. **The manifest's input hash.** `render.py` keys the manifest on the inventory file's bytes, so a
+2. **The manifest's input hash.** `render.py` keys the manifest on the inventory file's bytes, so a
    data-identical regeneration needs a re-render and a commit. Either key it on the parsed data or document
    that a regeneration is a change; today it is documented (`docs/inventory-reverse.md`).
 

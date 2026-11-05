@@ -11,6 +11,7 @@ the profiles this host can actually run, plus the evidence that they run.
 | Path | What it is | State |
 |---|---|---|
 | `PLAN.md` | consolidated plan (source of truth for scope) | imported 2026-11-04 |
+| `docs/compatibility.md` | component, version, upstream source, dependencies, tested combination and gate: what is tested here, what is pinned but never run, and what is deliberately unresolved | current |
 | `docs/plan-status.md` | **the digest**: each phase's real state, what is next, what is gated, and the known weaknesses | read this instead of `PLAN.md` |
 | `docs/operating-mode.md` | the standing rules for continuing without being asked: what is done unasked, what stops it, and how the checks stay honest | current |
 | `docs/retirement.md` | what happened to the seven stopped labs, why nothing was destroyed, and the audit that backs it | current |

@@ -35,12 +35,15 @@ tooling:
     verified: true
     how: "helm list -A against the adopted cluster"
   netlab:
-    version: TO-VERIFY
-    verified: false
-    note: "python 3.13.5 is PEP 668 externally-managed and pipx is absent; needs a venv before install"
+    version: "26.10"
+    verified: true
+    how: "the PyPI distribution is 'networklab'; pip list in /root/.venvs/netlab reports 26.10, and four labs have been deployed and configured with it"
+    note: "python 3.13.5 is PEP 668 externally-managed and pipx is absent, so it lives in that venv (network.netlab covers the fabric use)"
   ansible:
-    version: TO-VERIFY
-    verified: false
+    version: "ansible-core 2.22.0"
+    verified: true
+    how: "pip list in the same venv"
+    note: "ansible-core does not ship the docker connection plugin; netlab's container path needs community.docker"
 
 # Fabric A / underlay
 network:
