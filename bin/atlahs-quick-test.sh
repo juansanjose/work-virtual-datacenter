@@ -18,9 +18,16 @@
 #     checked rather than assumed: it changes which version of vllm, astra-sim or lammps is in play.
 set -uo pipefail
 
+REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 ATLAHS_PIN=fb51a99f908e550318056ebb3e084f3d2fff55bd
 CLONE=/srv/vdc/vendor/atlahs
 IMAGE=atlahs
+# The lab's own Dockerfile rather than the vendored one, because upstream's does not build (see the header of
+# simulation/atlahs/Dockerfile.lab): it installs chakra from a moving branch whose current version needs
+# Python >= 3.11 while the image's interpreter is 3.10.12. The lab file is upstream's with that one line
+# pinned to a tag plus the base image pinned by digest, and the script prints the diff so the deviation is
+# visible rather than buried.
+DOCKERFILE="$REPO/simulation/atlahs/Dockerfile.lab"
 PASS=0
 FAIL=0
 
@@ -53,9 +60,11 @@ img=$(docker image inspect "$IMAGE" --format '{{.Id}}' 2>/dev/null)
 if [ -n "$img" ]; then
   pass "image $IMAGE is present (${img:0:19})"
 elif [ "${1:-}" = "--image" ] || ! docker image inspect "$IMAGE" >/dev/null 2>&1; then
-  say "base image: $(grep -m1 '^FROM' "$CLONE/Dockerfile" | awk '{print $2}')  (an NGC image, pulls without credentials)"
+  say "base image: $(grep -m1 '^FROM' "$DOCKERFILE" | awk '{print $2}')"
+  say "the Dockerfile is $DOCKERFILE; its difference from upstream's is:"
+  diff -u "$CLONE/Dockerfile" "$DOCKERFILE" | grep -E '^[+-][^+-]' | sed 's/^/          /' | head -6
   say "building; this takes a long time and several tens of GB of layers"
-  if ( cd "$CLONE" && docker build -t "$IMAGE" . ) > /srv/vdc/atlahs-docker-build.log 2>&1; then
+  if ( cd "$CLONE" && docker build -t "$IMAGE" -f "$DOCKERFILE" . ) > /srv/vdc/atlahs-docker-build.log 2>&1; then
     img=$(docker image inspect "$IMAGE" --format '{{.Id}}' 2>/dev/null)
     pass "image built (${img:0:19}); the build log is /srv/vdc/atlahs-docker-build.log"
   else

@@ -1,0 +1,70 @@
+# ATLAHS's own Dockerfile, vendored with two recorded changes.
+#
+# Provenance: spcl/atlahs at fb51a99f908e550318056ebb3e084f3d2fff55bd (the pin in this repository). The file
+# below is that Dockerfile, with:
+#
+#   1. the chakra dependency pinned to a tag. Upstream installs it from a moving ref,
+#      `chakra/archive/refs/heads/main.zip`, and chakra's main now declares `requires-python = ">=3.11"` while
+#      this image's interpreter is 3.10.12, so the documented build fails with:
+#
+#          ERROR: Package 'chakra' requires a different Python: 3.10.12 not in '>=3.11'
+#
+#      chakra's only published tag, v0.0.4, declares ">=3.7". Pinning to it both fixes the build and makes it
+#      reproducible, which upstream's moving ref is not.
+#
+#   2. the base image pinned by digest instead of by tag, because upstream pins nothing: the `24.10-py3` tag
+#      is whatever NGC serves today, and the digest below is what it served when this was written.
+#
+# Nothing else is changed. `diff -u /srv/vdc/vendor/atlahs/Dockerfile simulation/atlahs/Dockerfile.lab` shows
+# exactly these lines and this header.
+#
+# Built with the vendored source tree as the context, so the pinned clone is never modified:
+#   docker build -f simulation/atlahs/Dockerfile.lab -t atlahs /srv/vdc/vendor/atlahs
+FROM nvcr.io/nvidia/pytorch@sha256:36555b43d382425a4281ecfbcb41de2f95fb542ca8e531c5486be10df8026f9d
+
+# to avoid interaction with apt-get
+ENV DEBIAN_FRONTEND=noninteractive
+
+RUN apt-get update && apt-get install -y --allow-downgrades --allow-change-held-packages --no-install-recommends \
+        build-essential \
+        gengetopt \
+        re2c \
+        libomp-dev \
+    	libsleef-dev \
+	    libgraphviz-dev \
+        automake \
+        autoconf \
+        libtool \
+        wget \
+        libpmi2-0-dev \
+        ca-certificates \
+	    graphviz \
+        libunwind-dev \
+        libopenblas-dev \
+        libfftw3-dev \
+        protobuf-compiler \
+    && apt-get clean && rm -rf /var/lib/apt/lists/*
+
+# DLRM & Chakra related
+RUN git clone https://github.com/mlperf/logging.git mlperf-logging && pip install -e mlperf-logging && \
+    pip install https://github.com/mlcommons/chakra/archive/refs/tags/v0.0.4.zip && git clone https://github.com/facebookresearch/param.git && \
+    cd param/et_replay && git checkout 7b19f586dd8b267333114992833a0d7e0d601630 && pip install . && \
+    cd ../../ && git clone https://github.com/facebookresearch/HolisticTraceAnalysis.git && \
+    cd HolisticTraceAnalysis && git checkout cc4ce6098bc73800b43a131a6d1e986b82d54230 && git submodule update --init && \
+    pip install -r requirements.txt && \
+    # Insert the following line to the file hta/common/trace.py at line 185
+    # df["stream"] = df["stream"].astype(int)
+    sed -i '185i\    df["stream"] = df["stream"].astype(int)' hta/common/trace.py && \
+    pip install -e .
+
+RUN pip install setuptools==69.5.1 datasets accelerate evaluate tokenizers sentencepiece transformers nltk deepspeed flash-attn nvtx \
+    tqdm protobuf tensorboard tiktoken wandb drawsvg gurobipy pulp scipy pyarrow regex
+
+RUN wget https://ftp.gnu.org/gnu/autoconf/autoconf-2.71.tar.xz && tar -xf autoconf-2.71.tar.xz && cd autoconf-2.71 && ./configure && make && make install && cd .. && rm autoconf-2.71.tar.xz
+
+# Copy the entrypoint script
+COPY entrypoint.sh /usr/local/bin/entrypoint.sh
+# Make the entrypoint script executable
+RUN chmod +x /usr/local/bin/entrypoint.sh
+
+ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]
