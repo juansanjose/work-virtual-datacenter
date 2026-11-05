@@ -20,6 +20,7 @@ behind it.
 | 3 | Inventory as a source of truth (NetBox, Nautobot over one fixture) | `bin/verify-netbox-source.sh` 8/8, `bin/verify-inventory-agreement.sh` 9/9 |
 | 4 | Go rollout engine, Temporal, NATS, drift, react, quarantine, lease, reconcile | 70+ Go tests, `bin/verify-lease.sh` 19/19, `bin/verify-deploy.sh` 18/18 |
 | 7 | Lustre: one MGS/MDS+OSS guest and two clients, TCP, MDT and OST on their own devices. Servers and clients both el9 on Whamcloud's patched kernel | `docs/evidence/lustre-cluster.txt` (both directions, sha256 on both clients), `docs/lustre.md` |
+| 3 | The inventory path in reverse: NetBox to `inventory/fabric-a.yaml`, with the check proven to fail in both directions | `bin/verify-inventory-reverse.sh` 20/20, `docs/inventory-reverse.md` |
 | 7 | Lustre CSI: the HPE Lustre CSI driver evaluated for static PV/PVC access, on a Kubernetes version inside its matrix; a pod's bytes read back identically from the other client; unmount on delete, and a remount returning the same bytes | `bin/lustre-csi-lab-up.sh`, `docs/evidence/lustre-csi.txt`, `platform/k8s/lustre-csi/` |
 | 5A, 5B (surveyed) | NICo and BRAVE pinned, measured and gated; ownership recorded. Neither installed: both need memory this host does not have free | `profiles/infra-controller.yaml`, `profiles/brave.yaml`, `docs/operator-ownership.md` |
 | 5 (partly) | The host lifecycle: discovered to decommissioned with persistent state, versioned transitions and health gating | `tests/acceptance/virtual-baremetal/lifecycle.sh` 22/22, 26 lifecycle unit tests |
@@ -38,14 +39,15 @@ behind it.
 
 ## Next, in order (none of these need a decision from the user)
 
-1. **The inventory path in reverse.** `make render-from-netbox` installs intended state from NetBox, but a
-   NetBox edit does not flow back into `inventory/fabric-a.yaml`. Today the profiles mirror the fixture.
-2. **`docs/compatibility.md`** (plan line 150): one table of component, version, upstream source, dependencies,
+1. **`docs/compatibility.md`** (plan line 150): one table of component, version, upstream source, dependencies,
    tested combination and outstanding gate, gathered from what this repo has actually measured rather than
    from the plan's intentions.
-3. **A type-2 route in the overlay.** VNI 100 has SVIs and no hosts, so only type-3 IMET has been exercised.
+2. **A type-2 route in the overlay.** VNI 100 has SVIs and no hosts, so only type-3 IMET has been exercised.
    Attaching a workload on each leaf would exercise MAC/IP advertisement and a workload-to-workload path,
    which is the first thing a real EVPN overlay does.
+3. **The manifest's input hash.** `render.py` keys the manifest on the inventory file's bytes, so a
+   data-identical regeneration needs a re-render and a commit. Either key it on the parsed data or document
+   that a regeneration is a change; today it is documented (`docs/inventory-reverse.md`).
 
 ## Gated: needs a decision that is not mine
 
@@ -66,7 +68,11 @@ behind it.
   traffic at 0.7 ms, after proving the negative (no EVPN, no reachability). It carries no hosts yet, so no
   type-2 MAC/IP route is exercised, there is no anycast gateway or multihoming, and the overlay was not
   tested together with an underlay failure.
-- Nothing compares the *devices* with NetBox continuously; drift is measured against rendered artifacts.
+- Nothing compares the *devices* with NetBox continuously; drift is measured against rendered artifacts, and
+  nothing re-checks `inventory/fabric-a.yaml` against NetBox on a schedule either: the reverse path is a check
+  someone runs (`make verify-inventory-reverse`), not a loop.
+- The rendered manifest keys on the inventory file's **bytes**, so a regeneration that changes no
+  configuration still invalidates it and needs a re-render and a commit (`docs/inventory-reverse.md`).
 - Peering Manager's sessions are checked against the inventory and the live fabric, but the
   engine still does not *generate* neighbour configuration from it: the artifact's `neighbor`
   lines come from the inventory, and this check is what catches the two drifting apart.

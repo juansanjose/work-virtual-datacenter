@@ -178,6 +178,12 @@ peering-manager-up: ## the third profile: routing policy and peer data (Peering 
 fabric-b-up: ## Fabric B: two spines, two leaves, eBGP, its own management network
 	./bin/fabric-b-up.sh
 
+inventory-reverse: ## NetBox -> inventory/fabric-a.yaml: check agreement, or --write it
+	./bin/netbox-to-inventory.sh --check
+
+verify-inventory-reverse: ## prove the reverse path both ways: edit NetBox, see the check fail, write, revert
+	./bin/verify-inventory-reverse.sh
+
 verify-fabric-b: ## Fabric B acceptance: sessions, RIB, cross-leaf traffic, a link failure and its recovery
 	./bin/verify-fabric-b.sh
 

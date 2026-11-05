@@ -1,0 +1,92 @@
+The inventory path in reverse: NetBox -> inventory/fabric-a.yaml
+==================================================================
+Date: 2026-11-05
+Host: servidor, against the adopted cluster (/root/kube/existing-cluster.conf), NetBox in its own namespace
+
+The gap this closes. Rendering already reads NetBox: bin/netbox-inventory.sh derives artifacts/netbox/
+inventory.json and `make render-from-netbox` drives the fabric from it. The hand-written YAML fixture,
+inventory/fabric-a.yaml, did not, and everything else reads that file: the Go engine resolves devices and
+addresses from it, the renderer's default path renders from it, and the drift baseline is measured against
+its artifacts. So a NetBox edit left the file every other path reads saying the old thing, with nothing to
+say so.
+
+The run below is the captured output of bin/verify-inventory-reverse.sh, not a reconstruction.
+
+== 1. preconditions ==
+  PASS  a NetBox pod is ready to be read
+  PASS  inventory/fabric-a.yaml exists
+        s1 currently advertises: 10.0.0.1/32
+  PASS  the fixture's s1 advertise value was read (so the drill can restore it)
+== 2. the write path, into a scratch file ==
+  PASS  the writer produced /srv/vdc/inventory-generated.scratch.yaml from NetBox
+        (1085 bytes of data, 0 header lines kept)
+  PASS  the generated file is identical to the hand-written fixture as data, comments aside
+        hand-written 2635 bytes, generated 1085 bytes: the difference is documentation
+  PASS  the repo's fixture was not written to
+== 3. baseline: the file and the database agree ==
+  PASS  in agreement: inventory/fabric-a.yaml matches NetBox exactly as data (2 nodes, 3 pools)
+  PASS  the drill's baseline is taken from the current fixture
+== 4. the positive control: author a change in NetBox, and the check must notice ==
+          s1: advertised was ['10.0.0.1/32'], is now ['10.0.0.1/32', '10.1.0.0/30']
+  PASS  the check reports the fixture as stale after a NetBox edit
+          1 difference(s) between the file and the source of truth:
+            .nodes[0].advertise[len]: file=1 netbox=2
+== 5. the write follows the database, and the repo does not move ==
+  PASS  the regenerated scratch file matches the edited database
+  PASS  the authored change is in the generated file, not only in the database
+  PASS  the repo's rendered artifacts are untouched by the drill (make render-check exits 0)
+== 6. the other direction: revert the database, and the file that moved is now the stale one ==
+          s1: advertised was ['10.0.0.1/32', '10.1.0.0/30'], is now ['10.0.0.1/32']
+  PASS  the file that held the authored change is reported stale after the revert, so the comparison tracks the database in both directions
+            .nodes[0].advertise[len]: file=2 netbox=1
+  PASS  and the repo's fixture, which the drill never moved, agrees with the database again
+== 7. running the whole drill leaves no residue ==
+  PASS  the writer runs again without error
+  PASS  and it still agrees with NetBox
+  PASS  the repo's fixture is byte-identical to its baseline after the whole drill
+  PASS  git still reports no change to the fixture
+  PASS  the renderer still accepts the fixture (make render-check exits 0)
+== 8. what the source of truth gets is exactly what it was ==
+  PASS  the reader still derives a complete inventory, so the drill damaged nothing
+        s1 advertises: 10.0.0.1/32
+
+inventory reverse: 20 passed, 0 failed
+
+==============================================================================
+The finding worth keeping: the manifest keys on the file's bytes, not its meaning
+==============================================================================
+While building this, the first version of the drill regenerated the repo's fixture in place and then ran
+`make render-check`. The two rendered device artifacts were reported up to date, and the manifest was
+reported stale:
+
+  s1: artifact up to date (artifacts/fabric-a/s1.conf)
+  s2: artifact up to date (artifacts/fabric-a/s2.conf)
+  manifest is stale (artifacts/fabric-a/manifest.json)
+  make: *** [Makefile:136: render-check] Error 2
+
+The reason is in render.py: the manifest records the input as sha256 of the inventory FILE's raw bytes
+(`"inventory": {"path": ..., "sha256": sha256_bytes(raw)}`) and the revision as
+`<git revision>+<first 12 of that hash>`. Regenerating a file from the same database produces the same
+*data* and different *bytes*, because the comments and the key order are not the data. So the rendered
+configuration did not change by a byte while the manifest, which describes the input, went stale.
+
+That is defensible for the deploy path, which pins the reviewed bytes rather than their meaning. It is worth
+knowing for the opposite reason too: a regeneration that changes no configuration still invalidates the
+manifest and requires a re-render and a commit. Both halves are recorded here rather than treated as a bug
+to fix on the way past, and the drill no longer writes to the repo's fixture at all: it writes to a scratch
+path and compares the result as data, which is what lets the hand-written file keep its documentation.
+
+
+==============================================================================
+What this does NOT show
+==============================================================================
+  - it proves the fixture and the database agree, and that a write follows the database. It does not prove
+    every field round-trips through a NetBox edit; the drill edits one (a device's advertised prefixes) and
+    the agreement check then covers every field the inventory carries, but only the fields the inventory has.
+  - no continuous comparison: nothing re-checks the fixture on a schedule. The check runs when someone runs it
+    (or a check target does), so drift between two runs of it is possible.
+  - it does not write the repo's fixture as part of the drill, by design. A human still decides when the
+    database wins: `bin/netbox-to-inventory.sh --write` does it, at the cost of the file's inline comments,
+    and the diff it prints first is what a careful reader lands by hand if the comments matter.
+  - the Go engine was not re-run against a regenerated fixture in this drill: it reads the same file the
+    renderer does, and the renderer's check is what is asserted.

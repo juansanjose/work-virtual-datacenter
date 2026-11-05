@@ -34,6 +34,8 @@ the profiles this host can actually run, plus the evidence that they run.
 | `bin/netlab-wait-ready.sh` | waits for control plane + daemons + port netdevs | required between the two deploy stages |
 | `bin/verify-frr-reference.sh` | FRR assertion: session **and** received RIB | passing (2 routes, 2 paths) |
 | `bin/verify-sonic-node.sh` | SONiC assertion: DBs, daemons, data ports, mgmt reachability | passing |
+| `bin/netbox-to-inventory.sh` | NetBox to `inventory/fabric-a.yaml`: `--check` names every differing leaf, `--write` regenerates, `--out` writes elsewhere | the direction that was missing |
+| `bin/verify-inventory-reverse.sh` + `docs/inventory-reverse.md` | the reverse path proven both ways: edit the database, the check must fail; revert it, the check must fail on the file that moved | **20/20 pass** |
 | `docs/evidence/` | captured run output for every claim above | captured |
 | `cmd/vdc`, `internal/{inventory,devices,workflow}` | Go rollout engine: inventory -> devices -> staged change with verification and rollback | **runs against the live fabric** |
 | `changes/` | the changes themselves (what to configure, what to assert, what must hold after a rollback) | two changes, happy path + failure drill |
