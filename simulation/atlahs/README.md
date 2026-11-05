@@ -11,7 +11,7 @@ integration. This directory holds the pin and the reproduction; `bin/atlahs-quic
 | repository | `https://github.com/spcl/atlahs` (MIT) |
 | revision | `fb51a99f908e550318056ebb3e084f3d2fff55bd` on `main`, committed 2026-05-12 |
 | why a commit and not a tag | **the repository publishes no tags**, so a commit is the only honest pin |
-| where it is cloned | `/srv/vdc/vendor/atlahs`, outside this repository: 796 MB before the image build |
+| where it is cloned | `/srv/vdc/vendor/atlahs`, outside this repository: **12 GB** with all 17 submodules checked out, and another 11 GB once the quick test downloads its traces |
 | submodules | 18, each checked out at the revision the superproject records |
 
 The submodule detail is worth stating because getting it wrong is silent. A clone with
@@ -61,7 +61,11 @@ reproducing it costs:
    `Name or service not known` retry warnings and recovered from every one, so a single failure there is not
    a verdict on the build.
 4. **`atlahs build -r` completes**, building AstraSim and finding the schedgen binary.
-5. **The quick test is not quick.** It converts an AI trace (Llama-7B on 128 GPUs) and an HPC trace to GOAL
+5. **What the quick test costs**, measured rather than estimated: it downloads about **11 GB** of traces even in
+   quick mode, against the more than 250 GB the repository warns the full reproduction needs. Its cases include
+   `case_studies/llama_lgs_vs_htsim.bin` and `lulesh_packed.bin`, which are the repository's own LogGOPSim-versus-
+   htsim comparisons, so the two backends are exercised against each other rather than one at a time.
+6. **The quick test is not quick.** It converts an AI trace (Llama-7B on 128 GPUs) and an HPC trace to GOAL
    and simulates them with LogGOPSim and htsim. On this host the LogGOPSim case alone ran for more than ten
    minutes at 100% of one core, which is the simulator being a sequential flow-level model over a 128-rank
    workload rather than a hang. LogGOPSim was confirmed running with its parameters on the command line
