@@ -76,11 +76,11 @@ sudo systemctl daemon-reload && sudo systemctl enable --now k3s >/dev/null 2>&1 
 
 say "4. waiting for the node to be Ready"
 for _ in $(seq 1 60); do
-  if ssh_g "sudo k3s kubectl get nodes --no-headers 2>/dev/null | grep -q ' Ready '"; then break; fi
+  if ssh_g "sudo /usr/local/bin/k3s kubectl get nodes --no-headers 2>/dev/null | grep -q ' Ready '"; then break; fi
   sleep 5
 done
-ssh_g "sudo k3s kubectl get nodes -o wide --no-headers 2>/dev/null" 2>/dev/null | sed 's/^/   /'
-ssh_g "sudo k3s kubectl version 2>/dev/null | tail -2" 2>/dev/null | sed 's/^/   /'
+ssh_g "sudo /usr/local/bin/k3s kubectl get nodes -o wide --no-headers 2>/dev/null" 2>/dev/null | sed 's/^/   /'
+ssh_g "sudo /usr/local/bin/k3s kubectl version 2>/dev/null | tail -2" 2>/dev/null | sed 's/^/   /'
 
 say "5. the kubeconfig, kept with the other lab state rather than in the repo"
 ssh_g "sudo cat /etc/rancher/k3s/k3s.yaml" 2>/dev/null | sed "s#https://127.0.0.1:6443#https://$GUEST:6443#" > "$KUBECONFIG_OUT"
@@ -132,6 +132,48 @@ else
   say "   MISMATCH or missing: this is the claim, so it is reported rather than smoothed over"
 fi
 
+say "11. teardown: deleting the pod must make the driver unmount the filesystem"
+kubectl delete -f "$REPO/platform/k8s/lustre-csi/32-example-app.yaml" --wait=true >/dev/null 2>&1
+for _ in $(seq 1 30); do
+  mounted=$(ssh_g "findmnt -n -t lustre -o TARGET 2>/dev/null | grep -c ." 2>/dev/null)
+  [ "${mounted:-0}" = "0" ] && break
+  sleep 2
+done
+if [ "${mounted:-0}" = "0" ]; then
+  say "   the node has no lustre mount left after the pod was deleted"
+else
+  say "   STILL MOUNTED on the node: the driver did not clean up ($mounted mount(s))"
+fi
+say "   the pod is gone; the claim and the PV remain, because the PV's reclaim policy is Retain:"
+kubectl get pod app-lustre --no-headers 2>/dev/null | sed 's/^/     /'
+kubectl get pvc pvc-lustre-lab --no-headers 2>/dev/null | awk '{print "     PVC:", $1, $2, $3}'
+kubectl get pv pv-lustre-lab --no-headers 2>/dev/null | awk '{print "     PV:", $1, $5, $6}'
+
+say "12. remount: a second pod reads what the first one wrote"
+kubectl apply -f "$REPO/platform/k8s/lustre-csi/33-example-remount.yaml" >/dev/null 2>&1
+for _ in $(seq 1 40); do
+  phase=$(kubectl get pod app-lustre-read -o jsonpath='{.status.phase}' 2>/dev/null)
+  { [ "$phase" = "Succeeded" ] || [ "$phase" = "Failed" ]; } && break
+  sleep 3
+done
+kubectl get pod app-lustre-read --no-headers 2>/dev/null | sed 's/^/   /'
+kubectl logs app-lustre-read 2>/dev/null | sed 's/^/     /'
+second_sha=$(kubectl logs app-lustre-read 2>/dev/null | awk '/^[0-9a-f]{64}/ {print $1; exit}')
+say "   first pod wrote:  $pod_sha"
+say "   second pod read:  $second_sha"
+if [ -n "$second_sha" ] && [ "$second_sha" = "$pod_sha" ]; then
+  say "   MATCH: the filesystem remounted after teardown and the bytes survived it"
+else
+  say "   MISMATCH: the remount did not return the same bytes"
+fi
+say "13. and the second pod is unmounted too, once it exits"
+for _ in $(seq 1 30); do
+  mounted=$(ssh_g "findmnt -n -t lustre -o TARGET 2>/dev/null | grep -c ." 2>/dev/null)
+  [ "${mounted:-0}" = "0" ] && break
+  sleep 2
+done
+say "   lustre mounts on the node now: ${mounted:-?}"
+
 say ""
 say "memory on the host: $(free -m | awk 'NR==2 {printf "%s MiB available", $7}')"
-say "to tear down: kubectl delete -f $REPO/platform/k8s/lustre-csi/32-example-app.yaml, then 31, 30, 20, 10, 00; k3s stop/disable on $GUEST"
+say "to tear down: kubectl delete -f $REPO/platform/k8s/lustre-csi/33-example-remount.yaml, then 31, 30, 20, 10, 00; k3s stop/disable on $GUEST"

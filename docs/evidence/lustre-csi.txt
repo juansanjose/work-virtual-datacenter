@@ -89,7 +89,35 @@ Note what the pod saw when it listed the directory: the files the two clients wr
 docs/evidence/lustre-cluster.txt (from-131.txt, from-132.bin, from-132.txt). The pod is reading the same
 filesystem, not an empty mount that happens to share a name.
 
-5. The conclusion the plan asks for
+5. Teardown and remount, which the first run of this did not cover
+------------------------------------------------------------------
+The first run left its pod running and never exercised the unmount. The script now does, and the numbers are:
+
+  $ bin/lustre-csi-lab-up.sh   (steps 11 to 13)
+
+  11. teardown: deleting the pod must make the driver unmount the filesystem
+      the node has no lustre mount left after the pod was deleted
+      the pod is gone; the claim and the PV remain, because the PV's reclaim policy is Retain:
+        PVC: pvc-lustre-lab Bound pv-lustre-lab
+        PV: pv-lustre-lab Bound default/pvc-lustre-lab
+  12. remount: a second pod reads what the first one wrote
+      app-lustre-read   0/1   Completed   0     4s
+      mounted at /mnt/lus:
+      192.168.1.130@tcp:/lab on /mnt/lus type lustre (rw,seclabel,checksum,encrypt,flock,...)
+      first pod wrote:  aaba92d955b466dfd6422f04b8a07f7266318ea3341adac9687fc3997e580409
+      second pod read:  aaba92d955b466dfd6422f04b8a07f7266318ea3341adac9687fc3997e580409
+      MATCH: the filesystem remounted after teardown and the bytes survived it
+  13. and the second pod is unmounted too, once it exits
+      lustre mounts on the node now: 0
+
+So the unmount happens on delete, the filesystem mounts again afterwards, the bytes written through the first
+mount are the bytes read through the second, and the second pod is unmounted when it exits.
+
+One correction made to this file's own earlier text: it claimed the pod "and its claim" are gone after a
+delete. The pod goes; the PVC and the PV stay, which is what `persistentVolumeClaimRetentionPolicy` unset plus
+a `Retain` PV means. The run now prints both.
+
+6. The conclusion the plan asks for
 -----------------------------------
 The driver works as advertised for static provisioning: a PV whose volumeHandle is the MGS NID list plus the
 filesystem name, a PVC bound to it, and a pod that mounts it. It is suitable, with two conditions that are
@@ -105,8 +133,9 @@ workload consumption is proven where the prerequisite can be met without touchin
   - no dynamic provisioning and no snapshots: only the node plugin is deployed, by design. Both would need the
     controller sidecars, which were not added.
   - no multi-node scheduling: one node, one DaemonSet pod. ReadWriteMany across nodes is implied by Lustre and
-    not demonstrated here.
-  - no teardown drill recorded: the script prints the teardown commands but the pod was left running at the
-    time of writing, so the unmount path is untested.
+    not demonstrated here. The two clients in docs/evidence/lustre-cluster.txt do show two hosts sharing the
+    filesystem, just not two Kubernetes nodes.
   - no multi-OST striping, no quotas, no RDMA. The drivers here are the same ones the plain-client test used.
   - k3s is a lab cluster on a 3 GiB guest, not a production control plane.
+  - section 5 covers one mount-unmount-remount cycle, not a pod that dies without being deleted, and not the
+    driver failing mid-unmount.

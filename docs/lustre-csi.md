@@ -49,8 +49,17 @@ It releases the plain client mount on the guest first, so that the only Lustre m
 result cannot be confused with the node's own mount. The kubeconfig it fetches is kept with the lab state
 (`/srv/vdc/lustre-csi-lab/kubeconfig.yaml`, mode 600) rather than in the repo.
 
+## The lifecycle, not just the mount
+
+The script covers one mount, unmount and remount cycle, because the first run of it did not: it left its pod
+running, so the unmount path was untested. Now: deleting the pod leaves no Lustre mount on the node, a second
+pod mounts the filesystem again and reads the identical sha256 of what the first pod wrote, and it too is
+unmounted when it exits. The pod goes; the PVC and the PV stay, which is what a `Retain` PV means.
+
 ## Not shown
 
-No dynamic provisioning, no snapshots, no multi-node scheduling, and no recorded teardown: the pod was left
-running when this was written, so the unmount path is untested. The transport is TCP; RDMA is a separate gate
-that needs the mlx5 hardware, which is inside VM 102.
+No dynamic provisioning, no snapshots, and no multi-node scheduling: one node with one DaemonSet pod, so
+ReadWriteMany across Kubernetes nodes is implied by Lustre but not demonstrated. (Two hosts sharing the
+filesystem is demonstrated, in `docs/evidence/lustre-cluster.txt`.) No multi-OST striping, no quotas, no RDMA:
+the transport is TCP, and the mlx5 hardware is inside VM 102. And section 5 of the evidence covers one
+mount-unmount-remount cycle, not a pod that dies without being deleted nor a driver that fails mid-unmount.

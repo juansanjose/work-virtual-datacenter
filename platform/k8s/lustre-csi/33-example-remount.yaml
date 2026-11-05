@@ -1,0 +1,32 @@
+# Closes the gap the first CSI run left open: it left a pod running and never exercised the unmount.
+#
+# This pod reads back the file the first pod wrote, so a match proves two things at once: the driver mounted
+# the filesystem again after the previous mount was torn down, and the bytes are the same ones a different pod
+# wrote through a different mount. It exits on its own, which lets the caller check that the driver unmounts it.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: app-lustre-read
+spec:
+  restartPolicy: Never
+  containers:
+    - name: reader
+      image: docker.io/library/busybox:1.34.1@sha256:05a79c7279f71f86a2a0d05eb72fcb56ea36139150f0a75cd87e80a4272e4e39
+      command:
+        - sh
+        - -c
+        - |
+          set -e
+          echo "mounted at /mnt/lus:"
+          mount | grep -i lustre || { echo "not a lustre mount"; exit 1; }
+          echo "files visible:"
+          ls -l /mnt/lus
+          echo "sha256 of pod-payload.txt written by the first pod:"
+          sha256sum /mnt/lus/pod-payload.txt
+      volumeMounts:
+        - name: lustre-volume
+          mountPath: /mnt/lus
+  volumes:
+    - name: lustre-volume
+      persistentVolumeClaim:
+        claimName: pvc-lustre-lab
