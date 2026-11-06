@@ -44,6 +44,7 @@ class InstallationTest(unittest.TestCase):
 
             @contextlib.contextmanager
             def healthy(*args, **kwargs):
+                commands.append(('health-probe',))
                 yield SimpleNamespace(status=200)
 
             account = SimpleNamespace(pw_uid=os.getuid())
@@ -69,6 +70,8 @@ class InstallationTest(unittest.TestCase):
                 self.assertTrue((root / 'usr/local/libexec/vdc-agent-runner').exists())
                 self.assertTrue((root / 'etc/systemd/system/vdc-agent-executor.service').exists())
                 self.assertIn(('systemctl', 'restart', 'vdc-agent-executor.service'), commands)
+                self.assertLess(commands.index(('systemctl', 'restart', 'vdc-agents.service')), commands.index(('health-probe',)))
+                self.assertLess(commands.index(('health-probe',)), commands.index(('systemctl', 'restart', 'vdc-agent-executor.service')))
 
 
 if __name__ == '__main__':

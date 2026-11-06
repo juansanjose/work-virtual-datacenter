@@ -127,8 +127,6 @@ def main():
     run('systemctl', 'enable', '--now', 'vdc-agent-network.service')
     run('systemctl', 'enable', '--now', 'vdc-agents.service')
     run('systemctl', 'restart', 'vdc-agents.service')
-    run('systemctl', 'enable', '--now', 'vdc-agent-executor.service')
-    run('systemctl', 'restart', 'vdc-agent-executor.service')
     for _ in range(50):
         try:
             with urllib.request.urlopen('http://127.0.0.1:8740/healthz', timeout=1) as response:
@@ -138,6 +136,8 @@ def main():
             time.sleep(0.2)
     else:
         raise SystemExit('installed service did not become healthy; inspect journalctl -u vdc-agents')
+    run('systemctl', 'enable', '--now', 'vdc-agent-executor.service')
+    run('systemctl', 'restart', 'vdc-agent-executor.service')
     print('Installed agent control service; existing dispatch settings and credentials preserved.')
 
 
