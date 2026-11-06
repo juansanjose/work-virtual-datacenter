@@ -37,7 +37,13 @@ def main():
     group = grp.getgrnam('vdc-agents').gr_gid
     state = Path('/srv/vdc/agents')
     state.mkdir(mode=0o700, parents=True, exist_ok=True)
-    os.chown(state, account.pw_uid, group)
+    # The service may write its registry, not replace root-owned review capabilities,
+    # snapshots or executor artifacts by renaming their parent directory.
+    os.chown(state, 0, group)
+    state.chmod(0o750)
+    registry = state / 'state'
+    registry.mkdir(mode=0o750, exist_ok=True)
+    os.chown(registry, account.pw_uid, group)
     config = Path('/etc/vdc-agents')
     config.mkdir(mode=0o750, exist_ok=True)
     os.chown(config, 0, group)

@@ -148,7 +148,23 @@ func (a *API) read(w http.ResponseWriter, r *http.Request) {
 			respond(w, 500, map[string]string{"error": err.Error()})
 			return
 		}
-		respond(w, 200, map[string]any{"budget": b, "sessions": v})
+		sessions := []json.RawMessage{}
+		for _, raw := range v {
+			var u Usage
+			if err = json.Unmarshal(raw, &u); err != nil {
+				respond(w, 500, map[string]string{"error": err.Error()})
+				return
+			}
+			team, model := r.URL.Query().Get("team"), r.URL.Query().Get("model")
+			if team != "" && team != "all" && team != ".*" && u.Team != team {
+				continue
+			}
+			if model != "" && model != "all" && model != ".*" && u.Model != model {
+				continue
+			}
+			sessions = append(sessions, raw)
+		}
+		respond(w, 200, map[string]any{"budget": b, "sessions": sessions})
 		return
 	}
 	if path == "events" {
@@ -187,7 +203,7 @@ func (a *API) read(w http.ResponseWriter, r *http.Request) {
 		if len(parts) > 1 && row["id"] != parts[1] {
 			continue
 		}
-		if team := r.URL.Query().Get("team"); team != "" && row["team"] != team {
+		if team := r.URL.Query().Get("team"); team != "" && team != "all" && team != ".*" && row["team"] != team {
 			continue
 		}
 		if task := r.URL.Query().Get("task_id"); task != "" && row["task_id"] != task && row["root_task"] != task {
@@ -221,6 +237,14 @@ func (a *API) records(kind string) ([]map[string]any, error) {
 			t, e := time.Parse(time.RFC3339Nano, stamp)
 			status, _ := row["status"].(string)
 			row["stale"] = (e != nil || a.now().Sub(t) > 90*time.Second) && (status == "running" || status == "working" || status == "idle")
+		}
+		if kind == "prs" {
+			if id, ok := row["task_id"].(string); ok {
+				var task Task
+				if err := a.Store.Get("tasks", id, &task); err == nil {
+					row["team"] = task.Team
+				}
+			}
 		}
 		if kind == "observations" {
 			stamp, _ := row["observed"].(string)
