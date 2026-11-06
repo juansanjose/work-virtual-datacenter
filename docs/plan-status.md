@@ -54,7 +54,7 @@ Re-read against PLAN.md's phase list, because an earlier version of this section
 was wrong: phases 6, 8, 8C and parts of 10 are neither done nor gated on capacity. They are:
 
 1. **Phase 6, ATLAHS.** The source and submodules are pinned and the adapted image/component build passed;
-   the first quick test was interrupted and the bounded rerun failed at the 8 GiB cap (upstream returned zero; the wrapper now rejects Docker OOM state). Finish reproducing the
+   the quick test's own path cannot complete here (its first AI case needs >8.3 GB of LogGOPSim under the 8 GiB bound and run.py aborts), so the backends were verified on the repository's own llama_lgs_vs_htsim case study instead: 8/8, htsim and LogGOPSim both completing. What is left is the 128-GPU, MoE and HPC cases and the validation experiment that compares a simulation against measured hardware. Was reproducing the
    quick test with supplied traces, then add `simulation/atlahs/` with a container build, a
    Kubernetes Job manifest and recorded provenance (source revision, trace provenance, backend, topology,
    parameters, results). No GPU is needed: it is a simulator. Verify backend support (LogGOPSim, HTSim) at the

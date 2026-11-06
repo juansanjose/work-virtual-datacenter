@@ -1,0 +1,101 @@
+ATLAHS at the pinned revision: the container build, the documented quick test, and the backends
+===============================================================================================
+
+Date: 2026-11-06. Everything below is either measured or quoted from command output, including the failures.
+
+The pin
+-------
+
+  repository  https://github.com/spcl/atlahs  (MIT)
+  revision    fb51a99f908e550318056ebb3e084f3d2fff55bd on main, committed 2026-05-12
+  why a revision and not a tag: the repository publishes no tags
+  clone       /srv/vdc/vendor/atlahs, 12 GB with all 17 submodules checked out
+  submodules  verified at the revisions the superproject records: 0 off, which was checked because
+              a clone with --shallow-submodules lands on each submodule's branch tip instead
+              (apps/ai/vllm came down at fd75a7a, not the recorded ba41cc90) and that state renders
+
+The documented container build
+-----------------------------
+
+  base image  nvcr.io/nvidia/pytorch:24.10-py3, 22.9 GB, pulls without credentials
+  built image sha256:9bbe9cec116f... , 23.8 GB
+  built from  simulation/atlahs/Dockerfile.lab, which is upstream's Dockerfile with two lines changed
+
+Upstream's Dockerfile **does not build today**, and not because of anything here. It installs chakra from
+`refs/heads/main.zip`, and chakra's main now declares `requires-python = ">=3.11"` while that image's
+interpreter is 3.10.12:
+
+  ERROR: Package 'chakra' requires a different Python: 3.10.12 not in '>=3.11'
+
+chakra's only published tag, v0.0.4, declares ">=3.7", so the lab Dockerfile pins that line to the tag and
+pins the base image by digest for the same reason (upstream pins nothing and 24.10-py3 is whatever NGC serves
+that day). Generated from upstream's file rather than retyped, so `diff -u` reports exactly two changed lines,
+1 and 28. Also recorded: the pip layer logged 240 name-resolution retry warnings and recovered from every one,
+so a single failure there is not a verdict on the build.
+
+`atlahs build -r` completes on that image (AstraSim built, schedgen present).
+
+The documented quick test cannot complete here, and that is measured
+-------------------------------------------------------------------
+
+  bin/atlahs-quick-test.sh, 8 GiB / 4 cpu bound, verdict taken from Docker's OOM flag
+
+Its AI case list starts with Llama7B_N32_GPU128_PP1_DP128_7B_BS128. That case converts to a 6.7 GB GOAL file
+and a 4.5 GB binary, and LogGOPSim needs more than the bound:
+
+  Memory cgroup out of memory: Killed process 2405980 (LogGOPSim)
+    total-vm:9754344kB, anon-rss:8303840kB
+
+`run.py` asserts on that step and aborts, so it never reaches the smaller cases that would fit. A run that
+dies on its first case verifies nothing about the second.
+
+Two of this repository's own earlier faults, kept because each produced a misleading result rather than an
+error: the script reported "PASS atlahs run -q completed" while the container had been OOM-killed, because
+upstream's entrypoint ends with `exit 0`; and a parse error 114 lines in, because the script was edited while
+it was executing. The verdict now comes from `docker inspect .State.OOMKilled`, and scripts are not edited
+while they run.
+
+What the plan actually asks for, and the measurement that answers it
+-------------------------------------------------------------------
+
+The plan asks to verify backend support at the pinned revision. The repository ships a case study built for
+exactly that, `llama_lgs_vs_htsim.bin` (241,872,936 bytes), simulated by both backends. bin/atlahs-case-study.sh
+runs the repository's own three commands, verbatim from scripts/run_case_studies.py including its output names,
+at the same 8 GiB / 4 cpu bound:
+
+  htsim_uec -topo .../leaf_spine_32_1os.topo -goal .../llama_lgs_vs_htsim.bin \
+    -linkspeed 200000 -nodes 32 -strat ecmp_host -mtu 4096 -paths 128 -lgs_flow_stats -q 1000000
+  htsim_uec -topo .../leaf_spine_32_4os.topo -goal .../llama_lgs_vs_htsim.bin  (same flags)
+  LogGOPSim -f .../llama_lgs_vs_htsim.bin -L 3700 -o 200 -g 5 -G 0.04
+
+Result: 8 passed, 0 failed. No container OOM kill, peak RSS under 3 GB, host available memory ~22 GiB
+throughout, and the adopted cluster untouched.
+
+  step                       started   finished   wall     result
+  htsim, 1 OS per leaf        11:31:24  11:38:31   7m07s    30,840,416 bytes; Total Number of NACKS 117764; Finished all
+  htsim, 4 OSes per leaf      11:38:31  12:08:55  30m24s    32,923,763 bytes; Total Number of NACKS 199996882; Finished all
+  LogGOPSim, same workload    12:08:55  12:09:03      8s    Processes: 4, Events: 5769970, 721246.25 ev/s,
+                                                             Average FCT is 27211.266636, per-host times 2121025605,
+                                                             2121034168, 2121030042, 2121037353
+
+  llm_lgs.tmp output, verbatim:
+    The schedule will be valid after this simulation!
+    size: 4 (41 CPUs, 4 NICs); L=3700, o=200 g=5, G=0.040000, O=0, P=4, S=65535
+    PERFORMANCE: Processes: 4 \t Events: 5769970 \t Time: 8 s \t Speed: 721246.25 ev/s
+
+The contrast is the useful part: the case study's workload is small in ranks (4 processes) and simulates in
+8 seconds, while the quick test's first AI case needs more than 8.3 GB for LogGOPSim alone and aborts. So the
+wall is a property of that workload's scale, not of the toolchain.
+
+What this does NOT claim
+------------------------
+
+- No result of the case study is compared against measured hardware. Upstream's validation experiment exists
+  for that and is part of `run -q`, which is the path that aborts here.
+- The 128-GPU AI case, the MoE cases, the HPC cases and the case studies beyond `llama_lgs_vs_htsim` were
+  not run. The backends are verified; the full reproduction is not.
+- No claim about the numbers themselves: 117,764 NACKs on the one-OS topology against 199,996,882 on the
+  four-OS topology is htsim's own congestion feedback, recorded as produced. Reading it as a result about
+  network design would need the validation experiment, and that is a different exercise.
+- The simulator's own bin/atlahs-case-study.sh bound is an environment choice (8 GiB, 4 cpu), not an upstream
+  requirement, and it is stated in the script and in its verdict file.

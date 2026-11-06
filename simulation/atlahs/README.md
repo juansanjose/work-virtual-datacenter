@@ -86,6 +86,31 @@ a process that survives the session, and the wrapper writes the exit status and 
 `/srv/vdc/atlahs-quick-test.verdict` the moment the run ends, so losing the live output cannot lose the result.
 The lesson generalises: a long run whose only record is a live pipe has no record.
 
+## Outcome, 2026-11-06: the backends verified on a case that fits
+
+The documented `run -q` cannot complete on this host, and the reason is now measured rather than suspected.
+Its first AI case, Llama7B_N32_GPU128, converts to a 6.7 GB GOAL file and a 4.5 GB binary, and LogGOPSim needs
+more than the 8 GiB bound for it: `Memory cgroup out of memory: Killed process 2405980 (LogGOPSim)
+total-vm:9754344kB, anon-rss:8303840kB`. `run.py` asserts on that step and aborts, so the smaller cases that
+would fit are never reached.
+
+The plan asks to verify **backend support at the pinned revision**, and the repository ships a case study built
+for exactly that: `llama_lgs_vs_htsim.bin`, simulated by both backends. `bin/atlahs-case-study.sh` runs the
+repository's own three commands verbatim, at the same 8 GiB bound, and the result is **8 passed, 0 failed**:
+
+| step | wall | result |
+|---|---|---|
+| htsim, 1 OS per leaf | 7m07s | 30,840,416 bytes, Total Number of NACKS 117764, Finished all |
+| htsim, 4 OSes per leaf | 30m24s | 32,923,763 bytes, Total Number of NACKS 199996882, Finished all |
+| LogGOPSim, same workload | 8s | 4 processes, 5,769,970 events, 721,246 ev/s, average FCT 27211.266636 |
+
+No container OOM at the bound, peak RSS under 3 GB, host memory about 22 GiB available throughout, and the
+adopted cluster untouched. The contrast is the point: the case study's workload is small in ranks and
+simulates in eight seconds, while the quick test's first case exceeds the bound on its own.
+
+`docs/evidence/vdc-atlahs.txt` has the full record, including that no case-study number is compared against
+measured hardware and that the remaining cases were not run.
+
 ## What this does NOT claim
 
 - No cluster integration and no Kubernetes Job: the plan's item 5 asks for `simulation/atlahs/` with a
