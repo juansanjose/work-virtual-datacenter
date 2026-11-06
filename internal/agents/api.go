@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/juansanjose/virtual-datacenter/internal/agentview"
 )
 
 type Principal struct{ Name, Token, Role, AgentID string }
@@ -117,14 +119,21 @@ func (a *API) read(w http.ResponseWriter, r *http.Request) {
 	path := strings.TrimPrefix(r.URL.Path, "/v1/")
 	if path == "status" {
 		result := map[string]any{"observed_at": a.now(), "sources": map[string]string{"execution": "temporal", "registry": "sqlite", "prs": "github", "lab": "prometheus"}}
+		var agentRows []map[string]any
 		for _, kind := range []string{"agents", "tasks", "prs", "observations"} {
 			v, err := a.records(kind)
 			if err != nil {
 				respond(w, 500, map[string]string{"error": err.Error()})
 				return
 			}
+			if kind == "agents" {
+				agentRows = v
+			}
 			result[kind] = v
 		}
+		// The summary is derived from the same rows returned above, so its
+		// counts and the computed stale flags can never disagree.
+		result["summary"] = agentview.Summarize(agentRows)
 		b, err := a.Store.Budget(a.now().Format("2006-01-02"))
 		if err != nil {
 			respond(w, 500, map[string]string{"error": err.Error()})
