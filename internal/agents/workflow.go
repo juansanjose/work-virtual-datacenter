@@ -138,6 +138,7 @@ func (a *Activities) Finish(ctx context.Context, id string, result RuntimeState)
 	state := "failed"
 	if result.Success {
 		state = "review"
+		result.Detail = ""
 	}
 	if result.Unknown {
 		state = "blocked"

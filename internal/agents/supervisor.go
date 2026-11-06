@@ -313,6 +313,22 @@ func ReviewTask(ctx context.Context, cfg ExecutorConfig, taskID, head string) (r
 	args := []string{"run", "--network", "vdc-agents", "--init", "--name", "vdc-" + key, "--user", "10000:10000", "--group-add", strconv.Itoa(executorGroup()), "--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--memory", "1g", "--cpus", "1", "--pids-limit", "128", "--cgroup-parent", "vdc-agents.slice", "--tmpfs", "/tmp:rw,nosuid,nodev,size=256m", "--workdir", "/review", "--mount", "type=bind,src=" + engine + ",dst=/review,readonly", "--mount", "type=bind,src=" + packet + ",dst=/packet,readonly", "--mount", "type=bind,src=" + resultDir + ",dst=/result", "--mount", "type=bind,src=" + profile + ",dst=/codex-home", "--mount", "type=bind,src=" + cfg.CodexPackage + ",dst=/usr/local/bin/codex,readonly", "--mount", "type=bind,src=" + mcpBinary + ",dst=/usr/local/bin/vdc-agent-control,readonly", "--mount", "type=bind,src=" + host + ",dst=/usr/local/bin/codex-code-mode-host,readonly", "--mount", "type=bind,src=" + filepath.Dir(cfg.Socket) + ",dst=/executor,readonly", "--env", "CODEX_HOME=/codex-home", "--env", "HOME=/codex-home", "--entrypoint", "/usr/bin/timeout", cfg.Image, "--signal=TERM", "--kill-after=10s", "1800", "/usr/local/bin/codex", "--no-daemon", "-c", "features.shell_tool=false", "-c", "features.unified_exec=false", "-c", "features.multi_agent=false", "-c", "features.apps=false", "-c", "features.plugins=false", "-c", "features.shell_snapshot=false", "-c", `mcp_servers.review.command="/usr/local/bin/vdc-agent-control"`, "-c", `mcp_servers.review.args=["agents","review-mcp","--context","/packet/client.json"]`, "-c", "mcp_servers.review.tool_timeout_sec=1000", "-c", `mcp_servers.review.default_tools_approval_mode="approve"`, "-c", `mcp_servers.review.enabled_tools=["review_context","read_file","run_check"]`, "-c", "mcp_servers.review.required=true", "exec", "--ignore-user-config", "--json", "--sandbox", "read-only", "--skip-git-repo-check", "-m", "gpt-6.1-sol", "-c", `model_reasoning_effort="medium"`, "--output-schema", "/packet/schema.json", "--output-last-message", "/result/result.json", policy}
 	limited, cancel := context.WithTimeout(ctx, 30*time.Minute)
 	defer cancel()
+	var thread ReviewThread
+	if e := s.Get("review_threads", t.ID, &thread); e == nil {
+		if !ValidID(thread.SessionID) || thread.TaskID != t.ID {
+			return fmt.Errorf("invalid native review thread")
+		}
+		// Exec's sandbox option belongs before resume; resume receives its own
+		// JSON/schema/model flags and the explicit session, never --last.
+		for i, arg := range args {
+			if arg == "exec" {
+				args = append(args[:i+1], "--sandbox", "read-only", "resume", "--ignore-user-config", "--json", "--skip-git-repo-check", "-m", "gpt-6.1-sol", "-c", `model_reasoning_effort="medium"`, "--output-schema", "/packet/schema.json", "--output-last-message", "/result/result.json", thread.SessionID, policy)
+				break
+			}
+		}
+	} else if e != ErrNotFound {
+		return e
+	}
 	cmd := exec.CommandContext(limited, "docker", args...)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
@@ -322,18 +338,29 @@ func ReviewTask(ctx context.Context, cfg ExecutorConfig, taskID, head string) (r
 	if err = cmd.Start(); err != nil {
 		return err
 	}
-	streamErr := FollowRuntime(s, agent, io.TeeReader(stdout, os.Stdout), filepath.Join(base, "runtime.jsonl"))
+	streamErr := followRuntimePriced(s, agent, io.TeeReader(stdout, os.Stdout), filepath.Join(base, "runtime.jsonl"), TokenPrice{}, false)
 	waitErr := cmd.Wait()
 	if limited.Err() != nil {
 		cleanup, stop := context.WithTimeout(context.Background(), 15*time.Second)
 		defer stop()
 		_ = exec.CommandContext(cleanup, "docker", "kill", "vdc-"+key).Run()
 	}
+	var observedAgent Agent
+	usageErr := s.Get("agents", key, &observedAgent)
+	if usageErr == nil && observedAgent.SessionID != "" {
+		usageErr = recordCodexSessionUsage(s, profile, observedAgent)
+	}
+	if usageErr != nil {
+		observe(s, "native-review-usage", "codex-rollout", "unknown", usageErr.Error(), time.Now())
+	}
 	if streamErr != nil {
 		return streamErr
 	}
 	if waitErr != nil {
 		return waitErr
+	}
+	if usageErr != nil {
+		return usageErr
 	}
 	b, err = os.ReadFile(filepath.Join(resultDir, "result.json"))
 	if err != nil {

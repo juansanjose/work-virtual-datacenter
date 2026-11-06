@@ -236,6 +236,10 @@ func FollowRuntime(s *Store, agent Agent, stream io.Reader, logPath string) erro
 }
 
 func FollowRuntimePriced(s *Store, agent Agent, stream io.Reader, logPath string, price TokenPrice) error {
+	return followRuntimePriced(s, agent, stream, logPath, price, true)
+}
+
+func followRuntimePriced(s *Store, agent Agent, stream io.Reader, logPath string, price TokenPrice, recordTurnUsage bool) error {
 	if err := os.MkdirAll(filepath.Dir(logPath), 0700); err != nil {
 		return err
 	}
@@ -264,6 +268,11 @@ func FollowRuntimePriced(s *Store, agent Agent, stream io.Reader, logPath string
 				return err
 			}
 			agent.SessionID = e.SessionID
+			if agent.Runtime == "codex" && agent.RootTask != "" {
+				if err = s.bindReviewThread(agent.RootTask, e.SessionID); err != nil {
+					return err
+				}
+			}
 		} else if agent.SessionID == "" {
 			var current Agent
 			if err = s.Get("agents", agent.ID, &current); err != nil {
@@ -303,7 +312,7 @@ func FollowRuntimePriced(s *Store, agent Agent, stream io.Reader, logPath string
 		if err = s.Put(NewID(), "agents", agent.ID, "runtime", agent); err != nil {
 			return err
 		}
-		if e.Terminal && agent.SessionID != "" {
+		if e.Terminal && agent.SessionID != "" && recordTurnUsage {
 			if e.CostUSD == nil && e.UsageKnown && price.Input > 0 && price.Output > 0 && price.CacheRead >= 0 {
 				uncached := e.Input - e.CacheRead
 				if uncached < 0 {

@@ -1,0 +1,121 @@
+package agents
+
+import (
+	"bufio"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"time"
+)
+
+type ReviewThread struct {
+	TaskID    string `json:"task_id"`
+	SessionID string `json:"session_id"`
+}
+
+func (s *Store) bindReviewThread(task, session string) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var old ReviewThread
+	if err = get(tx, "review_threads", task, &old); err == nil {
+		if old.SessionID == session {
+			return nil
+		}
+		return fmt.Errorf("%w: PR already has a native Codex thread", ErrConflict)
+	} else if err != ErrNotFound {
+		return err
+	}
+	if err = put(tx, "review-thread:"+task, "review_threads", task, "native-codex", ReviewThread{TaskID: task, SessionID: session}); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// Read the engine's cumulative totals, including resumed turns, rather than
+// adding terminal event counts from separate invocations of the same session.
+func recordCodexSessionUsage(s *Store, home string, agent Agent) error {
+	if !ValidID(agent.SessionID) {
+		return fmt.Errorf("native session identity missing")
+	}
+	files, err := filepath.Glob(filepath.Join(home, "sessions", "*", "*", "*", "*-"+agent.SessionID+".jsonl"))
+	if err != nil {
+		return err
+	}
+	if len(files) != 1 {
+		return fmt.Errorf("exact native Codex rollout is unavailable")
+	}
+	f, err := os.Open(files[0])
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	if info.Size() > 64<<20 {
+		return fmt.Errorf("native rollout exceeds accounting limit")
+	}
+	scan := bufio.NewScanner(f)
+	scan.Buffer(make([]byte, 4096), 4<<20)
+	var total struct {
+		Input  int64 `json:"input_tokens"`
+		Output int64 `json:"output_tokens"`
+		Cached int64 `json:"cached_input_tokens"`
+	}
+	known := false
+	day := ""
+	for scan.Scan() {
+		var e struct {
+			Timestamp time.Time `json:"timestamp"`
+			Type      string    `json:"type"`
+			Payload   struct {
+				Type string `json:"type"`
+				Info struct {
+					Total json.RawMessage `json:"total_token_usage"`
+				} `json:"info"`
+			} `json:"payload"`
+		}
+		if err = json.Unmarshal(scan.Bytes(), &e); err != nil {
+			return err
+		}
+		if day == "" && !e.Timestamp.IsZero() {
+			day = e.Timestamp.UTC().Format("2006-01-02")
+		}
+		if e.Type == "event_msg" && e.Payload.Type == "token_count" && len(e.Payload.Info.Total) > 0 && string(e.Payload.Info.Total) != "null" {
+			if err = json.Unmarshal(e.Payload.Info.Total, &total); err != nil {
+				return err
+			}
+			known = true
+		}
+	}
+	if err = scan.Err(); err != nil {
+		return err
+	}
+	if !known || day == "" {
+		return fmt.Errorf("cumulative native usage missing")
+	}
+	u := Usage{ID: usageKey("codex", agent.SessionID), AgentID: agent.ID, SessionID: agent.SessionID, Team: agent.Team, Model: agent.Model, Billing: "account", Input: total.Input, Output: total.Output, CacheRead: total.Cached, CostKind: "unavailable", Day: day, Observed: time.Now().UTC()}
+	rows, err := s.List("usage")
+	if err != nil {
+		return err
+	}
+	for _, row := range rows {
+		var old Usage
+		if err = json.Unmarshal(row, &old); err != nil {
+			return err
+		}
+		if old.Billing == "account" && old.SessionID == u.SessionID && old.Day == u.Day {
+			if old.Model != u.Model || old.Team != u.Team {
+				return fmt.Errorf("native session attribution changed")
+			}
+			u.ID, u.AgentID = old.ID, old.AgentID
+			break
+		}
+	}
+	return s.RecordUsage(NewID(), u)
+}
