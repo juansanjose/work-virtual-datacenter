@@ -1,0 +1,4 @@
+#!/bin/sh
+set -eu
+test "$#" -eq 2
+exec /usr/local/bin/vdc-agent-control agents review --config /etc/vdc-agents/executor.json --task "$1" --head "$2"

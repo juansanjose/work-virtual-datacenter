@@ -6,12 +6,15 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"path"
 	"regexp"
+	"strings"
 	"time"
 )
 
 var Teams = []string{"virtualization", "compute", "kubernetes", "slurm", "networking", "baremetal", "monitoring", "go"}
 var identifier = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$`)
+var commitID = regexp.MustCompile(`^[a-f0-9]{40}$`)
 
 func ValidID(id string) bool { return identifier.MatchString(id) }
 func ValidTeam(team string) bool {
@@ -47,6 +50,7 @@ type Task struct {
 	Prompt         string    `json:"prompt"`
 	Repository     string    `json:"repository"`
 	BaseCommit     string    `json:"base_commit"`
+	BaseBranch     string    `json:"base_branch,omitempty"`
 	SpecChange     string    `json:"spec_change"`
 	SpecRevision   string    `json:"spec_revision"`
 	SpecTasks      []string  `json:"spec_tasks"`
@@ -68,6 +72,9 @@ type Task struct {
 
 // Digest excludes execution fields: approval binds intent, scope and price allowance.
 func (t Task) Digest() string {
+	if t.BaseBranch == "" {
+		t.BaseBranch = "main"
+	}
 	t.Status = ""
 	t.ApprovalDigest = ""
 	t.AgentID = ""
@@ -84,11 +91,20 @@ func (t Task) Digest() string {
 }
 
 func (t Task) Validate() error {
-	if !ValidID(t.ID) || !ValidTeam(t.Team) || t.Team == "supervisor" || t.Team == "coordinator" {
+	if !ValidID(t.ID) || len(t.ID) > 64 || !ValidTeam(t.Team) || t.Team == "supervisor" || t.Team == "coordinator" {
 		return fmt.Errorf("invalid task ID or engineering team")
 	}
 	if t.Title == "" || t.Prompt == "" || t.Repository == "" || t.BaseCommit == "" || t.SpecChange == "" || t.SpecRevision == "" || len(t.SpecTasks) == 0 || len(t.Acceptance) == 0 || len(t.AllowedPaths) == 0 {
 		return fmt.Errorf("task requires title, prompt, repository, base/spec revisions, spec tasks, acceptance and allowed paths")
+	}
+	if !commitID.MatchString(t.BaseCommit) || !commitID.MatchString(t.SpecRevision) || !ValidID(t.SpecChange) {
+		return fmt.Errorf("base/spec revisions must be full immutable commit SHAs and change name must be an identifier")
+	}
+	for _, scope := range t.AllowedPaths {
+		clean := strings.TrimSuffix(scope, "/")
+		if clean == "" || path.Clean(clean) != clean || strings.HasPrefix(clean, "/") || strings.HasPrefix(clean, "../") || clean == ".." || clean == ".git" || strings.HasPrefix(clean, ".git/") {
+			return fmt.Errorf("invalid allowed path %q", scope)
+		}
 	}
 	if t.EstimateUSD <= 0 || t.EstimateUSD > 3 {
 		return fmt.Errorf("implementation allowance must be greater than zero and at most $3")
@@ -138,6 +154,7 @@ type PullRequest struct {
 	Review      string    `json:"review"`
 	Rounds      int       `json:"rounds"`
 	Eligible    bool      `json:"eligible"`
+	LowRisk     bool      `json:"low_risk"`
 	Reason      string    `json:"reason,omitempty"`
 	Observed    time.Time `json:"observed"`
 }
@@ -169,4 +186,10 @@ type Budget struct {
 	RemainingUSD    float64 `json:"remaining_usd"`
 	UnknownSessions int     `json:"unknown_sessions"`
 	AccountTokens   int64   `json:"account_tokens"`
+}
+
+func (t Task) RuntimeKey() string { return fmt.Sprintf("%s-%d", t.Digest()[:20], t.Attempt) }
+func usageKey(agent, session string) string {
+	sum := sha256.Sum256([]byte(agent + "\x00" + session))
+	return fmt.Sprintf("usage-%x", sum[:16])
 }

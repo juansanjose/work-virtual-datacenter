@@ -56,7 +56,7 @@ func ExecuteTask(ctx context.Context, cfg ExecutorConfig, id string) error {
 	}
 	worktree := filepath.Join(cfg.StateDir, "worktrees", t.ID)
 	packet := filepath.Join(cfg.StateDir, "packets", t.ID)
-	artifacts := filepath.Join(cfg.StateDir, "artifacts", t.ID)
+	artifacts := filepath.Join(cfg.StateDir, "artifacts", t.ID, fmt.Sprintf("attempt-%d", t.Attempt))
 	for _, dir := range []string{filepath.Dir(worktree), packet, artifacts} {
 		if err = os.MkdirAll(dir, 0700); err != nil {
 			return err
@@ -106,6 +106,19 @@ func ExecuteTask(ctx context.Context, cfg ExecutorConfig, id string) error {
 		return err
 	}
 	prompt := "Implement this approved task in /workspace. Read /packet/spec before changing code. Only edit allowed_paths. Validate acceptance criteria and report exact commands/results. Do not merge or deploy, do not change approval policy, and do not start unregistered agents. GitHub publication and independent Codex review are performed by the platform after your result.\n\n" + string(data)
+	if t.Attempt > 1 {
+		messages, e := s.List("messages")
+		if e != nil {
+			return e
+		}
+		prompt += "\n\nThis is a correction round. Continue the existing worktree. Resolve each independent Codex finding and report the fix and test evidence for the GitHub discussion.\n"
+		for _, row := range messages {
+			var m Message
+			if json.Unmarshal(row, &m) == nil && m.TaskID == t.ID {
+				prompt += "\n" + m.Author + ": " + m.Text
+			}
+		}
+	}
 	if err = os.WriteFile(filepath.Join(packet, "prompt.txt"), []byte(prompt), 0444); err != nil {
 		return err
 	}
@@ -126,7 +139,7 @@ func ExecuteTask(ctx context.Context, cfg ExecutorConfig, id string) error {
 			return err
 		}
 	}
-	name := "vdc-task-" + t.Digest()[:24]
+	name := "vdc-task-" + t.RuntimeKey()
 	inspection := exec.CommandContext(ctx, "docker", "inspect", "--format", "{{.State.Status}}", name)
 	state, inspectErr := inspection.Output()
 	var cmd *exec.Cmd
@@ -147,7 +160,7 @@ func ExecuteTask(ctx context.Context, cfg ExecutorConfig, id string) error {
 		if strings.TrimSpace(string(b)) != "" {
 			return fmt.Errorf("existing container requires reconciliation")
 		}
-		args := []string{"run", "--init", "--name", name, "--label", "vdc.task=" + t.ID, "--user", "10000:10000", "--memory", "2g", "--cpus", "1", "--pids-limit", "256", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--read-only", "--tmpfs", "/tmp:rw,nosuid,nodev,size=256m", "--cgroup-parent", "vdc-agents.slice", "--workdir", "/workspace", "--mount", "type=bind,src=" + worktree + ",dst=/workspace", "--mount", "type=bind,src=" + packet + ",dst=/packet,readonly", "--mount", "type=bind,src=" + profile + ",dst=/opt/data", "--mount", "type=bind,src=/usr/local/go,dst=/usr/local/go,readonly", "--env", "HOME=/opt/data", "--env", "HERMES_HOME=/opt/data", "--env", "HERMES_WRITE_SAFE_ROOT=/workspace", "--env", "PATH=/usr/local/go/bin:/opt/hermes/bin:/opt/hermes/.venv/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "--entrypoint", "/opt/hermes/bin/hermes", cfg.Image, "chat", "--query-file", "/packet/prompt.txt", "--oneshot", "--format", "stream-json", "--provider", "nous", "--model", "deepseek/deepseek-v4.1-flash-1017", "--toolsets", "terminal,file,todo", "--max-turns", "60"}
+		args := []string{"run", "--network", "vdc-agents", "--init", "--name", name, "--label", "vdc.task=" + t.ID, "--user", "10000:10000", "--memory", "2g", "--cpus", "1", "--pids-limit", "256", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--read-only", "--tmpfs", "/tmp:rw,nosuid,nodev,size=256m", "--cgroup-parent", "vdc-agents.slice", "--workdir", "/workspace", "--mount", "type=bind,src=" + worktree + ",dst=/workspace", "--mount", "type=bind,src=" + packet + ",dst=/packet,readonly", "--mount", "type=bind,src=" + profile + ",dst=/opt/data", "--mount", "type=bind,src=/usr/local/go,dst=/usr/local/go,readonly", "--env", "HOME=/opt/data", "--env", "HERMES_HOME=/opt/data", "--env", "HERMES_WRITE_SAFE_ROOT=/workspace", "--env", "PATH=/usr/local/go/bin:/opt/hermes/bin:/opt/hermes/.venv/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "--entrypoint", "/opt/hermes/bin/hermes", cfg.Image, "chat", "--query-file", "/packet/prompt.txt", "--oneshot", "--format", "stream-json", "--provider", "nous", "--model", "deepseek/deepseek-v4.1-flash-1017", "--toolsets", "terminal,file,todo", "--max-turns", "60"}
 		cmd = exec.CommandContext(ctx, "docker", args...)
 	}
 	var agent Agent
@@ -200,7 +213,7 @@ func ExecuteBounded(ctx context.Context, cfg ExecutorConfig, id string) (result 
 			if s.Get("tasks", id, &t) == nil {
 				cleanup, stop := context.WithTimeout(context.Background(), 15*time.Second)
 				defer stop()
-				_ = exec.CommandContext(cleanup, "docker", "kill", "vdc-task-"+t.Digest()[:24]).Run()
+				_ = exec.CommandContext(cleanup, "docker", "kill", "vdc-task-"+t.RuntimeKey()).Run()
 			}
 			s.Close()
 		}

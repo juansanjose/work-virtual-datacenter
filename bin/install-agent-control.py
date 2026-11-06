@@ -80,17 +80,18 @@ def main():
     Path('/usr/local/bin/.vdc-agent-control.new').chmod(0o755)
     os.replace('/usr/local/bin/.vdc-agent-control.new', '/usr/local/bin/vdc-agent-control')
     shutil.copy2(source / 'platform/agents/vdc-agents.service', '/etc/systemd/system/vdc-agents.service')
-    for filename in ('vdc-agent-executor.service', 'vdc-agents.slice'):
+    for filename in ('vdc-agent-executor.service', 'vdc-agents.slice', 'vdc-agent-network.service'):
         shutil.copy2(source / 'platform/agents' / filename, Path('/etc/systemd/system') / filename)
     Path('/usr/local/libexec').mkdir(exist_ok=True)
-    for filename in ('vdc-agent-hc', 'vdc-agent-runner'):
+    for filename in ('vdc-agent-hc', 'vdc-agent-runner', 'vdc-agent-reviewer', 'vdc-agent-network'):
         shutil.copy2(source / 'platform/agents' / filename, Path('/usr/local/libexec') / filename)
         Path('/usr/local/libexec', filename).chmod(0o755)
     executor = config / 'executor.json'
     if not executor.exists():
         executor.write_text(json.dumps(dict(socket='/run/vdc-agent-executor/herdr.sock',
             state_dir=str(state), herdr_binary='/root/.local/bin/herdr-core',
-            runner='/usr/local/libexec/vdc-agent-runner',
+            runner='/usr/local/libexec/vdc-agent-runner', reviewer_runner='/usr/local/libexec/vdc-agent-reviewer',
+            enable_github=False, auto_merge=False,
             image='nousresearch/hermes-agent@sha256:adb7890916de63245523492be8f68f9d2095fecbec4e2a6dab7960381f0fc002',
             profile_root=str(state / 'profiles'),
             repositories={'github.com/juansanjose/work-virtual-datacenter': '/root/work/virtual-datacenter'},
@@ -108,6 +109,7 @@ def main():
         settings['pricing'] = prices
         executor.write_text(json.dumps(settings, indent=2) + '\n')
     run('systemctl', 'daemon-reload')
+    run('systemctl', 'enable', '--now', 'vdc-agent-network.service')
     run('systemctl', 'enable', '--now', 'vdc-agents.service')
     run('systemctl', 'restart', 'vdc-agents.service')
     run('systemctl', 'enable', '--now', 'vdc-agent-executor.service')

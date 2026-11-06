@@ -50,6 +50,8 @@ func agentsCmd(args []string) int {
 	taskID := fs.String("task", "", "approved task ID")
 	socket := fs.String("socket", "/run/vdc-agent-executor/herdr.sock", "executor socket")
 	team := fs.String("team", "", "team filter for view")
+	head := fs.String("head", "", "exact PR head SHA for review")
+	contextFile := fs.String("context", "", "scoped review MCP context file")
 	if err := fs.Parse(args[1:]); err != nil {
 		return exitError
 	}
@@ -57,7 +59,9 @@ func agentsCmd(args []string) int {
 	defer stop()
 	var err error
 	switch args[0] {
-	case "executor", "execute":
+	case "review-mcp":
+		err = agents.ServeReviewMCP(ctx, *contextFile, os.Stdin, os.Stdout)
+	case "executor", "execute", "review":
 		var cfg agents.ExecutorConfig
 		var b []byte
 		b, err = os.ReadFile(*config)
@@ -69,6 +73,8 @@ func agentsCmd(args []string) int {
 		}
 		if args[0] == "executor" {
 			err = agents.ServeExecutor(ctx, cfg)
+		} else if args[0] == "review" {
+			err = agents.ReviewTask(ctx, cfg, *taskID, *head)
 		} else {
 			err = agents.ExecuteBounded(ctx, cfg, *taskID)
 		}

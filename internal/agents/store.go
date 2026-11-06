@@ -259,7 +259,8 @@ func (s *Store) Admit(id string, now time.Time) (Task, error) {
 	if err = get(tx, "tasks", id, &t); err != nil {
 		return t, err
 	}
-	if t.Status != "approved" || t.ApprovalDigest != t.Digest() {
+	fix := t.Status == "changes_requested"
+	if (t.Status != "approved" && !fix) || t.ApprovalDigest != t.Digest() {
 		return t, fmt.Errorf("%w: task not approved", ErrConflict)
 	}
 	var paused bool
@@ -298,18 +299,48 @@ func (s *Store) Admit(id string, now time.Time) (Task, error) {
 	if err != nil {
 		return t, err
 	}
-	if b.UnknownSessions > 0 || b.RemainingUSD < t.EstimateUSD {
+	if b.UnknownSessions > 0 || (!fix && b.RemainingUSD < t.EstimateUSD) || (fix && b.RemainingUSD < 0) {
 		return t, fmt.Errorf("%w: budget exhausted or unknown metered usage", ErrConflict)
 	}
-	if _, err = tx.Exec("INSERT INTO reservations(task_id,day,amount) VALUES(?,?,?)", t.ID, day, t.EstimateUSD); err != nil {
+	if fix {
+		// Every correction is charged against the original task allowance.
+		var spent float64
+		usage, e := list(tx, "usage")
+		if e != nil {
+			return t, e
+		}
+		for _, row := range usage {
+			var u Usage
+			if e = json.Unmarshal(row, &u); e != nil {
+				return t, e
+			}
+			var owner Agent
+			if e = get(tx, "agents", u.AgentID, &owner); e != nil {
+				return t, e
+			}
+			if owner.RootTask == t.ID && u.CostUSD != nil {
+				spent += *u.CostUSD
+			}
+		}
+		if spent >= t.EstimateUSD || t.Attempt >= 3 {
+			return t, fmt.Errorf("%w: correction allowance or rounds exhausted", ErrConflict)
+		}
+		var reservationDay string
+		if err = tx.QueryRow("SELECT day FROM reservations WHERE task_id=? AND released=0", t.ID).Scan(&reservationDay); err != nil {
+			return t, err
+		}
+		if reservationDay != day {
+			return t, fmt.Errorf("%w: correction requires current-day allowance", ErrConflict)
+		}
+	} else if _, err = tx.Exec("INSERT INTO reservations(task_id,day,amount) VALUES(?,?,?)", t.ID, day, t.EstimateUSD); err != nil {
 		return t, err
 	}
 	t.Status = "dispatching"
 	t.Attempt++
 	t.AgentID = fmt.Sprintf("%s-%d", t.ID, t.Attempt)
-	t.WorkflowID = "agent-task:" + t.ID
+	t.WorkflowID = fmt.Sprintf("agent-task:%s:%d", t.ID, t.Attempt)
 	t.Updated = now.UTC()
-	if err = put(tx, "task:admit:"+t.ID, "tasks", t.ID, "scheduler", t); err != nil {
+	if err = put(tx, fmt.Sprintf("task:admit:%s:%d", t.ID, t.Attempt), "tasks", t.ID, "scheduler", t); err != nil {
 		return t, err
 	}
 	return t, tx.Commit()
@@ -440,4 +471,34 @@ func (s *Store) Rebuild(ctx context.Context) error {
 		return err
 	}
 	return tx.Commit()
+}
+
+// SetTaskLinks merges publication metadata without overwriting a concurrent state transition.
+func (s *Store) SetTaskLinks(id, issue, pr string) (Task, error) {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return Task{}, err
+	}
+	defer tx.Rollback()
+	var t Task
+	if err = get(tx, "tasks", id, &t); err != nil {
+		return t, err
+	}
+	if issue != "" {
+		if t.IssueURL != "" && t.IssueURL != issue {
+			return t, ErrConflict
+		}
+		t.IssueURL = issue
+	}
+	if pr != "" {
+		if t.PRURL != "" && t.PRURL != pr {
+			return t, ErrConflict
+		}
+		t.PRURL = pr
+	}
+	t.Updated = time.Now().UTC()
+	if err = put(tx, NewID(), "tasks", id, "github-publisher", t); err != nil {
+		return t, err
+	}
+	return t, tx.Commit()
 }

@@ -172,7 +172,7 @@ func (a *API) read(w http.ResponseWriter, r *http.Request) {
 	parts := strings.Split(path, "/")
 	kind := parts[0]
 	switch kind {
-	case "agents", "tasks", "messages", "prs", "observations":
+	case "agents", "tasks", "messages", "prs", "observations", "reviews", "checks":
 	default:
 		respond(w, 404, map[string]string{"error": "unknown endpoint"})
 		return

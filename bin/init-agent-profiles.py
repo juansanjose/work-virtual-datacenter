@@ -71,6 +71,11 @@ with fixes and evidence. Do not claim tests passed unless they ran successfully.
 Do not spawn unmanaged agents. Native delegate_task is excluded until its
 children can be registered and shown in Herdr by the control plane.
 ''')
+        # Upgrade only our dedicated profile schema; preserve auth and conversation state.
+        settings = yaml.safe_load((target / 'config.yaml').read_text())
+        if settings.get('_config_version') != 12:
+            settings['_config_version'] = 12
+            (target / 'config.yaml').write_text(yaml.safe_dump(settings))
         link.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         if not link.exists():
             link.symlink_to(target, target_is_directory=True)

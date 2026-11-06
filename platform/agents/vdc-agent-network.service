@@ -1,0 +1,13 @@
+[Unit]
+Description=Isolated network for engineering workers and review checks
+After=docker.service
+Requires=docker.service
+Before=vdc-agent-executor.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/libexec/vdc-agent-network
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

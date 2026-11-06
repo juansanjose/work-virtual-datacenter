@@ -1,0 +1,289 @@
+package agents
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+)
+
+func (g *GitHub) EnsureIssue(ctx context.Context, t Task) (string, error) {
+	identity, err := g.Identity(ctx)
+	if err != nil {
+		return "", err
+	}
+	marker := "<!-- vdc-task:" + t.ID + ":" + t.Digest() + " -->"
+	for page := 1; page <= 30; page++ {
+		var issues []struct {
+			Body string `json:"body"`
+			URL  string `json:"html_url"`
+		}
+		route := fmt.Sprintf("%s/issues?state=all&creator=%s&per_page=100&page=%d", g.repoPath(), url.QueryEscape(identity), page)
+		if err = g.call(ctx, "GET", route, nil, &issues); err != nil {
+			return "", err
+		}
+		for _, issue := range issues {
+			if strings.Contains(issue.Body, marker) {
+				return issue.URL, nil
+			}
+		}
+		if len(issues) < 100 {
+			break
+		}
+		if page == 30 {
+			return "", fmt.Errorf("issue inventory incomplete; refusing duplicate publication")
+		}
+	}
+	body := t.Prompt + "\n\nOpenSpec `" + t.SpecChange + "` at `" + t.SpecRevision + "`\nTasks: " + strings.Join(t.SpecTasks, ", ") + "\n\nAcceptance:\n- " + strings.Join(t.Acceptance, "\n- ") + "\n\n" + marker
+	var issue struct {
+		URL string `json:"html_url"`
+	}
+	err = g.call(ctx, "POST", g.repoPath()+"/issues", map[string]string{"title": t.Title, "body": body}, &issue)
+	return issue.URL, err
+}
+
+func RunGitHubServices(ctx context.Context, s *Store, cfg ExecutorConfig) {
+	ticker := time.NewTicker(30 * time.Second)
+	defer ticker.Stop()
+	for {
+		if !cfg.EnableGitHub {
+			observe(s, "github", "github", "disabled", "GitHub workflow not enabled", time.Now())
+		} else {
+			limited, cancel := context.WithTimeout(ctx, 25*time.Second)
+			err := githubTick(limited, s, cfg)
+			cancel()
+			status, detail := "healthy", "publication and review reconciliation active"
+			if err != nil {
+				status = "blocked"
+				detail = err.Error()
+			}
+			observe(s, "github", "github", status, detail, time.Now())
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
+}
+
+func githubTick(ctx context.Context, s *Store, cfg ExecutorConfig) error {
+	publisher, err := loadGitHub(cfg, false)
+	if err != nil {
+		return err
+	}
+	reviewer, err := loadGitHub(cfg, true)
+	if err != nil {
+		return err
+	}
+	pubIdentity, err := publisher.Identity(ctx)
+	if err != nil {
+		return err
+	}
+	reviewIdentity, err := reviewer.Identity(ctx)
+	if err != nil {
+		return err
+	}
+	if pubIdentity == reviewIdentity || pubIdentity != cfg.PublisherLogin || reviewIdentity != cfg.ReviewerLogin {
+		return fmt.Errorf("independent configured GitHub identities are required")
+	}
+	var paused bool
+	_ = s.Get("settings", "paused", &paused)
+	if paused {
+		return nil
+	}
+	raw, err := s.List("tasks")
+	if err != nil {
+		return err
+	}
+	for _, data := range raw {
+		var t Task
+		if err = json.Unmarshal(data, &t); err != nil {
+			return err
+		}
+		if t.Status == "proposed" || t.Status == "cancelled" || t.Status == "failed" || t.Status == "blocked" {
+			continue
+		}
+		if t.IssueURL == "" {
+			t.IssueURL, err = publisher.EnsureIssue(ctx, t)
+			if err != nil {
+				return err
+			}
+			if t, err = s.SetTaskLinks(t.ID, t.IssueURL, ""); err != nil {
+				return err
+			}
+		}
+		if t.Status != "review" {
+			continue
+		}
+		if t.PRURL == "" || t.Attempt > 1 {
+			repo, ok := cfg.Repositories[t.Repository]
+			if !ok {
+				return fmt.Errorf("task repository is not configured")
+			}
+			pr, err := publisher.Publish(ctx, t, repo, cfg.StateDir+"/worktrees/"+t.ID)
+			if err != nil {
+				return err
+			}
+			t.PRURL = pr.URL
+			if t, err = s.SetTaskLinks(t.ID, "", t.PRURL); err != nil {
+				return err
+			}
+		}
+		parts := strings.Split(strings.TrimRight(t.PRURL, "/"), "/")
+		number, err := strconv.Atoi(parts[len(parts)-1])
+		if err != nil {
+			return err
+		}
+		var old PullRequest
+		prs, err := s.List("prs")
+		if err != nil {
+			return err
+		}
+		for _, b := range prs {
+			var p PullRequest
+			if json.Unmarshal(b, &p) == nil && p.TaskID == t.ID {
+				old = p
+			}
+		}
+		p, err := publisher.Snapshot(ctx, number, t, old)
+		if err != nil {
+			return err
+		}
+		if err = s.Put(NewID(), "prs", p.ID, "github-reconciler", p); err != nil {
+			return err
+		}
+		if p.State == "merged" {
+			if err = s.Transition(t.ID, "completed", "", "github-reconciler"); err != nil {
+				return err
+			}
+			continue
+		}
+		if p.Checks != "passed" {
+			continue
+		}
+		key := reviewKey(t.ID, p.HeadSHA)
+		var result ReviewResult
+		if err = s.Get("reviews", key, &result); err == ErrNotFound {
+			if p.Rounds >= 3 {
+				return s.Transition(t.ID, "blocked", "three unsuccessful review rounds; operator intervention required", "codex-supervisor")
+			}
+			if err = launchSupervisor(ctx, s, cfg, t, p); err != nil {
+				return err
+			}
+			continue
+		} else if err != nil {
+			return err
+		}
+		if result.HeadSHA != p.HeadSHA {
+			return fmt.Errorf("review head mismatch")
+		}
+		if p.State == "draft" {
+			if err = publisher.Ready(ctx, number); err != nil {
+				return err
+			}
+			p.State = "open"
+		}
+		if p.ReviewedSHA != p.HeadSHA {
+			if _, err = reviewer.SubmitReview(ctx, number, result); err != nil {
+				return err
+			}
+			p.ReviewedSHA = p.HeadSHA
+			p.LowRisk = result.LowRisk
+			p.Rounds++
+			if result.Verdict == "approve" {
+				p.Review = "approved"
+			} else {
+				p.Review = "changes_requested"
+			}
+			if err = s.Put(NewID(), "prs", p.ID, "codex-supervisor", p); err != nil {
+				return err
+			}
+		}
+		if p.Review == "changes_requested" {
+			message := Message{ID: key + "-findings", Team: t.Team, TaskID: t.ID, Author: "codex-supervisor", Text: result.Summary, Created: time.Now().UTC()}
+			for _, finding := range result.Findings {
+				message.Text += fmt.Sprintf("\n%s:%d %s", finding.Path, finding.Line, finding.Body)
+			}
+			if _, err = s.Message(message); err != nil {
+				return err
+			}
+			if err = s.Transition(t.ID, "changes_requested", "Codex review findings recorded on GitHub", "codex-supervisor"); err != nil {
+				return err
+			}
+			continue
+		}
+		p, err = publisher.Snapshot(ctx, number, t, p)
+		if err != nil {
+			return err
+		}
+		if err = s.Put(NewID(), "prs", p.ID, "github-reconciler", p); err != nil {
+			return err
+		}
+		if cfg.AutoMerge && p.Eligible {
+			if err = publisher.Merge(ctx, number, p); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func launchSupervisor(ctx context.Context, s *Store, cfg ExecutorConfig, t Task, p PullRequest) error {
+	if cfg.ReviewerRunner == "" {
+		return fmt.Errorf("native Codex reviewer runner is not configured")
+	}
+	key := reviewKey(t.ID, p.HeadSHA)
+	var current Agent
+	if err := s.Get("agents", key, &current); err == nil {
+		if current.TerminalID == "" {
+			return fmt.Errorf("review launch outcome unresolved; inspect before retry")
+		}
+		terminal, err := (Herdr{Binary: cfg.HerdrBinary}).Inspect(ctx, current.TerminalID)
+		if err != nil {
+			return err
+		}
+		if terminal.State == "live" {
+			return nil
+		}
+		return fmt.Errorf("review %s ended without accepted result; inspect artifacts", key)
+	} else if err != ErrNotFound {
+		return err
+	}
+	agents, err := s.List("agents")
+	if err != nil {
+		return err
+	}
+	for _, b := range agents {
+		var a Agent
+		if json.Unmarshal(b, &a) == nil && a.Team == "supervisor" && a.ID != "supervisor" && (a.Status == "registered" || a.Status == "running" || a.Status == "working") {
+			return nil
+		}
+	}
+	if err = checkHeadroom(); err != nil {
+		return err
+	}
+	agent := Agent{ID: key, ParentID: "supervisor", RootTask: t.ID, Team: "supervisor", Runtime: "codex", Model: "gpt-6.1-sol", Status: "registered", Machine: "r640", Heartbeat: time.Now().UTC()}
+	if err = s.Put("register:"+key, "agents", key, "scheduler", agent); err != nil {
+		return err
+	}
+	h := Herdr{Binary: cfg.HerdrBinary}
+	name := "vdc-" + key
+	b, err := h.command(ctx, "run", "--json", "--bg", "--outlive-parent", "--no-notify", "--name", name, "--label", "herdr.space=vdc-supervisor", "--label", "herdr.tab="+t.ID, "--label", "vdc.agent="+key, "--label", "vdc.task="+t.ID, "--", cfg.ReviewerRunner, t.ID, p.HeadSHA)
+	if err != nil {
+		return err
+	}
+	var terminal Terminal
+	if err = json.Unmarshal(b, &terminal); err != nil || terminal.ID == "" {
+		return fmt.Errorf("review terminal identity unresolved")
+	}
+	if err = s.Get("agents", key, &agent); err != nil {
+		return err
+	}
+	agent.TerminalID = terminal.ID
+	agent.Heartbeat = time.Now().UTC()
+	return s.Put(NewID(), "agents", key, "scheduler", agent)
+}

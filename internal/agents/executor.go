@@ -15,14 +15,24 @@ import (
 )
 
 type ExecutorConfig struct {
-	Socket       string                `json:"socket"`
-	StateDir     string                `json:"state_dir"`
-	HerdrBinary  string                `json:"herdr_binary"`
-	Runner       string                `json:"runner"`
-	Image        string                `json:"image"`
-	ProfileRoot  string                `json:"profile_root"`
-	Repositories map[string]string     `json:"repositories"`
-	Pricing      map[string]TokenPrice `json:"pricing"`
+	Socket             string                `json:"socket"`
+	StateDir           string                `json:"state_dir"`
+	HerdrBinary        string                `json:"herdr_binary"`
+	Runner             string                `json:"runner"`
+	Image              string                `json:"image"`
+	ProfileRoot        string                `json:"profile_root"`
+	Repositories       map[string]string     `json:"repositories"`
+	Pricing            map[string]TokenPrice `json:"pricing"`
+	GitHubRepository   string                `json:"github_repository"`
+	PublisherTokenFile string                `json:"publisher_token_file"`
+	ReviewerTokenFile  string                `json:"reviewer_token_file"`
+	PublisherLogin     string                `json:"publisher_login"`
+	ReviewerLogin      string                `json:"reviewer_login"`
+	CodexPackage       string                `json:"codex_package"`
+	CodexAuth          string                `json:"codex_auth"`
+	ReviewerRunner     string                `json:"reviewer_runner"`
+	EnableGitHub       bool                  `json:"enable_github"`
+	AutoMerge          bool                  `json:"auto_merge"`
 }
 
 // ServeExecutor is a narrow privileged broker: fixed Herdr operations, not arbitrary commands.
@@ -62,7 +72,16 @@ func ServeExecutor(ctx context.Context, cfg ExecutorConfig) error {
 		return err
 	}
 	defer s.Close()
+	servicesCtx, cancelServices := context.WithCancel(ctx)
+	defer cancelServices()
+	done := make(chan struct{})
+	go func() { defer close(done); RunGitHubServices(servicesCtx, s, cfg) }()
+	defer func() { cancelServices(); <-done }()
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "POST" && r.URL.Path == "/review" {
+			serveReviewTool(ctx, s, cfg, w, r)
+			return
+		}
 		if r.Method != "POST" || r.URL.Path != "/herdr" {
 			http.Error(w, "not found", 404)
 			return
@@ -126,7 +145,7 @@ func killTaskContainer(ctx context.Context, s *Store, terminal string) error {
 		if s.Get("agents", t.AgentID, &a) != nil || a.TerminalID != terminal {
 			continue
 		}
-		name := "vdc-task-" + t.Digest()[:24]
+		name := "vdc-task-" + t.RuntimeKey()
 		inventory, err := exec.CommandContext(ctx, "docker", "ps", "--filter", "name=^/"+name+"$", "--format", "{{.Names}}").Output()
 		if err != nil {
 			return err
@@ -198,7 +217,7 @@ func executorArgs(s *Store, cfg ExecutorConfig, args []string) ([]string, error)
 		return nil, fmt.Errorf("task scope not approved")
 	}
 	// Reconstruct all arguments from approved state; ignore caller-supplied flags.
-	name := "vdc-" + t.Digest()[:24]
+	name := "vdc-" + t.RuntimeKey()
 	return []string{"run", "--json", "--bg", "--outlive-parent", "--no-notify", "--name", name, "--label", "herdr.space=vdc-" + t.Team, "--label", "herdr.tab=" + t.ID, "--label", "vdc.agent=" + t.AgentID, "--label", "vdc.task=" + t.ID, "--", cfg.Runner, t.ID}, nil
 }
 

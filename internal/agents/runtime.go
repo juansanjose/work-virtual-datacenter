@@ -171,7 +171,7 @@ func (h Herdr) Inspect(ctx context.Context, name string) (Terminal, error) {
 
 // Launch reconciles a complete inventory first. Failed observations never prove absence.
 func (h Herdr) Launch(ctx context.Context, t Task) (Terminal, error) {
-	name := "vdc-" + t.Digest()[:24]
+	name := "vdc-" + t.RuntimeKey()
 	b, err := h.command(ctx, "ls", "--all", "--json")
 	if err != nil {
 		return Terminal{}, fmt.Errorf("runtime inventory unavailable: %w", err)
@@ -271,7 +271,7 @@ func FollowRuntimePriced(s *Store, agent Agent, stream io.Reader, logPath string
 			if e.CostUSD != nil {
 				kind = "estimated"
 			}
-			u := Usage{ID: agent.ID + ":" + agent.SessionID, AgentID: agent.ID, SessionID: agent.SessionID, Team: agent.Team, Model: agent.Model, Billing: billing, Input: e.Input, Output: e.Output, CacheRead: e.CacheRead, CostUSD: e.CostUSD, CostKind: kind, Day: time.Now().UTC().Format("2006-01-02"), Observed: time.Now().UTC()}
+			u := Usage{ID: usageKey(agent.ID, agent.SessionID), AgentID: agent.ID, SessionID: agent.SessionID, Team: agent.Team, Model: agent.Model, Billing: billing, Input: e.Input, Output: e.Output, CacheRead: e.CacheRead, CostUSD: e.CostUSD, CostKind: kind, Day: time.Now().UTC().Format("2006-01-02"), Observed: time.Now().UTC()}
 			if len(u.ID) > 128 {
 				u.ID = agent.ID + ":" + NewID()
 			}

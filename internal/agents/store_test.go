@@ -220,3 +220,53 @@ func TestMessagesReplayWithoutChangingAuthorship(t *testing.T) {
 		t.Fatalf("message authorship changed: %v", err)
 	}
 }
+
+func TestCorrectionAdmissionRetainsScopeAndReservesNoExtraAllowance(t *testing.T) {
+	s := testStore(t)
+	job := task("correction", "go")
+	approve(t, s, job)
+	first, err := s.Admit(job.ID, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, state := range []string{"running", "review", "changes_requested"} {
+		if err = s.Transition(job.ID, state, "", "test"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Publication must merge only links and preserve a concurrent correction state.
+	linked, err := s.SetTaskLinks(job.ID, "https://github.com/example/repo/issues/1", "")
+	if err != nil || linked.Status != "changes_requested" {
+		t.Fatalf("publication clobbered state: %+v %v", linked, err)
+	}
+	second, err := s.Admit(job.ID, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if second.Digest() != first.Digest() || second.ApprovalDigest != first.ApprovalDigest || second.Attempt != 2 || second.WorkflowID == first.WorkflowID || second.RuntimeKey() == first.RuntimeKey() {
+		t.Fatalf("incorrect correction identity/scope: %+v", second)
+	}
+	b, err := s.Budget(time.Now().UTC().Format("2006-01-02"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b.ReservedUSD != job.EstimateUSD {
+		t.Fatalf("correction expanded allowance: %+v", b)
+	}
+	for _, state := range []string{"running", "review", "changes_requested"} {
+		if err = s.Transition(job.ID, state, "", "test"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err = s.Admit(job.ID, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	for _, state := range []string{"running", "review", "changes_requested"} {
+		if err = s.Transition(job.ID, state, "", "test"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err = s.Admit(job.ID, time.Now()); !errors.Is(err, ErrConflict) {
+		t.Fatalf("fourth implementation round admitted: %v", err)
+	}
+}

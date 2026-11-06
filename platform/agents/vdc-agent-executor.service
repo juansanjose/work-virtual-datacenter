@@ -1,7 +1,7 @@
 [Unit]
 Description=Restricted executor broker for VDC agent Herdr terminals
-After=network-online.target docker.service vdc-agents.service
-Requires=docker.service
+After=network-online.target docker.service vdc-agents.service vdc-agent-network.service
+Requires=docker.service vdc-agent-network.service
 Wants=vdc-agents.service
 
 [Service]

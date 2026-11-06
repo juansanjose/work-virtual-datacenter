@@ -44,7 +44,7 @@ func (a *Activities) Launch(ctx context.Context, id string) (string, error) {
 	var agent Agent
 	err := a.Store.Get("agents", t.AgentID, &agent)
 	if err == ErrNotFound {
-		agent = Agent{ID: t.AgentID, RootTask: t.ID, Team: t.Team, Runtime: "hermes", Model: "deepseek/deepseek-v4.1-flash-1017", Status: "registered", Machine: "r640", Heartbeat: time.Now().UTC()}
+		agent = Agent{ID: t.AgentID, ParentID: "engineer-" + t.Team, RootTask: t.ID, Team: t.Team, Runtime: "hermes", Model: "deepseek/deepseek-v4.1-flash-1017", Status: "registered", Machine: "r640", Heartbeat: time.Now().UTC()}
 		if err = a.Store.Put("register:"+t.AgentID, "agents", t.AgentID, "scheduler", agent); err != nil {
 			return "", err
 		}
@@ -188,7 +188,7 @@ func (s *Scheduler) Tick(ctx context.Context) error {
 		if err = json.Unmarshal(b, &t); err != nil {
 			return err
 		}
-		if t.Status == "approved" {
+		if t.Status == "approved" || t.Status == "changes_requested" {
 			t, err = s.Store.Admit(t.ID, time.Now())
 			if err != nil {
 				continue
