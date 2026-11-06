@@ -19,6 +19,7 @@ See [the recovery record](vm102-recovery.md) and `bin/verify-vm102.sh`.
 
 | Phase | What it is | How it is proven |
 |---|---|---|
+| 10 (partly) | Hedgehog native API/controller installed with Helm on the existing cluster, scheduler placement, VPC persisted and invalid VLAN refused by admission; no switch dataplane | `bin/verify-hedgehog.sh`, `docs/evidence/hedgehog-native.txt`, `docs/hedgehog.md` |
 | 0 | Discover host, cluster, PCI, pools, versions | `docs/inventory.md`, `inventory/lab.yaml` |
 | 0 | Compatibility: component, version, upstream source, dependencies, tested combination and gate, for everything this repo runs plus the plan's named topics (SONiC availability, netlab coverage, kube-ovn/KubeVirt networking, nested virtualization, Redfish, DRA/runtime/NRI, Lustre kernels, T4 serving) | `docs/compatibility.md`: every tested row names its evidence, and the unmeasured ones say so |
 | 1 | Repository and adopted Kubernetes baseline | repo + `PLAN.md` + pinned `versions.yaml` |
@@ -72,8 +73,8 @@ was wrong: phases 6, 8, 8C and parts of 10 are neither done nor gated on capacit
 
 Gated or absent, and *not* in the list above: RDMA over the physical mlx5 (the one PF is inside VM 102 with
 `mlx5_core` bound and no `mlx5_ib`, so there are zero physical endpoints, and AGENTS.md §6 keeps hands off
-VMs 100-102), Hedgehog's VLAB and its operator (no checkout on this host, and its
-documented mesh asks for ~19 GiB), NMX-C/ATLAHS trace capture of real workloads (needs the simulator pinned
+VMs 100-102), Hedgehog's full VLAB (the native controller/API is now deployed; the separate VM-based
+mesh still needs its own resource budget), NMX-C/ATLAHS trace capture of real workloads (needs the simulator pinned
 first), and the four RAM-budgeted platforms in the gate table below.
 
 ## Gated: needs a decision that is not mine

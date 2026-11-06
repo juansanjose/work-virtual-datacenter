@@ -277,3 +277,13 @@ gates: ## list the open compatibility/availability gates
 	@echo "  Large profiles: Hedgehog VLAB, Run:ai, NVCF, NICo and BRAVE need a separate resource budget"
 	@echo "  Built: Fabric A/B, NetBox, Nautobot and Peering Manager; see docs/plan-status.md"
 	@echo "  Historical test results are in docs/evidence/; current state is in docs/claims-audit.md"
+
+.PHONY: hedgehog-up hedgehog-down verify-hedgehog
+hedgehog-up: ## install Hedgehog API/controller with Helm into the existing cluster
+	./bin/deploy-hedgehog.sh
+
+verify-hedgehog: ## verify the native controller and admission API, with no datapath claim
+	./bin/verify-hedgehog.sh
+
+hedgehog-down: ## remove Hedgehog runtime; retain its CRDs and fabric objects
+	./bin/undeploy-hedgehog.sh

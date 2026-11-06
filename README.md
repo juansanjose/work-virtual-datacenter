@@ -14,6 +14,7 @@ acceptance results. A recorded pass is not a current health guarantee. See
 
 | Path | What it is | State |
 |---|---|---|
+| `platform/hedgehog/`, `profiles/underlay-hedgehog.yaml` | Hedgehog v0.144.1 CRDs/controller as native Helm releases on the adopted cluster; VPC admission exercise | **deployed and API-verified; no switch dataplane enrolled** |
 | `PLAN.md` | consolidated plan (source of truth for scope) | imported 2026-11-04 |
 | `docs/compatibility.md` | component, version, upstream source, dependencies, tested combination and gate: what is tested here, what is pinned but never run, and what is deliberately unresolved | current |
 | `docs/plan-status.md` | **the digest**: each phase's real state, what is next, what is gated, and the known weaknesses | read this instead of `PLAN.md` |

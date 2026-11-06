@@ -1,0 +1,31 @@
+# API/controller exercise only: no switch agents or gateway dataplane enrolled.
+deploymentID: vdc-lab
+controlVIP: 10.233.0.1/32
+apiServer: kubernetes.default.svc:443
+agentRepo: ghcr.io/githedgehog/fabric/agent
+fabricMode: spine-leaf
+vpcIRBVLANRange: [{from: 3000, to: 3199}]
+th5WorkaroundVLANRange: [{from: 3200, to: 3299}]
+reservedSubnets: [10.70.0.0/16, 10.233.0.0/16, 192.168.1.0/24]
+baseVPCCommunity: "65490:1000"
+fabricMTU: 9100
+serverFacingMTUOffset: 4
+eslagMACBase: "02:70:00:00:00:00"
+eslagESIPrefix: "00:02:70:00:"
+defaultMaxPathsEBGP: 64
+spineASN: 65490
+leafASNStart: 65510
+leafASNEnd: 65599
+gatewayASN: 65499
+enableGateway: false
+managementSubnet: 10.70.0.0/24
+managementDHCPStart: 10.70.0.100
+managementDHCPEnd: 10.70.0.199
+protocolSubnet: 10.70.1.0/24
+vtepSubnet: 10.70.2.0/24
+fabricSubnet: 10.70.3.0/24
+l2ProxyExternalSubnet: 10.70.4.0/24
+alloyRepo: ghcr.io/githedgehog/alloy/alloy
+alloyVersion: v1.19.2
+agentHeartbeatInterval: 15
+agentEnforceInterval: 120

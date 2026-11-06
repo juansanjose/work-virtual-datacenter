@@ -97,7 +97,8 @@ fabrics:
   hedgehog:
     manager: hedgehog
     budget: { ram_gib: 19, vcpu: 22, disk_gb: 240 }
-    state: "planned, not deployed; separate capacity budget required"
+    state: "native Helm controller/API deployed; full VLAB not deployed and needs a separate budget"
+    native_profile: profiles/underlay-hedgehog.yaml
 
 # KubeVirt guests will be listed here once they exist; they are a different layer
 # from the Proxmox VMs above and must never be merged with them.

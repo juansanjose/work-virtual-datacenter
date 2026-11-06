@@ -1,0 +1,30 @@
+# Upstream v0.144.1 accepts fabric resources only in the Kubernetes default namespace.
+apiVersion: wiring.githedgehog.com/v1beta1
+kind: Fabric
+metadata:
+  name: vdc-lab
+  namespace: default
+spec:
+  leafASNStart: 65510
+  leafASNEnd: 65599
+  domains:
+    default:
+      spineASN: 65490
+      gatewayASN: 65499
+---
+apiVersion: vpc.githedgehog.com/v1beta1
+kind: IPv4Namespace
+metadata:
+  name: vdc-lab
+  namespace: default
+spec:
+  topology: {fabric: vdc-lab}
+  subnets: [10.80.0.0/16]
+---
+apiVersion: wiring.githedgehog.com/v1beta1
+kind: VLANNamespace
+metadata:
+  name: vdc-lab
+  namespace: default
+spec:
+  ranges: [{from: 100, to: 199}]

@@ -272,3 +272,9 @@ agent, and `qm terminal` needs a TTY, so ssh is the practical path.
 See [the recovery record](vm102-recovery.md). On servidor, run `bin/verify-vm102.sh` for
 read-only checks of VM sizing, host headroom, all three nodes and guest kubelet health.
 A failed check is a reason to investigate, not to restart the VM automatically.
+
+## Hedgehog native Helm application
+
+See [the deployment guide](hedgehog.md). `make hedgehog-up` installs the controller/API;
+`make verify-hedgehog` checks readiness and admission; `make hedgehog-down` removes runtime
+while preserving the API release and data. These commands use the adopted kubeconfig explicitly.

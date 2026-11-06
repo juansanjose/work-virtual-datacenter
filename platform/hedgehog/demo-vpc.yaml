@@ -1,0 +1,13 @@
+apiVersion: vpc.githedgehog.com/v1beta1
+kind: VPC
+metadata:
+  name: vdc-demo
+  namespace: default
+spec:
+  topology: {fabric: vdc-lab, domains: [default]}
+  ipv4Namespace: vdc-lab
+  vlanNamespace: vdc-lab
+  subnets:
+    demo:
+      subnet: 10.80.0.0/24
+      vlan: 100

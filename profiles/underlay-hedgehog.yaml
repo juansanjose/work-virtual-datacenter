@@ -1,0 +1,19 @@
+# Native controller/API profile. This is not a running switch fabric or VLAB.
+owner: helm
+namespace: hedgehog
+version: v0.144.1
+releases:
+  - {name: hedgehog-api, chart: "oci://ghcr.io/githedgehog/fabric/charts/fabric-api"}
+  - {name: hedgehog-config, chart: platform/hedgehog/support}
+  - {name: hedgehog, chart: "oci://ghcr.io/githedgehog/fabric/charts/fabric"}
+controller:
+  replicas: 1
+  placement: "Kubernetes scheduler, no node pinning"
+  requests: {cpu: 500m, memory: 256Mi}
+  limits: {cpu: 2, memory: 2Gi}
+  image: ghcr.io/githedgehog/fabric/fabric:v0.144.1@sha256:9898a6bb9eece8a43d08411261a0db846d80f0890c1a5bbab1ca232ca782864f
+scope: "CRDs, controller reconciliation and admission webhooks on the adopted Kubernetes cluster"
+not_installed: [switch-agents, DHCP-server, boot-service, gateway-dataplane, VLAB]
+agent_enrollment_gate: "Supply real switch provisioning and registry configuration first; bootstrap credentials are API-only placeholders"
+entrypoint: bin/deploy-hedgehog.sh
+verify: bin/verify-hedgehog.sh

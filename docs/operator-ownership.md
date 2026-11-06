@@ -20,6 +20,7 @@ over the same address range, two controllers reconciling the same object.
 | `proxmox-nfs` StorageClass and its provisioner | this repository | `/srv/k8s` on the pool | installed for the cluster's benefit, documented in `docs/storage.md` |
 | Slurm controller and the `cpu-workers` NodeSet | this repository | cluster PVs on the pool | installed additively; the cluster's existing releases were not reconfigured |
 | Fabric A and Fabric B | this repository (`network/netlab`, containerlab) | containerlab, disposable | NICo does not configure switches; netlab owns the fabric |
+| Hedgehog API/controller | Helm releases in `hedgehog`; scheduler chooses worker | Kubernetes CRDs; lab Fabric/VPC objects in `default` | own resources only; no agents enrolled; does not own netlab switches |
 | Fabric-to-cluster routing | this repository (`vdc-fabric-routes.service`) | host routes | documented in `docs/fabric-cluster-link.md` |
 
 ## Profiles that hold data

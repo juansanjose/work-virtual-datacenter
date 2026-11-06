@@ -1,0 +1,83 @@
+Fri Nov  6 11:38:03 AM UTC 2026
+/srv/vdc/hedgehog/charts/fabric-api-v0.144.1.tgz: OK
+/srv/vdc/hedgehog/charts/fabric-v0.144.1.tgz: OK
+Release "hedgehog-api" has been upgraded. Happy Helming!
+NAME: hedgehog-api
+LAST DEPLOYED: Fri Nov  6 11:38:04 2026
+NAMESPACE: hedgehog
+STATUS: deployed
+REVISION: 2
+TEST SUITE: None
+NOTES:
+Hedgehog Fabric API CRDs installed.
+API groups are (wiring|agent|fabric).githedgehog.com.
+
+Run "kubectl get crd | grep hedgehog" to see the list of available CRDs.
+
+Updating this Helm release will update CRDs. It can lead to data loss if some of the field names are changed or fields are removed.
+
+Deleting this Helm release will delete CRDs. It will lead to deleting all instances of the CRs created using Wiring CRDs.
+Release "hedgehog-config" has been upgraded. Happy Helming!
+NAME: hedgehog-config
+LAST DEPLOYED: Fri Nov  6 11:38:07 2026
+NAMESPACE: hedgehog
+STATUS: deployed
+REVISION: 3
+TEST SUITE: None
+Release "hedgehog" has been upgraded. Happy Helming!
+NAME: hedgehog
+LAST DEPLOYED: Fri Nov  6 11:38:08 2026
+NAMESPACE: hedgehog
+STATUS: deployed
+REVISION: 2
+TEST SUITE: None
+deployment.apps/hedgehog-fabric-ctrl restarted
+Waiting for deployment "hedgehog-fabric-ctrl" rollout to finish: 0 out of 1 new replicas have been updated...
+Waiting for deployment "hedgehog-fabric-ctrl" rollout to finish: 0 out of 1 new replicas have been updated...
+Waiting for deployment "hedgehog-fabric-ctrl" rollout to finish: 0 out of 1 new replicas have been updated...
+Waiting for deployment "hedgehog-fabric-ctrl" rollout to finish: 0 of 1 updated replicas are available...
+deployment "hedgehog-fabric-ctrl" successfully rolled out
+NAME                                   READY   UP-TO-DATE   AVAILABLE   AGE
+deployment.apps/hedgehog-fabric-ctrl   1/1     1            1           6m49s
+
+NAME                                        READY   STATUS    RESTARTS   AGE
+pod/hedgehog-fabric-ctrl-5c66775b86-8jbb7   1/1     Running   0          11s
+
+NAME                                                       READY   SECRET                       AGE
+certificate.cert-manager.io/hedgehog-fabric-serving-cert   True    fabric-webhook-server-cert   6m49s
+fabriccontroller.fcint.githedgehog.com/default condition met
+fabric.wiring.githedgehog.com/vdc-lab unchanged
+ipv4namespace.vpc.githedgehog.com/vdc-lab unchanged
+vlannamespace.wiring.githedgehog.com/vdc-lab unchanged
+vpc.vpc.githedgehog.com/vdc-demo unchanged
+fabriccontroller.fcint.githedgehog.com/default condition met
+PASS: three Helm releases deployed
+PASS: ready controller, pinned image, scheduler chooses placement
+PASS: example VPC persisted and read back through the API
+Error from server (Forbidden): error when applying patch:
+{"metadata":{"annotations":{"kubectl.kubernetes.io/last-applied-configuration":"{\"apiVersion\":\"vpc.githedgehog.com/v1beta1\",\"kind\":\"VPC\",\"metadata\":{\"annotations\":{},\"name\":\"vdc-demo\",\"namespace\":\"default\"},\"spec\":{\"ipv4Namespace\":\"vdc-lab\",\"subnets\":{\"demo\":{\"subnet\":\"10.80.0.0/24\",\"vlan\":3001}},\"topology\":{\"domains\":[\"default\"],\"fabric\":\"vdc-lab\"},\"vlanNamespace\":\"vdc-lab\"}}\n"}},"spec":{"subnets":{"demo":{"vlan":3001}}}}
+to:
+Resource: "vpc.githedgehog.com/v1beta1, Resource=vpcs", GroupVersionKind: "vpc.githedgehog.com/v1beta1, Kind=VPC"
+Name: "vdc-demo", Namespace: "default"
+for: "STDIN": error when patching "STDIN": admission webhook "vvpc.kb.io" denied the request: failed to validate vpc: vpc subnet demo (10.80.0.0/24) vlan 3001 doesn't belong to the VLANNamespace vdc-lab
+PASS: admission rejects invalid VLAN (server-side dry run; example unchanged)
+NAME                                    READY   STATUS    RESTARTS   AGE   IP              NODE     NOMINATED NODE   READINESS GATES
+hedgehog-fabric-ctrl-5c66775b86-8jbb7   1/1     Running   0          14s   10.233.110.16   k8s-w2   <none>           <none>
+NAME                                    LEAFASNSTART   LEAFASNEND
+fabric.wiring.githedgehog.com/vdc-lab   65510          65599
+
+NAME                                        TOPO      SUBNETS
+ipv4namespace.vpc.githedgehog.com/vdc-lab   vdc-lab   ["10.80.0.0/16"]
+
+NAME
+vlannamespace.wiring.githedgehog.com/vdc-lab
+
+NAME                               TOPO              IPV4NS    VLANNS
+vpc.vpc.githedgehog.com/vdc-demo   vdc-lab/default   vdc-lab   vdc-lab
+NAME      STATUS   ROLES           AGE    VERSION
+k8s-cp1   Ready    control-plane   130d   v1.36.5
+k8s-w1    Ready    <none>          130d   v1.36.2
+k8s-w2    Ready    <none>          130d   v1.36.2
+               total        used        free      shared  buff/cache   available
+Mem:           125Gi       105Gi        18Gi       131Mi       2.5Gi        19Gi
+Swap:             0B          0B          0B

@@ -1,0 +1,10 @@
+# One active controller, as upstream requires. Kubernetes chooses any eligible node.
+ctrl:
+  replicas: 1
+  manager:
+    image:
+      repository: ghcr.io/githedgehog/fabric/fabric
+      tag: v0.144.1@sha256:9898a6bb9eece8a43d08411261a0db846d80f0890c1a5bbab1ca232ca782864f
+    resources:
+      requests: {cpu: 500m, memory: 256Mi}
+      limits: {cpu: "2", memory: 2Gi}

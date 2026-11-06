@@ -24,6 +24,7 @@ Three states, and the difference matters more than any single version:
 | cert-manager | v1.21.3 | existing release, adopted | nothing | tested here (untouched) |
 | GPU Operator | v26.3.3 | existing release, adopted | T4 driver | tested here |
 | Slinky / Slurm | operator 1.2.4, slurm 26.05 | existing release, adopted | nothing | tested here (`cpu-workers`, a real `srun`) |
+| Hedgehog native controller/API | v0.144.1, pinned Helm archives and controller image digest | upstream GHCR charts | existing Kubernetes + cert-manager | tested here (initialization, VPC persistence, admission refusal); no switch dataplane |
 | KubeVirt | v1.9.1 | upstream release manifests | nested virtualization | tested here (a guest booted) |
 | KubeRay | operator in `default` | upstream release | nothing | tested here (Ray Serve backend) |
 | vLLM | `vllm/vllm-openai`, pinned by manifest digest | Docker Hub | the T4 | tested here (serving, with measured latency) |

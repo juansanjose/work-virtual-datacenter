@@ -1,0 +1,4 @@
+apiVersion: v2
+name: hedgehog-lab-config
+version: 0.1.0
+description: Configuration for the standalone Hedgehog controller on the adopted lab cluster

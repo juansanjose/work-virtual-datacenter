@@ -1,0 +1,2 @@
+# The deploy script supplies the existing cluster's public API CA with --set-file.
+apiCA: ""
