@@ -118,6 +118,32 @@ func TestBudgetReservationAndUnknownCost(t *testing.T) {
 	}
 }
 
+func TestImplementationCategoryCannotBorrowResearchOrReviewBudget(t *testing.T) {
+	s := testStore(t)
+	a := Agent{ID: "prior-implementation", Team: "go", Runtime: "hermes", Model: "deepseek", Status: "completed"}
+	if err := s.Put("prior-impl", "agents", a.ID, "test", a); err != nil {
+		t.Fatal(err)
+	}
+	cost := 2.8
+	u := Usage{ID: "prior-impl-usage", AgentID: a.ID, SessionID: "prior-impl-session", Team: a.Team, Model: a.Model, Billing: "metered", CostUSD: &cost, CostKind: "estimated", Day: time.Now().UTC().Format("2006-01-02")}
+	if err := s.RecordUsage("prior-impl-usage", u); err != nil {
+		t.Fatal(err)
+	}
+	job := task("category-exhausted", "go")
+	job.EstimateUSD = .3
+	approve(t, s, job)
+	if _, err := s.Admit(job.ID, time.Now()); !errors.Is(err, ErrConflict) {
+		t.Fatalf("implementation borrowed another category: %v", err)
+	}
+	budget, err := s.Budget(u.Day)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if budget.RemainingUSD < 2 || budget.Categories["implementation"].RemainingUSD > .201 {
+		t.Fatalf("wrong category accounting: %+v", budget)
+	}
+}
+
 func TestUsageReplayAndRebuild(t *testing.T) {
 	s := testStore(t)
 	a := Agent{ID: "parent", Team: "go", Model: "worker"}

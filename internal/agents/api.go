@@ -588,6 +588,11 @@ func (a *API) metrics(w http.ResponseWriter) {
 		return
 	}
 	fmt.Fprintf(w, "vdc_agents_spent_usd %g\nvdc_agents_reserved_usd %g\nvdc_agents_budget_remaining_usd %g\nvdc_agents_unknown_cost_sessions %d\nvdc_agents_codex_account_tokens %d\n", b.SpentUSD, b.ReservedUSD, b.RemainingUSD, b.UnknownSessions, b.AccountTokens)
+	for category, bucket := range b.Categories {
+		for kind, value := range map[string]float64{"limit": bucket.LimitUSD, "spent": bucket.SpentUSD, "reserved": bucket.ReservedUSD, "remaining": bucket.RemainingUSD} {
+			fmt.Fprintf(w, "vdc_agents_budget_category_usd{category=%q,kind=%q} %g\n", category, kind, value)
+		}
+	}
 	observations, err := a.records("observations")
 	if err == nil {
 		for _, row := range observations {

@@ -84,7 +84,8 @@ func watchHermesUsage(ctx context.Context, s *Store, profile string, t Task, age
 				stop()
 				return
 			}
-			if spent >= t.EstimateUSD || budget.SpentUSD >= budget.LimitUSD {
+			category := budget.Categories[usageCategory(agent.Model, agent.Team)]
+			if spent >= t.EstimateUSD || budget.SpentUSD >= budget.LimitUSD || category.SpentUSD >= category.LimitUSD {
 				_, _ = s.Message(Message{ID: "budget-stop-" + t.RuntimeKey(), Team: t.Team, TaskID: t.ID, Author: "usage-enforcer", Text: "Recorded usage reached the task allowance or daily ceiling; stopped this execution.", Created: time.Now().UTC()})
 				stop()
 				return

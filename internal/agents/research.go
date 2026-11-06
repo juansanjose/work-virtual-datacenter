@@ -15,8 +15,10 @@ import (
 )
 
 const researchModel = "qwen/qwen3.8-flash"
+const researchAllowanceUSD = .10
 
 type ResearchJob struct {
+	ReservedUSD float64   `json:"reserved_usd,omitempty"`
 	ID          string    `json:"id"`
 	TaskID      string    `json:"task_id"`
 	ParentID    string    `json:"parent_id"`
@@ -161,9 +163,13 @@ func (s *Store) createResearch(t Task, id, question string, paths []string, prom
 	if budget.UnknownSessions > 0 || budget.RemainingUSD < 0 {
 		return old, fmt.Errorf("usage is unknown or the daily budget is exhausted")
 	}
+	if budget.Categories["research"].RemainingUSD < researchAllowanceUSD {
+		return old, fmt.Errorf("research category allowance is exhausted")
+	}
 	sum := sha256.Sum256([]byte(prompt))
 	now := time.Now().UTC()
 	job := ResearchJob{ID: key, TaskID: t.ID, ParentID: t.AgentID, Team: t.Team, RequestID: id, Question: question, Paths: paths, Digest: t.Digest(), InputDigest: fmt.Sprintf("%x", sum), Prompt: prompt, Status: "registered", Created: now, Updated: now}
+	job.ReservedUSD = researchAllowanceUSD
 	agent := Agent{ID: key, ParentID: t.AgentID, RootTask: t.ID, Team: t.Team, Runtime: "hermes", Model: researchModel, Status: "registered", Machine: "r640", Activity: "Read-only source investigation", Heartbeat: now}
 	if err = put(tx, "research:register:"+key, "delegations", key, "research-scheduler", job); err != nil {
 		return job, err

@@ -247,7 +247,7 @@ func budget(q interface {
 	Query(string, ...any) (*sql.Rows, error)
 	QueryRow(string, ...any) *sql.Row
 }, day string) (Budget, error) {
-	b := Budget{Day: day, LimitUSD: 5}
+	b := Budget{Day: day, LimitUSD: 5, Categories: map[string]BudgetCategory{"implementation": {LimitUSD: 3}, "review": {LimitUSD: 1.5}, "research": {LimitUSD: .5}}}
 	raw, err := list(q, "usage")
 	if err != nil {
 		return b, err
@@ -268,9 +268,38 @@ func budget(q interface {
 			b.UnknownSessions++
 		} else {
 			b.SpentUSD += *u.CostUSD
+			category := usageCategory(u.Model, u.Team)
+			bucket := b.Categories[category]
+			bucket.SpentUSD += *u.CostUSD
+			b.Categories[category] = bucket
 		}
 	}
 	err = q.QueryRow("SELECT COALESCE(SUM(amount),0) FROM reservations WHERE day=? AND released=0", day).Scan(&b.ReservedUSD)
+	if err != nil {
+		return b, err
+	}
+	impl := b.Categories["implementation"]
+	impl.ReservedUSD = b.ReservedUSD
+	b.Categories["implementation"] = impl
+	children, err := list(q, "delegations")
+	if err != nil {
+		return b, err
+	}
+	for _, raw := range children {
+		var child ResearchJob
+		if err = json.Unmarshal(raw, &child); err != nil {
+			return b, err
+		}
+		if child.Created.UTC().Format("2006-01-02") == day && (child.Status == "registered" || child.Status == "running") {
+			bucket := b.Categories["research"]
+			bucket.ReservedUSD += child.ReservedUSD
+			b.Categories["research"] = bucket
+		}
+	}
+	for category, bucket := range b.Categories {
+		bucket.RemainingUSD = bucket.LimitUSD - bucket.SpentUSD - bucket.ReservedUSD
+		b.Categories[category] = bucket
+	}
 	b.RemainingUSD = b.LimitUSD - b.SpentUSD - b.ReservedUSD
 	return b, err
 }
@@ -319,6 +348,9 @@ func (s *Store) Admit(id string, now time.Time) (Task, error) {
 	}
 	if b.UnknownSessions > 0 || (!fix && b.RemainingUSD < t.EstimateUSD) || (fix && b.RemainingUSD < 0) {
 		return t, fmt.Errorf("%w: budget exhausted or unknown metered usage", ErrConflict)
+	}
+	if (!fix && b.Categories["implementation"].RemainingUSD < t.EstimateUSD) || (fix && b.Categories["implementation"].RemainingUSD < 0) || (t.AllowResearch && b.Categories["research"].RemainingUSD < researchAllowanceUSD) {
+		return t, fmt.Errorf("%w: implementation or research budget category exhausted", ErrConflict)
 	}
 	if fix {
 		// Every correction is charged against the original task allowance.

@@ -180,13 +180,31 @@ type Event struct {
 }
 
 type Budget struct {
-	Day             string  `json:"day"`
-	LimitUSD        float64 `json:"limit_usd"`
-	SpentUSD        float64 `json:"spent_usd"`
-	ReservedUSD     float64 `json:"reserved_usd"`
-	RemainingUSD    float64 `json:"remaining_usd"`
-	UnknownSessions int     `json:"unknown_sessions"`
-	AccountTokens   int64   `json:"account_tokens"`
+	Categories      map[string]BudgetCategory `json:"categories"`
+	Day             string                    `json:"day"`
+	LimitUSD        float64                   `json:"limit_usd"`
+	SpentUSD        float64                   `json:"spent_usd"`
+	ReservedUSD     float64                   `json:"reserved_usd"`
+	RemainingUSD    float64                   `json:"remaining_usd"`
+	UnknownSessions int                       `json:"unknown_sessions"`
+	AccountTokens   int64                     `json:"account_tokens"`
+}
+
+type BudgetCategory struct {
+	LimitUSD     float64 `json:"limit_usd"`
+	SpentUSD     float64 `json:"spent_usd"`
+	ReservedUSD  float64 `json:"reserved_usd"`
+	RemainingUSD float64 `json:"remaining_usd"`
+}
+
+func usageCategory(model, team string) string {
+	if model == researchModel {
+		return "research"
+	}
+	if team == "supervisor" {
+		return "review"
+	}
+	return "implementation"
 }
 
 func (t Task) RuntimeKey() string { return fmt.Sprintf("%s-%d", t.Digest()[:20], t.Attempt) }

@@ -60,6 +60,10 @@ func TestResearchPermissionAndCapacityAreBoundToApproval(t *testing.T) {
 		t.Fatal(err)
 	}
 	var child Agent
+	budget, err := s2.Budget(time.Now().UTC().Format("2006-01-02"))
+	if err != nil || budget.Categories["research"].ReservedUSD != researchAllowanceUSD || budget.ReservedUSD != parent.EstimateUSD {
+		t.Fatalf("child did not reserve within the shared task allowance: %+v %v", budget, err)
+	}
 	if err = s2.Get("agents", first.ID, &child); err != nil {
 		t.Fatal(err)
 	}
@@ -75,6 +79,26 @@ func TestResearchPermissionAndCapacityAreBoundToApproval(t *testing.T) {
 	}
 	if _, err = s2.createResearch(parent, "another-question", "question", []string{"file.go"}, "captured"); err == nil {
 		t.Fatal("second simultaneous child admitted")
+	}
+}
+
+func TestResearchCategoryExhaustionRefusesChildBeforeRegistration(t *testing.T) {
+	s, parent, _ := researchFixture(t, true)
+	a := Agent{ID: "prior-research", Team: "go", Runtime: "hermes", Model: researchModel, Status: "completed"}
+	if err := s.Put("prior", "agents", a.ID, "test", a); err != nil {
+		t.Fatal(err)
+	}
+	cost := .45
+	u := Usage{ID: "prior-research-usage", AgentID: a.ID, SessionID: "prior-session", Team: a.Team, Model: a.Model, Billing: "metered", CostUSD: &cost, CostKind: "estimated", Day: time.Now().UTC().Format("2006-01-02")}
+	if err := s.RecordUsage("prior-usage", u); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.createResearch(parent, "no-budget", "question", []string{"file.go"}, "source"); err == nil {
+		t.Fatal("research exhausted category admitted")
+	}
+	rows, err := s.List("delegations")
+	if err != nil || len(rows) != 0 {
+		t.Fatalf("refused child was registered: %d %v", len(rows), err)
 	}
 }
 
