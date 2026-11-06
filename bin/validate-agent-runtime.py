@@ -94,13 +94,14 @@ def refresh(config_path, gate_path, models, root_home, now):
         profile = Path(config['profile_root']) / ('vdc-' + team)
         if profile.is_dir():
             atomic_json(profile / 'auth.json', snapshot)
-    config.setdefault('pricing', {}).update(prices)
+    if prices != config.get('pricing', {}):
+        raise ValueError('catalog prices changed; operator configuration update required')
     atomic_json(Path(config['state_dir']) / 'nous-models.json', selected)
-    atomic_json(config_path, config)
-    gate.setdefault('inference_validated_at', gate['validated_at'])
-    gate['validated_at'] = gate['metadata_validated_at'] = now.isoformat()
-    gate.pop('metadata_error', None)
-    atomic_json(gate_path, gate)
+    # Authorization and executor settings are operator-owned and never rewritten.
+    # A concurrent revocation remains authoritative even after this metadata write.
+    current_gate = json.loads(gate_path.read_text())
+    approved_gate(config, current_gate)
+    atomic_json(gate_path.with_name('runtime-metadata.json'), dict(model=MODELS[0], image=config['image'], validated_at=now.isoformat()))
 
 
 def main():
@@ -123,8 +124,7 @@ def main():
         try:
             gate = json.loads(Path(args.gate).read_text())
             if gate.get('enabled'):
-                gate['metadata_error'] = type(error).__name__
-                atomic_json(args.gate, gate)
+                atomic_json(Path(args.gate).with_name('runtime-metadata.json'), dict(error=type(error).__name__))
         except (OSError, ValueError):
             pass
         raise SystemExit('Runtime metadata validation failed (' + type(error).__name__ + '); new dispatch stays gated until recovery.')

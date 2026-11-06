@@ -3,11 +3,18 @@
 ## ADDED Requirements
 
 ### Requirement: Automated runtime metadata readiness
-An initially operator-validated, pinned runtime SHALL refresh direct Nous model availability and finite token prices without starting inference. Refresh SHALL preserve the original inference-preflight evidence and honor disabled operator gates. Missing metadata, failed validation or an expired gate SHALL refuse new dispatch. A timer SHALL retry transient validation failures without manual daily approval.
+An initially operator-validated pinned runtime SHALL refresh direct Nous model availability and finite token prices without inference. Refresh SHALL preserve original inference evidence, honor the current operator gate and refuse dispatch on failed or expired metadata. A timer SHALL retry transient failures.
 
 #### Scenario: Metadata recovers after a provider outage
 - **WHEN** the fixed provider and both configured models become available again with valid prices and the same approved image
 - **THEN** automatic metadata validation clears its failure and renews readiness without approving a different runtime or starting model calls
+
+### Requirement: Separate runtime authorization from refresh metadata
+Refresh metadata SHALL be stored separately from operator-owned authorization and executor settings. Refresh SHALL never rewrite those operator files. Changed catalog prices SHALL require an operator configuration update before metadata readiness can be renewed.
+
+#### Scenario: Operator revokes authorization during a refresh
+- **WHEN** the operator disables the gate while a metadata refresh is committing
+- **THEN** the disabled gate remains unchanged and new dispatch is refused even if the metadata write succeeds
 
 ### Requirement: Approved recurring read-only checks
 Standing health checks SHALL run at most once per UTC 15-minute interval and domain reports at most once per UTC day, only after operator approval of their immutable policy. They SHALL inspect persisted facts without authorizing implementation or deployment, preserve unknown or stale telemetry, and publish findings to the team inbox. Platform pause SHALL stop these checks.

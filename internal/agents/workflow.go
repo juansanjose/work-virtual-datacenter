@@ -193,29 +193,12 @@ func (s *Scheduler) Tick(ctx context.Context) error {
 	if s.GateFile == "" {
 		return fmt.Errorf("dispatch requires validated runtime gate file")
 	}
-	data, err := os.ReadFile(s.GateFile)
+	metadataAt, inferenceAt, err := runtimeReadiness(s.GateFile)
 	if err != nil {
-		return fmt.Errorf("runtime gate: %w", err)
-	}
-	var gate struct {
-		Enabled              bool      `json:"enabled"`
-		ValidatedAt          time.Time `json:"validated_at"`
-		Model                string    `json:"model"`
-		Image                string    `json:"image"`
-		MetadataError        string    `json:"metadata_error"`
-		InferenceValidatedAt time.Time `json:"inference_validated_at"`
-	}
-	if err = json.Unmarshal(data, &gate); err != nil {
+		observe(s.Store, "runtime-validation", "direct-nous-metadata", "unknown", "Pinned runtime metadata validation is missing, failed or expired", time.Now())
 		return err
 	}
-	if !gate.Enabled || gate.MetadataError != "" || gate.Model != "deepseek/deepseek-v4.1-flash-1017" || !strings.Contains(gate.Image, "@sha256:") || time.Since(gate.ValidatedAt) > 24*time.Hour || gate.ValidatedAt.After(time.Now().Add(time.Minute)) {
-		observe(s.Store, "runtime-validation", "direct-nous-metadata", "unknown", "Pinned runtime metadata validation is missing, failed or expired", time.Now())
-		return fmt.Errorf("runtime/model/image validation missing or expired")
-	}
-	if gate.InferenceValidatedAt.IsZero() {
-		gate.InferenceValidatedAt = gate.ValidatedAt
-	}
-	observe(s.Store, "runtime-validation", "direct-nous-metadata", "healthy", fmt.Sprintf("Pinned runtime readiness valid; metadata/preflight validation=%s, inference preflight=%s", gate.ValidatedAt.Format(time.RFC3339), gate.InferenceValidatedAt.Format(time.RFC3339)), time.Now())
+	observe(s.Store, "runtime-validation", "direct-nous-metadata", "healthy", fmt.Sprintf("Pinned runtime readiness valid; metadata/preflight validation=%s, inference preflight=%s", metadataAt.Format(time.RFC3339), inferenceAt.Format(time.RFC3339)), time.Now())
 	if err = checkHeadroom(); err != nil {
 		return err
 	}

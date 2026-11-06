@@ -300,7 +300,7 @@ func launchSupervisor(ctx context.Context, s *Store, cfg ExecutorConfig, t Task,
 			return e
 		}
 		if terminal.State == "live" && terminalHasDriver(terminal, "review", "--task", t.ID) {
-			return nil
+			return s.touchRuntime(key, current.TerminalID)
 		}
 		stopped, e := reviewerStopped(ctx, cfg, current)
 		if e != nil {

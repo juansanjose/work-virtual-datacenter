@@ -189,7 +189,7 @@ func AuthorizeCheckRetry(cfg ExecutorConfig, id, head string) error {
 		return ErrConflict
 	}
 	check.Terminated = true
-	if check.HeadSHA != head || (check.Status != "unavailable" && !(check.Status == "failed" && reviewInfrastructureFailure(check.Output))) {
+	if check.HeadSHA != head || (check.Status != "unknown" && check.Status != "unavailable" && !(check.Status == "failed" && reviewInfrastructureFailure(check.Output))) {
 		return fmt.Errorf("only a proven infrastructure check failure can be retried")
 	}
 	var result ReviewResult

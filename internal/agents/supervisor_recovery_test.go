@@ -2,6 +2,8 @@ package agents
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -75,5 +77,44 @@ func TestAuthorizedToolingRetryRequiresTerminationAndKeepsSession(t *testing.T) 
 	}
 	if _, err = s.prepareSupervisorRetry(next, head, Terminal{State: "finished"}, true); err == nil {
 		t.Fatal("tooling recovery erased code findings")
+	}
+}
+
+func TestObservedReviewerDriverRefreshesHeartbeat(t *testing.T) {
+	s := testStore(t)
+	job := task("review-heartbeat", "go")
+	job.ReviewOnly = true
+	if err := s.CreateTask(job, "operator"); err != nil {
+		t.Fatal(err)
+	}
+	head := strings.Repeat("a", 40)
+	if err := s.adoptReview(job, "https://github.com/owner/repo/pull/1", head); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Get("tasks", job.ID, &job); err != nil {
+		t.Fatal(err)
+	}
+	a := Agent{ID: reviewKey(job.ID, head), RootTask: job.ID, Team: "supervisor", Status: "running", TerminalID: "t-check", Heartbeat: time.Now().Add(-time.Hour)}
+	if err := s.Put("reviewer-heartbeat", "agents", a.ID, "test", a); err != nil {
+		t.Fatal(err)
+	}
+	core := filepath.Join(t.TempDir(), "core")
+	data := `#!/bin/sh
+cat <<'JSON'
+{"address":"t-check","state":"live","foreground":{"argv":["/usr/local/bin/vdc-agent-control","agents","review","--task","review-heartbeat"]}}
+JSON
+`
+	if err := os.WriteFile(core, []byte(data), 0700); err != nil {
+		t.Fatal(err)
+	}
+	before := time.Now()
+	if err := launchSupervisor(context.Background(), s, ExecutorConfig{HerdrBinary: core, ReviewerRunner: "runner"}, job, PullRequest{HeadSHA: head}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Get("agents", a.ID, &a); err != nil {
+		t.Fatal(err)
+	}
+	if a.Heartbeat.Before(before) || a.Status != "running" {
+		t.Fatalf("observed live reviewer remained stale: %+v", a)
 	}
 }
