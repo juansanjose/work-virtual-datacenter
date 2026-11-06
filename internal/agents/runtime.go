@@ -73,8 +73,8 @@ func DecodeRuntimeEvent(runtime string, line []byte) (RuntimeEvent, error) {
 			}
 			if err := json.Unmarshal(m["tokens"], &tokens); err == nil {
 				e.UsageKnown = true
-				// Hermes CanonicalUsage stores uncached input separately from cache tokens.
-				e.Input = tokens.Input + tokens.CacheRead + tokens.CacheWrite
+				// The JSON result already normalizes CanonicalUsage into total prompt input.
+				e.Input = tokens.Input
 				e.Output = tokens.Output
 				e.CacheRead = tokens.CacheRead
 			}

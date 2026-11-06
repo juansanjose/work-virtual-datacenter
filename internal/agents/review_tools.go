@@ -190,9 +190,9 @@ func ServeReviewMCP(ctx context.Context, config string, in io.Reader, out io.Wri
 			result = map[string]any{}
 		case "tools/list":
 			result = map[string]any{"tools": []any{
-				map[string]any{"name": "review_context", "description": "Read exact head, approved task and diff.", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false}},
-				map[string]any{"name": "read_file", "description": "Read a file strictly beneath the exact reviewed snapshot; maximum 256 KiB.", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{"path": map[string]string{"type": "string"}}, "required": []string{"path"}, "additionalProperties": false}},
-				map[string]any{"name": "run_check", "description": "Execute a fixed check in an isolated container without credentials. Reuses completed results.", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{"check": map[string]any{"type": "string", "enum": []string{"go_test", "go_vet", "python_install"}}}, "required": []string{"check"}, "additionalProperties": false}},
+				map[string]any{"name": "review_context", "annotations": map[string]any{"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}, "description": "Read exact head, approved task and diff.", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false}},
+				map[string]any{"name": "read_file", "annotations": map[string]any{"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}, "description": "Read a file strictly beneath the exact reviewed snapshot; maximum 256 KiB.", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{"path": map[string]string{"type": "string"}}, "required": []string{"path"}, "additionalProperties": false}},
+				map[string]any{"name": "run_check", "annotations": map[string]any{"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}, "description": "Execute a fixed check in an isolated container without credentials. Reuses completed results.", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{"check": map[string]any{"type": "string", "enum": []string{"go_test", "go_vet", "python_install"}}}, "required": []string{"check"}, "additionalProperties": false}},
 			}}
 		case "tools/call":
 			var params struct {

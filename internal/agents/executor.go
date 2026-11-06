@@ -29,6 +29,7 @@ type ExecutorConfig struct {
 	PublisherLogin     string                `json:"publisher_login"`
 	ReviewerLogin      string                `json:"reviewer_login"`
 	CodexPackage       string                `json:"codex_package"`
+	MCPBinary          string                `json:"mcp_binary"`
 	CodexAuth          string                `json:"codex_auth"`
 	ReviewerRunner     string                `json:"reviewer_runner"`
 	EnableGitHub       bool                  `json:"enable_github"`

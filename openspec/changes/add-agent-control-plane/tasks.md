@@ -11,14 +11,14 @@
 
 ## 3. Runtime and GitHub
 - [x] 3.1 Register eight workers and supervisor; validate direct Nous model access and prices.
-- [ ] 3.2 Implement isolated worktrees and non-root container runner through Herdr Core.
+- [x] 3.2 Implement isolated worktrees and non-root container runner through Herdr Core.
 - [ ] 3.3 Implement structured Hermes/Codex event adapters, exact session recovery and observable delegation.
 - [ ] 3.4 Implement PR publication, independent Codex review, discussion/fix loop and merge policy.
 - [ ] 3.5 Implement exact deployment approval boundary without modifying shared lab during implementation.
 
 ## 4. Visibility
 - [ ] 4.1 Integrate every agent/child with Herdr terminal or transcript views.
-- [ ] 4.2 Provision fleet, spending, PR and health dashboards in existing pmon Grafana.
+- [x] 4.2 Provision fleet, spending, PR and health dashboards in existing pmon Grafana.
 - [ ] 4.3 Reconcile existing usage exporter without duplicate totals; add alerts.
 
 ## 5. Acceptance (live evidence required)

@@ -179,7 +179,7 @@ func githubTick(ctx context.Context, s *Store, cfg ExecutorConfig) error {
 		}
 		key := reviewKey(t.ID, p.HeadSHA)
 		var result ReviewResult
-		if err = s.Get("reviews", key, &result); err == ErrNotFound {
+		if err = s.Get("reviews", key, &result); err == ErrNotFound || (err == nil && result.InvalidReason != "") {
 			if p.Rounds >= 3 {
 				return s.Transition(t.ID, "blocked", "three unsuccessful review rounds; operator intervention required", "codex-supervisor")
 			}
@@ -216,7 +216,7 @@ func githubTick(ctx context.Context, s *Store, cfg ExecutorConfig) error {
 			}
 		}
 		if p.Review == "changes_requested" {
-			message := Message{ID: key + "-findings", Team: t.Team, TaskID: t.ID, Author: "codex-supervisor", Text: result.Summary, Created: time.Now().UTC()}
+			message := Message{ID: result.ID + "-findings", Team: t.Team, TaskID: t.ID, Author: "codex-supervisor", Text: result.Summary, Created: time.Now().UTC()}
 			for _, finding := range result.Findings {
 				message.Text += fmt.Sprintf("\n%s:%d %s", finding.Path, finding.Line, finding.Body)
 			}

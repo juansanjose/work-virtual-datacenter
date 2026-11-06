@@ -25,3 +25,8 @@ The first full task exposed two integration defects: Core's detailed terminal re
 
 
 The local observable role launcher has now passed a fresh native Codex session through Herdr: thread `01a1b227-4a27-7cf2-8b70-85c497ce686a` queried the fleet and Go backlog through MCP, then reported 61,216 account tokens separately from metered usage. Root-owned executor artifacts are protected by a root-owned state parent; only `state/` is service-writable. Browser validation identified Infinity's required `url_options` configuration, which is now supplied explicitly in all agent tables.
+
+
+A real Hermes/DeepSeek implementation published PR #3 (`36136907549e6a500ef6f3138b85ce3a7296df27`) and passed GitHub's Go checks. Its metered estimate is $0.021571788, derived from 95,478 uncached input, 503,296 cached input and 9,567 output tokens. The Hermes ledger stores uncached input; its JSON result already reports total prompt input. These two source formats map to the same cumulative usage identity.
+
+Live supervisor validation exposed missing packaging and approval configuration: Codex needs its adjacent code-mode host, a static scoped MCP client in the container, and explicit preauthorization of the three bounded review tools. The first tooling-only request for changes was dismissed through an operator recovery path that refuses to clear actual findings or executed checks. Review decisions now require recorded independent check evidence; unavailable tools cannot trigger an implementation correction. Dispatch is paused during this repair. Do not treat a blocked model answer as completed code review.

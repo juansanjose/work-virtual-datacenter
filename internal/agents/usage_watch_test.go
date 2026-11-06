@@ -30,7 +30,7 @@ func TestLedgerAndFinalTranscriptShareOneNormalizedUsageRecord(t *testing.T) {
 	if err != nil || spent < 0.01199 || spent > 0.01201 {
 		t.Fatalf("ledger cost %f %v", spent, err)
 	}
-	stream := `{"type":"result","exit_code":0,"session_id":"session","tokens":{"input":3,"output":2,"cache_read":10,"cache_write":4}}` + "\n"
+	stream := `{"type":"result","exit_code":0,"session_id":"session","tokens":{"input":17,"output":2,"cache_read":10,"cache_write":4}}` + "\n"
 	if err = FollowRuntimePriced(s, a, strings.NewReader(stream), filepath.Join(profile, "final.jsonl"), price); err != nil {
 		t.Fatal(err)
 	}

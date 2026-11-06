@@ -24,6 +24,7 @@ def run(*args):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--binary', required=True)
+    parser.add_argument('--mcp-binary', help='CGO_ENABLED=0 client binary for isolated review containers')
     parser.add_argument('--monitor-address', default='172.20.0.1:8741')
     args = parser.parse_args()
     if os.geteuid() != 0:
@@ -82,6 +83,10 @@ def main():
     (monitoring / 'prometheus.token').chmod(0o444)  # root-only parent; readable through container bind mount
     (monitoring / 'grafana.env').write_text('VDC_AGENT_MONITOR_TOKEN=' + monitor_token + '\n')
     (monitoring / 'grafana.env').chmod(0o600)
+    if args.mcp_binary:
+        shutil.copy2(args.mcp_binary, '/usr/local/bin/.vdc-agent-mcp.new')
+        Path('/usr/local/bin/.vdc-agent-mcp.new').chmod(0o755)
+        os.replace('/usr/local/bin/.vdc-agent-mcp.new', '/usr/local/bin/vdc-agent-mcp')
     shutil.copy2(args.binary, '/usr/local/bin/.vdc-agent-control.new')
     Path('/usr/local/bin/.vdc-agent-control.new').chmod(0o755)
     os.replace('/usr/local/bin/.vdc-agent-control.new', '/usr/local/bin/vdc-agent-control')

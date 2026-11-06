@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -66,6 +67,7 @@ func extractSnapshot(ctx context.Context, repo, sha, dest string) error {
 	}()
 	archive := tar.NewReader(stdout)
 	count := 0
+	links := map[string]string{}
 	for {
 		entry, err := archive.Next()
 		if err == io.EOF {
@@ -90,6 +92,11 @@ func extractSnapshot(ctx context.Context, repo, sha, dest string) error {
 			if err = os.MkdirAll(path, 0755); err != nil {
 				return err
 			}
+		case tar.TypeSymlink:
+			if filepath.IsAbs(entry.Linkname) {
+				return fmt.Errorf("absolute snapshot symlink refused")
+			}
+			links[clean] = entry.Linkname
 		case tar.TypeReg:
 			if err = os.MkdirAll(filepath.Dir(path), 0755); err != nil {
 				return err
@@ -112,6 +119,32 @@ func extractSnapshot(ctx context.Context, repo, sha, dest string) error {
 	}
 	if err = cmd.Wait(); err != nil {
 		return err
+	}
+	// Create links last and deepest first, so archive writes never traverse links.
+	names := make([]string, 0, len(links))
+	for name := range links {
+		names = append(names, name)
+	}
+	sort.Slice(names, func(i, j int) bool { return strings.Count(names[i], "/") > strings.Count(names[j], "/") })
+	for _, name := range names {
+		if err = os.MkdirAll(filepath.Dir(filepath.Join(staging, name)), 0755); err != nil {
+			return err
+		}
+		if err = os.Symlink(links[name], filepath.Join(staging, name)); err != nil {
+			return err
+		}
+	}
+	root, err := os.OpenRoot(staging)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	for _, name := range names {
+		file, e := root.Open(name)
+		if e != nil {
+			return fmt.Errorf("unsafe or dangling snapshot symlink %s: %w", name, e)
+		}
+		file.Close()
 	}
 	if err = os.Chmod(staging, 0755); err != nil {
 		return err
@@ -138,6 +171,21 @@ func ReviewTask(ctx context.Context, cfg ExecutorConfig, taskID, head string) (r
 		return err
 	}
 	defer s.Close()
+	defer func() {
+		if resultErr != nil {
+			var a Agent
+			key := reviewKey(taskID, head)
+			if s.Get("agents", key, &a) == nil {
+				a.Status = "failed"
+				a.Activity = resultErr.Error()
+				if len(a.Activity) > 500 {
+					a.Activity = a.Activity[:500]
+				}
+				a.Heartbeat = time.Now().UTC()
+				_ = s.Put(NewID(), "agents", key, "review-executor", a)
+			}
+		}
+	}()
 	var t Task
 	if err = s.Get("tasks", taskID, &t); err != nil {
 		return err
@@ -252,7 +300,17 @@ func ReviewTask(ctx context.Context, cfg ExecutorConfig, taskID, head string) (r
 	if cfg.CodexPackage == "" {
 		return fmt.Errorf("Codex native binary is not configured")
 	}
-	args := []string{"run", "--network", "vdc-agents", "--init", "--name", "vdc-" + key, "--user", "10000:10000", "--group-add", strconv.Itoa(executorGroup()), "--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--memory", "1g", "--cpus", "1", "--pids-limit", "128", "--cgroup-parent", "vdc-agents.slice", "--tmpfs", "/tmp:rw,nosuid,nodev,size=256m", "--workdir", "/review", "--mount", "type=bind,src=" + engine + ",dst=/review,readonly", "--mount", "type=bind,src=" + packet + ",dst=/packet,readonly", "--mount", "type=bind,src=" + resultDir + ",dst=/result", "--mount", "type=bind,src=" + profile + ",dst=/codex-home", "--mount", "type=bind,src=" + cfg.CodexPackage + ",dst=/usr/local/bin/codex,readonly", "--mount", "type=bind,src=/usr/local/bin/vdc-agent-control,dst=/usr/local/bin/vdc-agent-control,readonly", "--mount", "type=bind,src=" + cfg.Socket + ",dst=/review-executor.sock", "--env", "CODEX_HOME=/codex-home", "--env", "HOME=/codex-home", "--entrypoint", "/usr/local/bin/codex", cfg.Image, "--no-daemon", "-c", "features.shell_tool=false", "-c", "features.unified_exec=false", "-c", "features.multi_agent=false", "-c", "features.apps=false", "-c", "features.plugins=false", "-c", "features.shell_snapshot=false", "-c", `mcp_servers.review.command="/usr/local/bin/vdc-agent-control"`, "-c", `mcp_servers.review.args=["agents","review-mcp","--context","/packet/client.json"]`, "-c", "mcp_servers.review.tool_timeout_sec=1000", "exec", "--ignore-user-config", "--json", "--sandbox", "read-only", "--skip-git-repo-check", "-m", "gpt-6.1-sol", "-c", `model_reasoning_effort="medium"`, "--output-schema", "/packet/schema.json", "--output-last-message", "/result/result.json", policy}
+	mcpBinary := cfg.MCPBinary
+	if mcpBinary == "" {
+		mcpBinary = "/usr/local/bin/vdc-agent-mcp"
+	}
+	host := filepath.Join(filepath.Dir(cfg.CodexPackage), "codex-code-mode-host")
+	for _, file := range []string{mcpBinary, host} {
+		if _, err = os.Stat(file); err != nil {
+			return fmt.Errorf("review runtime dependency missing: %w", err)
+		}
+	}
+	args := []string{"run", "--network", "vdc-agents", "--init", "--name", "vdc-" + key, "--user", "10000:10000", "--group-add", strconv.Itoa(executorGroup()), "--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--memory", "1g", "--cpus", "1", "--pids-limit", "128", "--cgroup-parent", "vdc-agents.slice", "--tmpfs", "/tmp:rw,nosuid,nodev,size=256m", "--workdir", "/review", "--mount", "type=bind,src=" + engine + ",dst=/review,readonly", "--mount", "type=bind,src=" + packet + ",dst=/packet,readonly", "--mount", "type=bind,src=" + resultDir + ",dst=/result", "--mount", "type=bind,src=" + profile + ",dst=/codex-home", "--mount", "type=bind,src=" + cfg.CodexPackage + ",dst=/usr/local/bin/codex,readonly", "--mount", "type=bind,src=" + mcpBinary + ",dst=/usr/local/bin/vdc-agent-control,readonly", "--mount", "type=bind,src=" + host + ",dst=/usr/local/bin/codex-code-mode-host,readonly", "--mount", "type=bind,src=" + cfg.Socket + ",dst=/review-executor.sock", "--env", "CODEX_HOME=/codex-home", "--env", "HOME=/codex-home", "--entrypoint", "/usr/local/bin/codex", cfg.Image, "--no-daemon", "-c", "features.shell_tool=false", "-c", "features.unified_exec=false", "-c", "features.multi_agent=false", "-c", "features.apps=false", "-c", "features.plugins=false", "-c", "features.shell_snapshot=false", "-c", `mcp_servers.review.command="/usr/local/bin/vdc-agent-control"`, "-c", `mcp_servers.review.args=["agents","review-mcp","--context","/packet/client.json"]`, "-c", "mcp_servers.review.tool_timeout_sec=1000", "-c", `mcp_servers.review.default_tools_approval_mode="approve"`, "-c", `mcp_servers.review.enabled_tools=["review_context","read_file","run_check"]`, "-c", "mcp_servers.review.required=true", "exec", "--ignore-user-config", "--json", "--sandbox", "read-only", "--skip-git-repo-check", "-m", "gpt-6.1-sol", "-c", `model_reasoning_effort="medium"`, "--output-schema", "/packet/schema.json", "--output-last-message", "/result/result.json", policy}
 	limited, cancel := context.WithTimeout(ctx, 30*time.Minute)
 	defer cancel()
 	cmd := exec.CommandContext(limited, "docker", args...)
@@ -288,15 +346,22 @@ func ReviewTask(ctx context.Context, cfg ExecutorConfig, taskID, head string) (r
 	if result.HeadSHA != head {
 		return fmt.Errorf("review returned wrong head")
 	}
-	result.ID = key
+	var acceptedAgent Agent
+	if err = s.Get("agents", key, &acceptedAgent); err != nil || acceptedAgent.SessionID == "" {
+		return fmt.Errorf("native review session identity missing")
+	}
+	result.ID = reviewKey(t.ID+":"+acceptedAgent.SessionID, head)
+	var check ReviewCheck
+	if err = s.Get("checks", key+":go_test", &check); err != nil || check.HeadSHA != head || (check.Status != "passed" && check.Status != "failed") {
+		return fmt.Errorf("review tooling unavailable: independent test evidence missing")
+	}
 	if result.Verdict == "approve" {
-		var check ReviewCheck
-		if err = s.Get("checks", key+":go_test", &check); err != nil || check.Status != "passed" || check.HeadSHA != head {
+		if check.Status != "passed" {
 			return fmt.Errorf("approval lacks independent passing test evidence")
 		}
 		if len(result.Findings) > 0 {
 			return fmt.Errorf("approval contains unresolved findings")
 		}
 	}
-	return s.Put("review-result:"+key, "reviews", key, "codex-supervisor", result)
+	return s.Put(NewID(), "reviews", key, "codex-supervisor", result)
 }

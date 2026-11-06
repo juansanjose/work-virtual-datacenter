@@ -56,8 +56,8 @@ func TestCoreTerminalAcceptsStructuredStatus(t *testing.T) {
 	}
 }
 
-func TestHermesCanonicalCacheUsageNormalizesTotalInput(t *testing.T) {
-	e, err := DecodeRuntimeEvent("hermes", []byte(`{"type":"result","exit_code":0,"session_id":"session","tokens":{"input":3,"output":2,"cache_read":10,"cache_write":4}}`))
+func TestHermesResultAlreadyContainsTotalInput(t *testing.T) {
+	e, err := DecodeRuntimeEvent("hermes", []byte(`{"type":"result","exit_code":0,"session_id":"session","tokens":{"input":17,"output":2,"cache_read":10,"cache_write":4}}`))
 	if err != nil || e.Input != 17 || e.CacheRead != 10 || e.Output != 2 {
 		t.Fatalf("canonical cache usage miscounted: %+v %v", e, err)
 	}

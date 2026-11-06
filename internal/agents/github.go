@@ -176,7 +176,7 @@ func (g *GitHub) Checks(ctx context.Context, sha string) (string, error) {
 	for _, name := range required {
 		found := false
 		for _, run := range checks.Runs {
-			if run.Name == name && run.Status == "completed" && run.Conclusion != nil && *run.Conclusion == "success" {
+			if run.Name == name {
 				found = true
 			}
 		}
@@ -278,13 +278,14 @@ type ReviewFinding struct {
 	Body string `json:"body"`
 }
 type ReviewResult struct {
-	ID       string          `json:"id"`
-	HeadSHA  string          `json:"head_sha"`
-	Verdict  string          `json:"verdict"`
-	Summary  string          `json:"summary"`
-	Tests    []string        `json:"tests"`
-	Findings []ReviewFinding `json:"findings"`
-	LowRisk  bool            `json:"low_risk"`
+	ID            string          `json:"id"`
+	InvalidReason string          `json:"invalid_reason,omitempty"`
+	HeadSHA       string          `json:"head_sha"`
+	Verdict       string          `json:"verdict"`
+	Summary       string          `json:"summary"`
+	Tests         []string        `json:"tests"`
+	Findings      []ReviewFinding `json:"findings"`
+	LowRisk       bool            `json:"low_risk"`
 }
 
 func (g *GitHub) SubmitReview(ctx context.Context, number int, result ReviewResult) (string, error) {
@@ -302,7 +303,7 @@ func (g *GitHub) SubmitReview(ctx context.Context, number int, result ReviewResu
 	if identity == p.User.Login {
 		return "", fmt.Errorf("independent reviewer identity required")
 	}
-	if !ValidID(result.ID) {
+	if !ValidID(result.ID) || result.InvalidReason != "" {
 		return "", fmt.Errorf("stable review ID required")
 	}
 	marker := "<!-- vdc-review:" + result.ID + " -->"

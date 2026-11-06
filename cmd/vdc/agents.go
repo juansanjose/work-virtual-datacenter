@@ -61,7 +61,7 @@ func agentsCmd(args []string) int {
 	switch args[0] {
 	case "review-mcp":
 		err = agents.ServeReviewMCP(ctx, *contextFile, os.Stdin, os.Stdout)
-	case "executor", "execute", "review", "reconcile-runtime":
+	case "executor", "execute", "review", "reconcile-runtime", "retry-review":
 		var cfg agents.ExecutorConfig
 		var b []byte
 		b, err = os.ReadFile(*config)
@@ -71,7 +71,9 @@ func agentsCmd(args []string) int {
 		if err = json.Unmarshal(b, &cfg); err != nil {
 			break
 		}
-		if args[0] == "reconcile-runtime" {
+		if args[0] == "retry-review" {
+			err = agents.RetryToolingReview(ctx, cfg, *taskID, *head)
+		} else if args[0] == "reconcile-runtime" {
 			err = agents.ReconcileRuntime(ctx, cfg, *taskID)
 		} else if args[0] == "executor" {
 			err = agents.ServeExecutor(ctx, cfg)
