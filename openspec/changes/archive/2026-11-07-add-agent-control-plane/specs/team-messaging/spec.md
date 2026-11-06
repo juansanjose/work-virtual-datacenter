@@ -1,5 +1,8 @@
 # team-messaging
 
+## Purpose
+Retain team and task conversations as durable platform records so a fresh role session can recover decisions, current work and its inbox after disconnection.
+
 ## ADDED Requirements
 
 ### Requirement: Durable conversation

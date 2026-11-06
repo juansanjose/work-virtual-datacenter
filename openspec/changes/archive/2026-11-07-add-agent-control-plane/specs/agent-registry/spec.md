@@ -1,5 +1,8 @@
 # agent-registry
 
+## Purpose
+Define durable agent identities, parent and task relationships, runtime metadata and lifecycle observations so remote execution can be reconciled without inventing success.
+
 ## ADDED Requirements
 
 ### Requirement: Registered hierarchy

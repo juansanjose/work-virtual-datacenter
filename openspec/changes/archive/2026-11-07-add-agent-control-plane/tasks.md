@@ -12,8 +12,8 @@
 ## 3. Runtime and GitHub
 - [x] 3.1 Register eight workers and supervisor; validate direct Nous model access and prices.
 - [x] 3.2 Implement isolated worktrees and non-root container runner through Herdr Core.
-- [ ] 3.3 Implement structured Hermes/Codex event adapters, exact session recovery and observable delegation.
-- [ ] 3.4 Implement PR publication, independent Codex review, discussion/fix loop and merge policy.
+- [x] 3.3 Implement structured Hermes/Codex event adapters, exact session recovery and observable delegation.
+- [x] 3.4 Implement PR publication, independent Codex review, discussion/fix loop and merge policy.
 - [x] 3.5 Implement exact deployment approval boundary without modifying shared lab during implementation.
 
 ## 4. Visibility
@@ -23,8 +23,8 @@
 
 ## 5. Acceptance (live evidence required)
 - [x] 5.1 Fresh local Codex role recovers context through MCP.
-- [ ] 5.2 Real Hermes Go task plus registered child creates PR; native Codex finds/reviews/fixes through GitHub.
-- [ ] 5.3 Disconnect/restart/duplicate events do not duplicate jobs, PRs, merges or usage.
-- [ ] 5.4 API, Herdr and Grafana agree within freshness bounds; failed checks and stale agents visible.
+- [x] 5.2 Real Hermes Go task plus registered child creates PR; native Codex finds/reviews/fixes through GitHub.
+- [x] 5.3 Disconnect/restart/duplicate events do not duplicate jobs, PRs, merges or usage.
+- [x] 5.4 API, Herdr and Grafana agree within freshness bounds; failed checks and stale agents visible.
 - [x] 5.5 Protected changes, stale approvals, exhausted budgets and missing dependencies refuse execution.
-- [ ] 5.6 Enable all teams and approved schedules; synchronize/archive only after acceptance.
+- [x] 5.6 Enable all teams and approved schedules; synchronize/archive only after acceptance.

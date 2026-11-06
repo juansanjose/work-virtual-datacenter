@@ -1,0 +1,100 @@
+{
+  "task_id": "console-quickstart-automerge-20261106",
+  "task_status": "completed",
+  "approved_base": "648e3d5aed06be75e1637ce6c0d914516e5ca308",
+  "pr_url": "https://github.com/juansanjose/work-virtual-datacenter/pull/14",
+  "head_sha": "3ac2c241e63a56123cebf41bd29f3823d6e9832a",
+  "merge_sha": "e3b26b5e6cab81e5d6b5cec35f913fde19a99bc6",
+  "matching_prs": 1,
+  "merge_events": 1,
+  "independent_reviewer": "juansanjosep-bit",
+  "formal_review_url": "https://github.com/juansanjose/work-virtual-datacenter/pull/14#pullrequestreview-5808186652",
+  "automatic_merge_eligible": true,
+  "agents": [
+    {
+      "id": "console-quickstart-automerge-20261106-1",
+      "runtime": "hermes",
+      "model": "deepseek/deepseek-v4.1-flash-1017",
+      "session_id": "local-fa187104129aafe3ea4f6c2b898c3117a7fd5ca4d133dbe41c039c1334b45a3b",
+      "terminal_id": "t27",
+      "status": "completed"
+    },
+    {
+      "id": "review-cd9561a9733f92f5f036",
+      "runtime": "codex",
+      "model": "gpt-6.1-sol",
+      "session_id": "01a1b31a-1784-7632-baa9-fade2a1b4c2c",
+      "terminal_id": "t28",
+      "status": "completed"
+    }
+  ],
+  "usage": [
+    {
+      "id": "usage-332858c83955877ec9cf86ba086de00b",
+      "agent_id": "review-ca7417fd524a0fb37c68",
+      "session_id": "01a1b2af-0101-78b0-888e-61fadc42488a",
+      "billing": "account",
+      "day": "2026-11-06",
+      "input_tokens": 14049840,
+      "output_tokens": 17852,
+      "cache_read_tokens": 13754240,
+      "cost_usd": null
+    },
+    {
+      "id": "usage-4ca71eefaa0f8c02b755e4ea275dd491",
+      "agent_id": "review-cd9561a9733f92f5f036",
+      "session_id": "01a1b31a-1784-7632-baa9-fade2a1b4c2c",
+      "billing": "account",
+      "day": "2026-11-06",
+      "input_tokens": 241763,
+      "output_tokens": 689,
+      "cache_read_tokens": 191232,
+      "cost_usd": null
+    },
+    {
+      "id": "usage-59d67a155ef9ca6466e1bc03782537d1",
+      "agent_id": "console-quickstart-automerge-20261106-1",
+      "session_id": "local-fa187104129aafe3ea4f6c2b898c3117a7fd5ca4d133dbe41c039c1334b45a3b",
+      "billing": "metered",
+      "day": "2026-11-06",
+      "input_tokens": 1984097,
+      "output_tokens": 21573,
+      "cache_read_tokens": 1859584,
+      "cost_usd": 0.037199501999999995
+    },
+    {
+      "id": "usage-db2eabc81d7e80463a85d50eb227424c",
+      "agent_id": "fleet-summary-research-20261106-1",
+      "session_id": "local-d35e6b9239fb39e713e5a045d8788952580104a4f40a5a3c1f30801519fa9239",
+      "billing": "metered",
+      "day": "2026-11-06",
+      "input_tokens": 279959,
+      "output_tokens": 6438,
+      "cache_read_tokens": 226688,
+      "cost_usd": 0.012533513999999999
+    },
+    {
+      "id": "usage-fb3b9f94beb6300ab6b2d86b90e3ac86",
+      "agent_id": "child-cdb3c36e6beda7a29af0",
+      "session_id": "local-e666754a8eaf5045753ebf1f739baac8bc32832783eb18fe85cbfafbca4133fe",
+      "billing": "metered",
+      "day": "2026-11-06",
+      "input_tokens": 5391,
+      "output_tokens": 11838,
+      "cache_read_tokens": 0,
+      "cost_usd": 0.0063725100000000005
+    }
+  ],
+  "standing_policies": 18,
+  "child_parent_verified": true,
+  "auto_merge_enabled": true,
+  "metadata": {
+    "model": "deepseek/deepseek-v4.1-flash-1017",
+    "image": "nousresearch/hermes-agent@sha256:adb7890916de63245523492be8f68f9d2095fecbec4e2a6dab7960381f0fc002",
+    "validated_at": "2026-11-06T22:44:20.622336+00:00"
+  },
+  "observed_at": "2026-11-06T23:08:39.310367+00:00",
+  "service_restart_preserved_identities": true,
+  "generated_cli_artifact": "The completed worker make build artifact was retained outside the docs-only candidate after the publication gate refused it; documentation source was unchanged.",
+  "bootstrap": "Protected PR #6 integrated by recorded operator action after independent native approval; historical GitGuardian function-name false positive remains documented."
+}

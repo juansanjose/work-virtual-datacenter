@@ -1,0 +1,157 @@
+{
+  "source": "Exact native rollout event_msg/McpToolCall records; response bodies reduced to nonsecret status fields and counts.",
+  "events": [
+    {
+      "thread_id": "01a1b227-4a27-7cf2-8b70-85c497ce686a",
+      "turn_id": "01a1b227-4dea-7e32-a0ce-e4d72aaa1186",
+      "server": "vdc_agents",
+      "tool": "query",
+      "arguments": {
+        "path": "/v1/messages?team=go"
+      },
+      "status": "completed",
+      "started_at_ms": 1793990295633,
+      "completed_at_ms": 1793990295640,
+      "response_sha256": "37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570",
+      "response_summary": {
+        "rows": 0,
+        "records": []
+      }
+    },
+    {
+      "thread_id": "01a1b227-4a27-7cf2-8b70-85c497ce686a",
+      "turn_id": "01a1b227-4dea-7e32-a0ce-e4d72aaa1186",
+      "server": "vdc_agents",
+      "tool": "fleet_status",
+      "arguments": {},
+      "status": "completed",
+      "started_at_ms": 1793990295631,
+      "completed_at_ms": 1793990295640,
+      "response_sha256": "186d66a805793b7029f7c3eb0fb3e6d0bc0cb7f2d450ecd6c6b4af214bfc435e",
+      "response_summary": {
+        "keys": [
+          "agents",
+          "budget",
+          "observations",
+          "observed_at",
+          "paused",
+          "prs",
+          "sources",
+          "tasks"
+        ],
+        "agents": 15,
+        "tasks": 2,
+        "prs": 0,
+        "paused": false,
+        "summary": null
+      }
+    },
+    {
+      "thread_id": "01a1b227-4a27-7cf2-8b70-85c497ce686a",
+      "turn_id": "01a1b227-4dea-7e32-a0ce-e4d72aaa1186",
+      "server": "vdc_agents",
+      "tool": "query",
+      "arguments": {
+        "path": "/v1/prs?team=go"
+      },
+      "status": "completed",
+      "started_at_ms": 1793990295632,
+      "completed_at_ms": 1793990295640,
+      "response_sha256": "37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570",
+      "response_summary": {
+        "rows": 0,
+        "records": []
+      }
+    },
+    {
+      "thread_id": "01a1b227-4a27-7cf2-8b70-85c497ce686a",
+      "turn_id": "01a1b227-4dea-7e32-a0ce-e4d72aaa1186",
+      "server": "vdc_agents",
+      "tool": "query",
+      "arguments": {
+        "path": "/v1/tasks?team=go"
+      },
+      "status": "completed",
+      "started_at_ms": 1793990295633,
+      "completed_at_ms": 1793990295641,
+      "response_sha256": "e875907cd18864a79f26ae46528d359a80da8776cf32cf222e3aa7eb9dc5ef4b",
+      "response_summary": {
+        "rows": 2,
+        "records": [
+          {
+            "id": "fleet-summary-20261106",
+            "status": "failed",
+            "team": "go"
+          },
+          {
+            "id": "fleet-summary-20261106-v2",
+            "status": "running",
+            "team": "go"
+          }
+        ]
+      }
+    },
+    {
+      "thread_id": "01a1b227-4a27-7cf2-8b70-85c497ce686a",
+      "turn_id": "01a1b227-4dea-7e32-a0ce-e4d72aaa1186",
+      "server": "vdc_agents",
+      "tool": "query",
+      "arguments": {
+        "path": "/v1/agents?team=go"
+      },
+      "status": "completed",
+      "started_at_ms": 1793990295633,
+      "completed_at_ms": 1793990295643,
+      "response_sha256": "52873658ed3be98399358852c0a475462c0829298ef5c2563f715f1cadca9887",
+      "response_summary": {
+        "rows": 7,
+        "records": [
+          {
+            "id": "console-go-47e55dae8cc9474e",
+            "stale": false,
+            "status": "idle",
+            "team": "go"
+          },
+          {
+            "id": "engineer-go",
+            "stale": false,
+            "status": "registered",
+            "team": "go"
+          },
+          {
+            "id": "fleet-summary-20261106-1",
+            "root_task": "fleet-summary-20261106",
+            "stale": false,
+            "status": "failed",
+            "team": "go"
+          },
+          {
+            "id": "fleet-summary-20261106-v2-1",
+            "root_task": "fleet-summary-20261106-v2",
+            "stale": false,
+            "status": "running",
+            "team": "go"
+          },
+          {
+            "id": "preflight-go-20261106",
+            "stale": false,
+            "status": "failed",
+            "team": "go"
+          },
+          {
+            "id": "preflight-go-20261106-2",
+            "stale": false,
+            "status": "failed",
+            "team": "go"
+          },
+          {
+            "id": "preflight-go-20261106-3",
+            "stale": false,
+            "status": "completed",
+            "team": "go"
+          }
+        ]
+      }
+    }
+  ]
+}
