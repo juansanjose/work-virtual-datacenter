@@ -93,7 +93,11 @@ vdc-drill: build ## failed-canary drill: must roll back and leave the fabric hea
 	  echo "exit=$? (2 = verification failed as intended; the rollback must still have restored the session)"; \
 	  ./bin/vdc fabric status --inventory inventory/fabric-a.yaml
 
-verify-all: verify-frr ## run every available assertion
+verify-all: verify-frr verify-netlab verify-vm102 ## run the read-only baseline checks (not destructive acceptance drills)
+
+.PHONY: verify-vm102
+verify-vm102: ## check adopted node health, VM102 sizing and host headroom
+	./bin/verify-vm102.sh
 
 temporal-dev: ## start the Temporal dev server with file-backed SQLite on lab-ssd
 	./bin/temporal-dev.sh
@@ -268,9 +272,8 @@ retire-labs: ## what would be destroyed and what is refused; nothing is deleted 
 
 gates: ## list the open compatibility/availability gates
 	@echo "Open gates (see docs/inventory.md + versions.yaml):"
-	@echo "  1. RAM: VMs 101/102 hold 96 GiB -> the large GPU stacks (Hedgehog/run:ai/NVCF) have no room; never granted permission to shrink them"
-	@echo "  2. mlx5 exists only inside VM 102 -> no host-side RoCE endpoint"
-	@echo "  3. Nautobot (the plan's second inventory profile over the same fixture) is not built"
-	@echo "  4. Fabric B / fabric C are planned, not built"
-	@echo "  closed since 2026-11-04: SONiC VS image obtained and deployed; k8s-w1 Ready (kubelet had been disabled since June);"
-	@echo "                           the cluster has a default StorageClass (proxmox-nfs on the lab-ssd pool)"
+	@echo "  RAM: adopted workers have 72 GiB assigned; see docs/vm102-recovery.md for the peak budget"
+	@echo "  Physical RDMA: mlx5 is passed through to VM102; hardware verbs remain unverified"
+	@echo "  Large profiles: Hedgehog VLAB, Run:ai, NVCF, NICo and BRAVE need a separate resource budget"
+	@echo "  Built: Fabric A/B, NetBox, Nautobot and Peering Manager; see docs/plan-status.md"
+	@echo "  Historical test results are in docs/evidence/; current state is in docs/claims-audit.md"

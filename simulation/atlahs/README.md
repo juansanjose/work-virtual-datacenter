@@ -12,7 +12,7 @@ integration. This directory holds the pin and the reproduction; `bin/atlahs-quic
 | revision | `fb51a99f908e550318056ebb3e084f3d2fff55bd` on `main`, committed 2026-05-12 |
 | why a commit and not a tag | **the repository publishes no tags**, so a commit is the only honest pin |
 | where it is cloned | `/srv/vdc/vendor/atlahs`, outside this repository: **12 GB** with all 17 submodules checked out, and another 11 GB once the quick test downloads its traces |
-| submodules | 18, each checked out at the revision the superproject records |
+| submodules | 17 direct, 25 recursive entries, checked out at the recorded revisions |
 
 The submodule detail is worth stating because getting it wrong is silent. A clone with
 `--recurse-submodules --shallow-submodules` fetches each submodule's **branch tip** (`apps/ai/vllm` came down
@@ -35,17 +35,18 @@ The backends are vendored in-tree rather than pulled: `sim/LogGOPSim` and `sim/h
 repository's own demo scripts driving them (`demo/ai_nccl/04_run_loggopsim.sh`,
 `demo/ai_nccl/05_run_htsim.sh`, `demo/hpc/03_run_loggopsim.sh`, `demo/hpc/04_run_htsim.sh`).
 
-## The base image, and the one thing that is not pinned by us
+## The adapted image
 
-The Dockerfile's base is `nvcr.io/nvidia/pytorch:24.10-py3`, an NVIDIA NGC image. It pulls **without
-credentials** from this host, which was verified before relying on it, and it is **22.9 GB** on its own: the
-whole build runs to several tens of GB of layers, which is worth knowing before starting it on a host with other
-work. It is a CUDA image even though the simulation backends are CPU-only, because the AI half of the toolchain
-traces real training runs, which is the part the plan says to defer.
+The upstream Dockerfile names `nvcr.io/nvidia/pytorch:24.10-py3`. `Dockerfile.lab` pins that
+base by digest and pins chakra to v0.0.4 to resolve the Python-version build failure described
+below. The source pin and these two deviations are explicit; the original Dockerfile is not
+claimed to build unchanged. The base was measured at 22.9 GB and pulled without credentials.
 
-Upstream pins nothing here, so the image's own content is whatever NGC's `24.10-py3` tag resolves to on the
-day it is pulled. The reproduction script records the image id it built, so a later run can tell whether the
-tag moved under it.
+Both runtime steps are capped at 8 GiB RAM, no container swap, and four CPUs. The quick-test
+checks refuse wrong source revisions, uninitialized/conflicted/off-pin submodules, and component
+build failures before running the simulation. Cached nonempty GOAL/binary files are allowed:
+the check reports availability and backend execution, not fresh conversion based on file age.
+Regression checks: `python3 tests/atlahs_checks.py`.
 
 ## How the first run went, in order, including what is slow
 

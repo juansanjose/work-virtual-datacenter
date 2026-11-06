@@ -9,9 +9,10 @@ behind it.
 
 ## Current recovery and capacity
 
-VM102 recovered from host OOM with 32 GiB (previously 48); all nodes Ready.
-Host MemAvailable is about 12 GiB, and ATLAHS is capped at 8 GiB / 4 CPUs.
-The older capacity figures below are historical, not a current admission budget.
+VM102 recovered from host OOM with 24 GiB (previously 48; initial recovery used 32); all nodes Ready.
+Host MemAvailable is about 15 GiB, and ATLAHS is capped at 8 GiB / 4 CPUs.
+Headroom is a snapshot, not an admission budget. The 2026-11-06 claim audit is in
+[docs/claims-audit.md](claims-audit.md).
 See [the recovery record](vm102-recovery.md) and `bin/verify-vm102.sh`.
 
 ## Done and verified
@@ -51,8 +52,9 @@ See [the recovery record](vm102-recovery.md) and `bin/verify-vm102.sh`.
 Re-read against PLAN.md's phase list, because an earlier version of this section said nothing was left. That
 was wrong: phases 6, 8, 8C and parts of 10 are neither done nor gated on capacity. They are:
 
-1. **Phase 6, ATLAHS.** Pin `spcl/atlahs` with its recursive submodules, reproduce its documented container
-   build and quick test with supplied traces, then add `simulation/atlahs/` with a container build, a
+1. **Phase 6, ATLAHS.** The source and submodules are pinned and the adapted image/component build passed;
+   the first quick test was interrupted and the bounded rerun is still pending. Finish reproducing the
+   quick test with supplied traces, then add `simulation/atlahs/` with a container build, a
    Kubernetes Job manifest and recorded provenance (source revision, trace provenance, backend, topology,
    parameters, results). No GPU is needed: it is a simulator. Verify backend support (LogGOPSim, HTSim) at the
    pinned revision rather than assuming it.
@@ -78,8 +80,8 @@ first), and the four RAM-budgeted platforms in the gate table below.
 
 | Item | Gate |
 |---|---|
-| Phase 8B (Run:ai ~20 GiB), 9B (NVCF ~64 GiB), 10 (Hedgehog VLAB ~19 GiB), and any multi-GPU placement claim | RAM. VMs 101 and 102 hold 96 GiB of 125 GiB and are a pre-existing, in-use cluster; exporting or shrinking them needs the owner's say-so |
-| Phase 5A (NICo) and 5B (BRAVE) | RAM. NICo's dev stack is a kind node plus cert-manager, PostgreSQL, Vault, Temporal, Keycloak, Core, REST, a site agent and Machine-a-Tron; BRAVE needs a lab VM started to host VirtualBox. With 7 GiB of 125 GiB free from VMs 101-102, neither fits without risking the adopted cluster |
+| Phase 8B (Run:ai ~20 GiB), 9B (NVCF ~64 GiB), 10 (Hedgehog VLAB ~19 GiB), and any multi-GPU placement claim | RAM. VMs 101 and 102 now have 72 GiB assigned; the running VM ceilings total 92 GiB of 125 GiB and are a pre-existing, in-use cluster; exporting or shrinking them needs the owner's say-so |
+| Phase 5A (NICo) and 5B (BRAVE) | RAM. NICo's dev stack is a kind node plus cert-manager, PostgreSQL, Vault, Temporal, Keycloak, Core, REST, a site agent and Machine-a-Tron; BRAVE needs a lab VM started to host VirtualBox. Current MemAvailable fluctuates around 10–12 GiB; neither stack has a validated peak-memory budget alongside the adopted cluster |
 | *not* gated: real inference on the single T4 | it works today. `k8s-w1` advertises `nvidia.com/gpu=1` and vLLM serves real completions there; this row used to be listed as RAM-blocked and that was wrong |
 | Changes to VMs 100-102 | `AGENTS.md` §6: do not modify, restart or reinstall unless explicitly asked |
 | Edits to `AGENTS.md` / `SOUL.md` | protected instruction files; needs one click |

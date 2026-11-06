@@ -10,10 +10,10 @@
 # that script says it is idempotent, so the supported sequence is: deploy, wait,
 # run `netlab initial` again.
 #
-# Usage: bin/netlab-wait-ready.sh [prefix|-container names...]  (default clab-netlab-s1 s2)
+# Usage: bin/netlab-wait-ready.sh [container-name ...]  (default clab-netlab-s1 s2)
 set -uo pipefail
 
-if [ "$#" -gt 1 ]; then
+if [ "$#" -gt 0 ]; then
   NODES=("$@")
 else
   NODES=(clab-netlab-s1 clab-netlab-s2)
@@ -24,9 +24,8 @@ for i in $(seq 1 40); do
   ok=0
   for n in "${NODES[@]}"; do
     v=$(docker exec "$n" vtysh -c 'show version' 2>/dev/null | head -1)
-    r=$(docker exec "$n" supervisorctl status 2>/dev/null | grep -c RUNNING)
     ports=$(docker exec "$n" sh -c 'ls /sys/class/net | grep -c "^Ethernet0$"' 2>/dev/null)
-    if grep -q FRR <<<"$v" && [ "${r:-0}" -ge 25 ] && [ "${ports:-0}" -ge 1 ]; then ok=$((ok + 1)); fi
+    if grep -q FRR <<<"$v" && docker exec "$n" pgrep -x bgpd >/dev/null 2>&1 && [ "${ports:-0}" -ge 1 ]; then ok=$((ok + 1)); fi
   done
   if [ "$ok" -eq "${#NODES[@]}" ]; then
     echo "  all ${#NODES[@]} nodes ready after ~$((i * 10))s (control plane + daemons + port netdevs)"

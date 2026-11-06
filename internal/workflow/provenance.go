@@ -79,13 +79,16 @@ func VerifyProvenance(ch Change) error {
 		if want != a.SHA256 {
 			problems = append(problems, fmt.Sprintf(
 				"%s: the change was generated from %s but the manifest records %s",
-				a.Device, want[:12], a.SHA256[:12]))
+				a.Device, want, a.SHA256[:12]))
 		}
 	}
 
 	// A configuration step carries the artifact's bytes inline, so check the copy as well as
 	// the file: an edit to either one is an edit to what gets applied.
 	for _, st := range ch.Steps {
+		if len(st.Commands) != 0 || st.Config == "" {
+			problems = append(problems, fmt.Sprintf("%s: artifact-backed steps require reviewed configuration and no extra commands", st.Device))
+		}
 		if st.Config == "" {
 			continue
 		}
@@ -97,7 +100,7 @@ func VerifyProvenance(ch Change) error {
 		if got := hex.EncodeToString(sum[:]); got != want {
 			problems = append(problems, fmt.Sprintf(
 				"%s: the configuration carried in the change hashes to %s but provenance records %s",
-				st.Device, got[:12], want[:12]))
+				st.Device, got[:12], want))
 		}
 	}
 

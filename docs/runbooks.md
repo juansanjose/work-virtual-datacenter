@@ -260,11 +260,10 @@ agent, and `qm terminal` needs a TTY, so ssh is the practical path.
 - Cluster storage exists now: `proxmox-nfs` is the default StorageClass and volumes are directories on
   the Proxmox pool (`/srv/k8s`), so a claim's bytes can be read from the host. `make verify-storage`
   and `docs/storage.md`.
-- Management is `docker exec` + `vtysh` for SONiC; the boxes do have sshd (the netlab
-  containers listen on `:22` with an `admin` user) but that path is untested and therefore
-  unclaimed.
-- No Ansible playbooks and no Netmiko adapter yet: rendering is Jinja2 driven by
-  `network/ansible/render.py`, and device I/O is still the Go driver. No Batfish pre-change
+- The Go driver manages SONiC through `docker exec` + `vtysh`. The Python adapter uses
+  Netmiko over SSH with the netlab-provisioned admin account; its cross-implementation
+  and write-path evidence is in `docs/evidence/vdc-python-adapter.txt`.
+- Rendering is Jinja2 driven by `network/ansible/render.py`; there are no Ansible playbooks. The Python adapter is `network/ansible/device_ops.py`. No Batfish pre-change
   analysis and no pyATS parser checks either. See `docs/rendering.md` for the full list of
   limits rather than assuming a component exists because it is in the plan.
 

@@ -11,7 +11,7 @@ host:
   kernel: "7.0.12-1-pve"
   cpus: 56
   ram_gib_total: 125
-  ram_gib_available_measured: "8.5-10"      # blocks: concurrent lab + adopted cluster
+  ram_gib_available_measured: "~15 (2026-11-06 audit sizing; fluctuates)"
   storage:
     lab_ssd:  { type: zfspool, total: "1.8TB", available: "1.66TB", verified: true }
     local:    { type: dir,     available: "399GB", verified: true }
@@ -61,13 +61,13 @@ network:
     caveats:
       - "no public registry pull exists: the image is a pipeline artifact, not a registry image"
       - "'show version' exits non-zero on this build (KeyError: 'debian_version' in show/main.py)"
-      - "the container runs no sshd, so management is docker exec only (netlab also drives it that way)"
+      - "raw containerlab deployment has no sshd; netlab provisions SSH, used by the Python adapter"
       - "SONiC's boot leaves eth0 down; bin/sonic-mgmt-up.sh raises it after boot"
   netlab:
     version: "26.10"
     verified: true
     how: "installed in /root/.venvs/netlab (PEP 668 host: no pipx, no system pip)"
-    note: "not yet used to drive a topology: the netlab SONiC fabric is the next Fabric A step"
+    note: "drives Fabric A and Fabric B; Fabric A BGP/datapath rechecked 2026-11-06"
   ansible:
     version: "core 2.22.0"
     verified: true
@@ -155,10 +155,10 @@ adopted_cluster:
     name: calico
     verified: true
   storageclass:
-    present: false
+    present: true
     verified: true
-    how: "kubectl get sc -> No resources found"
-    consequence: "no dynamic PVs: Temporal SQLite, JetStream file store and PVCs need a storage decision first"
+    how: "proxmox-nfs installed as default; docs/evidence/vdc-cluster-storage.txt"
+    consequence: "NFS-backed dynamic PVs on lab-ssd; not a CSI driver"
   releases:
     cert-manager:   { chart: "cert-manager-v1.21.3",  app: "v1.21.3", verified: true }
     gpu-operator:   { release: "gpu-operator-1782691915", chart: "gpu-operator-v26.3.3", app: "v26.3.3", verified: true }
@@ -174,32 +174,20 @@ hardware:
   i350: { id: "8086:1521", pci: ["0000:01:00.0", "0000:01:00.1"], verified: true }
   x520_82599: { id: "8086:10fb", pci: ["0000:19:00.0", "0000:19:00.1"], owner: "host / VM 121", verified: true }
 
-# Software for the tracks, all still TO-VERIFY: the plan forbids guessing these,
-# and these are the exact places where the exported session had invented values.
+# Remaining probes and evaluations. Completed items are recorded in the component sections below;
+# this list is not a claim that every named component is absent.
 to_verify:
-  k3s: "target 1.36.x to match the adopted cluster's DRA-capable API"
   kube-ovn: "pair the release-1.16 chart with the v1.16.15 image; v1.17.0 chart + image fails on --cert-manager-issuer-name"
-  nautobot: ""
-  netbox: ""
-  peering_manager: ""
-  temporal: "development server with file-backed SQLite, single instance"
-  nats: "JetStream, file storage, durable consumers"
-  kcli_ksushy: "test the KubeVirt provider against a real guest before any custom adapter"
-  kubevirt: ""
   nico: "simulation-only site (Machine-a-Tron) first, guest-backed site second"
   brave: ""
   metal3_ironic: "evaluation candidate for Kubernetes-native provisioning"
-  atlahs: "pin spcl/atlahs with recursive submodules"
+  atlahs: "pinned fb51a99f908e550318056ebb3e084f3d2fff55bd; complete bounded quick test and capture verdict"
   fake_gpu_operator: "run-ai/fake-gpu-operator, simulation profile only"
-  lustre: "TCP transport first; HPE CSI as static provisioning over a pre-created FS"
-  hpe_lustre_csi: "check the pinned Kubernetes compatibility matrix before use"
-  vllm: "first T4 baseline; choose model+precision against measured VRAM"
   dynamo: "reviewed v1.6.0 matrix lists Ampere/Ada/Hopper/Blackwell, not Turing: experimental T4 only"
   aicr: ""
   nvcf: "control-plane sizing ~16 vCPU / 64 GiB per staging guidance; budget separately"
   runai: "2.24 cluster services ~10 cores / 20 GiB / 50 GB; budget separately"
   kai_scheduler: ""
-  kuberay: ""
   hedgehog: "VLAB ~19 GiB RAM / 22 vCPU / 240 GB documented; budget separately from everything else"
 
 cluster_storage:

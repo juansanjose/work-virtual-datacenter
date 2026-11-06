@@ -57,7 +57,7 @@ func changeFrom(t *testing.T, manifest, revision string) Change {
 	t.Helper()
 	return Change{
 		ID:    "fabric-a/rendered-" + revision,
-		Steps: []Step{{Device: "s1", Commands: []string{"configure terminal", "hostname s1", "end"}}},
+		Steps: []Step{{Device: "s1", Config: "hostname s1\n"}},
 		Provenance: &Provenance{
 			Manifest:  manifest,
 			Revision:  revision,
@@ -136,5 +136,27 @@ func TestVerifyProvenanceRejectsAnUncoveredStep(t *testing.T) {
 func TestChangeWithoutProvenanceIsNotVerified(t *testing.T) {
 	if err := VerifyProvenance(Change{ID: "hand/written", Steps: []Step{{Device: "s1", Commands: []string{"end"}}}}); err != nil {
 		t.Fatalf("a change without provenance must be accepted as hand-written: %v", err)
+	}
+}
+
+func TestVerifyProvenanceRejectsShortChangeHashWithoutPanic(t *testing.T) {
+	manifest := renderFixture(t, "rev", map[string]string{"s1": "hostname s1\n"})
+	ch := changeFrom(t, manifest, "rev")
+	ch.Provenance.Artifacts["s1"] = "x"
+	if err := VerifyProvenance(ch); err == nil {
+		t.Fatal("malformed change hash must be refused")
+	}
+}
+
+func TestVerifyProvenanceRejectsCommandsOutsideArtifact(t *testing.T) {
+	manifest := renderFixture(t, "rev", map[string]string{"s1": "hostname s1\n"})
+	ch := changeFrom(t, manifest, "rev")
+	ch.Steps[0].Commands = []string{"router bgp 65001", "no neighbor 10.1.0.2"}
+	if err := VerifyProvenance(ch); err == nil {
+		t.Fatal("commands outside reviewed configuration must be refused")
+	}
+	ch.Steps[0].Config = ""
+	if err := VerifyProvenance(ch); err == nil {
+		t.Fatal("commands cannot replace reviewed configuration")
 	}
 }

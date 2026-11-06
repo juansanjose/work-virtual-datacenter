@@ -39,7 +39,7 @@ kubectl get deployment kuberay-operator -o jsonpath='{.status.readyReplicas}' | 
 # The controller has to be running the build that has the ray adapter in it.
 systemctl restart vdc-inference.service >/dev/null 2>&1
 sleep 5
-systemctl is-active vdc-inference.service | grep -q active && pass "the controller restarted" \
+systemctl is-active vdc-inference.service | grep -qx active && pass "the controller restarted" \
   || fail "the controller is not running"
 
 cleanup

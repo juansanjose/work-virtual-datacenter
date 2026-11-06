@@ -1,0 +1,251 @@
+Fri Nov  6 11:10:39 AM UTC 2026
+
+== env GOMAXPROCS=2 GOMEMLIMIT=1GiB /usr/local/go/bin/go test -p 1 ./... ==
+?   	github.com/juansanjose/virtual-datacenter/api/v1alpha1	[no test files]
+?   	github.com/juansanjose/virtual-datacenter/cmd/vdc	[no test files]
+ok  	github.com/juansanjose/virtual-datacenter/internal/capacity/backend	(cached)
+ok  	github.com/juansanjose/virtual-datacenter/internal/capacity/controller	(cached)
+ok  	github.com/juansanjose/virtual-datacenter/internal/deploy	0.253s
+ok  	github.com/juansanjose/virtual-datacenter/internal/devices	(cached)
+?   	github.com/juansanjose/virtual-datacenter/internal/drift	[no test files]
+ok  	github.com/juansanjose/virtual-datacenter/internal/events	(cached)
+ok  	github.com/juansanjose/virtual-datacenter/internal/hostlifecycle	(cached)
+?   	github.com/juansanjose/virtual-datacenter/internal/inventory	[no test files]
+ok  	github.com/juansanjose/virtual-datacenter/internal/lease	(cached)
+ok  	github.com/juansanjose/virtual-datacenter/internal/redfish	(cached)
+ok  	github.com/juansanjose/virtual-datacenter/internal/render	(cached)
+ok  	github.com/juansanjose/virtual-datacenter/internal/temporalwf	(cached)
+ok  	github.com/juansanjose/virtual-datacenter/internal/workflow	(cached)
+exit=0
+
+== env GOMAXPROCS=2 GOMEMLIMIT=1GiB /usr/local/go/bin/go vet -p 1 ./... ==
+exit=0
+
+== make -f /tmp/Makefile verify-all ==
+./bin/verify-frr-reference.sh
+== containers ==
+  r1  running
+  r2  running
+== daemons ==
+  PASS  r1 bgpd running
+  PASS  r2 bgpd running
+== data plane (before blaming BGP) ==
+  PASS  r1 eth1 carries the /30
+  PASS  r2 eth1 carries the /30
+  PASS  r1 -> r2 ICMP over the clab link
+== r1 -> r2 ==
+  PASS  r1 session Established
+  PASS  r1 received 10.10.2.0/24 from r2
+== r2 -> r1 ==
+  PASS  r2 session Established
+  PASS  r2 received 10.10.1.0/24 from r1
+== prefix / path counts (from FRR's own summary line) ==
+  r1: Displayed 2 routes and 2 total paths
+  r2: Displayed 2 routes and 2 total paths
+
+RESULT: PASS
+./bin/verify-netlab-sonic-bgp.sh netlab
+== waiting up to 420s for both nodes to be ready ==
+  both nodes ready (probe 1)
+== containers ==
+  s1  running
+  s2  running
+== sshd on the node (netlab bootstraps it into docker-sonic-vs) ==
+  NOTE  s1 has sshd listening: a ssh-based collection path may be possible here,
+        unlike the raw containerlab deploy, where no sshd was present
+  NOTE  s2 has sshd listening: a ssh-based collection path may be possible here,
+        unlike the raw containerlab deploy, where no sshd was present
+== eBGP sessions ==
+  PASS  s1 session to 10.1.0.2 Established
+  PASS  s2 session to 10.1.0.1 Established
+== received RIB (what the fabric actually learned) ==
+  PASS  s1 learned s2's loopback 10.0.0.2/32
+  PASS  s2 learned s1's loopback 10.0.0.1/32
+  s1: Displayed 2 routes and 2 total paths
+  s2: Displayed 2 routes and 2 total paths
+== data plane: peer loopback reachable (this is the datapath proof) ==
+  PASS  s1 can reach 10.0.0.2
+  PASS  s2 can reach 10.0.0.1
+== eBGP policy marker (the trap this project hit twice) ==
+  PASS  s1 has 'no bgp ebgp-requires-policy' in the running config
+  PASS  s2 has 'no bgp ebgp-requires-policy' in the running config
+
+RESULT: PASS
+./bin/verify-vm102.sh
+host MemAvailable: 14.81 GiB (minimum 8 GiB)
+PASS: all three nodes Ready, no node memory pressure
+active
+               total        used        free      shared  buff/cache   available
+Mem:            23Gi       876Mi        22Gi       2.2Mi       527Mi        22Gi
+Swap:             0B          0B          0B
+PASS: VM102 running with 24 GiB; host has at least 8 GiB available; guest reachable
+exit=0
+
+== bin/verify-retirement.sh ==
+
+== 1. every asset the inventory names still exists as a VM ==
+  PASS  110 kovn-cp1 exists
+  PASS  111 kovn-w1 exists
+  PASS  112 kovn-w2 exists
+  PASS  113 kovn-tor exists
+  PASS  120 kd-cp1 exists
+  PASS  121 kd-w1 exists
+  PASS  122 kd-w2 exists
+
+== 2. and every one of them is stopped ==
+  PASS  110 kovn-cp1 is stopped, as recorded
+  PASS  111 kovn-w1 is stopped, as recorded
+  PASS  112 kovn-w2 is stopped, as recorded
+  PASS  113 kovn-tor is stopped, as recorded
+  PASS  120 kd-cp1 is stopped, as recorded
+  PASS  121 kd-w1 is stopped, as recorded
+  PASS  122 kd-w2 is stopped, as recorded
+
+== 3. the disk and cloud-init volumes it names exist on the pool ==
+  PASS  volume lab-ssd/vm-110-disk-0 exists
+  PASS  volume lab-ssd/vm-110-cloudinit exists
+  PASS  volume lab-ssd/vm-111-disk-0 exists
+  PASS  volume lab-ssd/vm-111-cloudinit exists
+  PASS  volume lab-ssd/vm-112-disk-0 exists
+  PASS  volume lab-ssd/vm-112-cloudinit exists
+  PASS  volume lab-ssd/vm-113-disk-0 exists
+  PASS  volume lab-ssd/vm-113-cloudinit exists
+  PASS  volume lab-ssd/vm-120-disk-0 exists
+  PASS  volume lab-ssd/vm-120-cloudinit exists
+  PASS  volume lab-ssd/vm-121-disk-0 exists
+  PASS  volume lab-ssd/vm-121-cloudinit exists
+  PASS  volume lab-ssd/vm-122-disk-0 exists
+  PASS  volume lab-ssd/vm-122-cloudinit exists
+
+== 4. each asset has both snapshots under @retire-20261104 ==
+  PASS  snapshot lab-ssd/vm-110-disk-0@retire-20261104 exists
+  PASS  snapshot lab-ssd/vm-110-cloudinit@retire-20261104 exists
+  PASS  snapshot lab-ssd/vm-111-disk-0@retire-20261104 exists
+  PASS  snapshot lab-ssd/vm-111-cloudinit@retire-20261104 exists
+  PASS  snapshot lab-ssd/vm-112-disk-0@retire-20261104 exists
+  PASS  snapshot lab-ssd/vm-112-cloudinit@retire-20261104 exists
+  PASS  snapshot lab-ssd/vm-113-disk-0@retire-20261104 exists
+  PASS  snapshot lab-ssd/vm-113-cloudinit@retire-20261104 exists
+  PASS  snapshot lab-ssd/vm-120-disk-0@retire-20261104 exists
+  PASS  snapshot lab-ssd/vm-120-cloudinit@retire-20261104 exists
+  PASS  snapshot lab-ssd/vm-121-disk-0@retire-20261104 exists
+  PASS  snapshot lab-ssd/vm-121-cloudinit@retire-20261104 exists
+  PASS  snapshot lab-ssd/vm-122-disk-0@retire-20261104 exists
+  PASS  snapshot lab-ssd/vm-122-cloudinit@retire-20261104 exists
+  PASS  the pool holds 14 snapshots tagged @retire-20261104, as the inventory claims
+
+== 5. the captured config is present, and still the config the VM has ==
+  PASS  110 kovn-cp1 config captured and still identical (23 lines)
+  PASS  111 kovn-w1 config captured and still identical (23 lines)
+  PASS  112 kovn-w2 config captured and still identical (23 lines)
+  PASS  113 kovn-tor config captured and still identical (23 lines)
+  PASS  120 kd-cp1 config captured and still identical (21 lines)
+  PASS  121 kd-w1 config captured and still identical (24 lines)
+  PASS  122 kd-w2 config captured and still identical (21 lines)
+
+== 6. the disk sizes in the inventory are the real ones ==
+  PASS  110 kovn-cp1 disk is 30G, as claimed
+  PASS  111 kovn-w1 disk is 30G, as claimed
+  PASS  112 kovn-w2 disk is 30G, as claimed
+  PASS  113 kovn-tor disk is 10G, as claimed
+  PASS  120 kd-cp1 disk is 30G, as claimed
+  PASS  121 kd-w1 disk is 30G, as claimed
+  PASS  122 kd-w2 disk is 30G, as claimed
+
+== 7. no VM on this host is unclassified ==
+  PASS  130 lustre-mds is classified as an active experiment, not a retirement candidate
+  PASS  131 lustre-c1 is classified as an active experiment, not a retirement candidate
+  PASS  132 lustre-c2 is classified as an active experiment, not a retirement candidate
+  PASS  every VM is adopted, an active experiment, or an inventoried retirement asset
+
+== 8. the adopted cluster is untouched by any of this ==
+  PASS  100 is running, as it must be
+  PASS  101 is running, as it must be
+  PASS  102 is running, as it must be
+
+== what disposal would reclaim (informational) ==
+  archive    4 asset(s), 12.36 GiB of thin volumes
+  migrate    3 asset(s), 13.72 GiB of thin volumes
+  every asset together: 26.08 GiB
+  (that is what the volumes occupy, not their 30G nominal size)
+
+retirement audit: 64 passed, 0 failed
+exit=0
+
+== /root/.venvs/netlab/bin/python network/ansible/render.py --check ==
+s1: artifact up to date (artifacts/fabric-a/s1.conf)
+s2: artifact up to date (artifacts/fabric-a/s2.conf)
+manifest needs refreshing (artifacts/fabric-a/manifest.json): the inventory's bytes changed, its data did not
+exit=0
+
+== bin/vdc drift check ==
+no drift: running configuration matches intended on every inventory node
+exit=0
+
+== python3 - ==
+PING 10.20.0.22 (10.20.0.22) from 10.20.0.21 : 56(84) bytes of data.
+64 bytes from 10.20.0.22: icmp_seq=1 ttl=63 time=0.866 ms
+64 bytes from 10.20.0.22: icmp_seq=2 ttl=63 time=0.857 ms
+
+--- 10.20.0.22 ping statistics ---
+2 packets transmitted, 2 received, 0% packet loss, time 1040ms
+rtt min/avg/max/mdev = 0.857/0.861/0.866/0.004 ms
+PASS spine1 two Established peers with received prefixes
+PASS spine2 two Established peers with received prefixes
+PASS leaf1 two Established peers with received prefixes
+PASS leaf2 two Established peers with received prefixes
+exit=0
+
+== kubectl get nodes -o wide ==
+NAME      STATUS   ROLES           AGE    VERSION   INTERNAL-IP    EXTERNAL-IP   OS-IMAGE             KERNEL-VERSION              CONTAINER-RUNTIME
+k8s-cp1   Ready    control-plane   130d   v1.36.5   192.168.1.60   <none>        Ubuntu 24.04.5 LTS   6.8.0-147-generic (amd64)   containerd://2.3.1
+k8s-w1    Ready    <none>          130d   v1.36.2   192.168.1.61   <none>        Ubuntu 24.04.5 LTS   6.8.0-147-generic (amd64)   containerd://2.3.1
+k8s-w2    Ready    <none>          130d   v1.36.2   192.168.1.62   <none>        Ubuntu 24.04.5 LTS   6.8.0-147-generic (amd64)   containerd://2.3.1
+exit=0
+
+== kubectl get sc ==
+NAME                    PROVISIONER                                                     RECLAIMPOLICY   VOLUMEBINDINGMODE   ALLOWVOLUMEEXPANSION   AGE
+proxmox-nfs (default)   cluster.local/nfs-provisioner-nfs-subdir-external-provisioner   Retain          Immediate           true                   46h
+exit=0
+
+== kubectl get vm -A ==
+NAMESPACE           NAME    AGE   STATUS    READY
+virtual-baremetal   bm-01   36h   Stopped   False
+exit=0
+
+== python3 - ==
+Traceback (most recent call last):
+  File "<stdin>", line 6, in <module>
+AssertionError: gpu-operator-1782691915-node-feature-discovery-worker-ppgcr
+exit=1
+
+== systemctl is-active vdc-nats vdc-temporal vdc-worker vdc-inference vdc-redfish ==
+active
+active
+active
+active
+active
+exit=0
+
+== separate known systemd failure ==
+  UNIT                   LOAD   ACTIVE SUB    DESCRIPTION
+● mlx5-sriov-vfs.service loaded failed failed Create Mellanox ConnectX-5 SR-IOV VFs
+
+Legend: LOAD   → Reflects whether the unit definition was properly loaded.
+        ACTIVE → The high-level unit activation state, i.e. generalization of SUB.
+        SUB    → The low-level unit activation state, values depend on unit type.
+
+1 loaded units listed.
+
+== simulator (no verdict means pending) ==
+running memory=8589934592 memory_swap=8589934592 nano_cpus=4000000000
+No quick-test verdict yet
+               total        used        free      shared  buff/cache   available
+Mem:           125Gi       110Gi        13Gi       131Mi       2.2Gi        14Gi
+Swap:             0B          0B          0B
+
+audit check failures=1
+
+== Post-reboot pod-readiness follow-up ==
+2026-11-06T11:12:32.531142+00:00
+PASS: all non-completed pods Ready, none terminating. Earlier feature-discovery readiness failure resolved after networking recovered.

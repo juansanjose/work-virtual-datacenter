@@ -1,0 +1,26 @@
+Fri Nov  6 11:11:09 AM UTC 2026
+binary built: 2026-11-06 11:06:58.667824763 +0000
+ExecMainStartTimestamp=Fri 2026-11-06 11:06:58 GMT
+Id=vdc-worker.service
+ActiveState=active
+
+ExecMainStartTimestamp=Fri 2026-11-06 11:06:58 GMT
+Id=vdc-inference.service
+ActiveState=active
+
+ExecMainStartTimestamp=Fri 2026-11-06 11:06:58 GMT
+Id=vdc-redfish.service
+ActiveState=active
+host MemAvailable: 14.52 GiB (minimum 8 GiB)
+PASS: all three nodes Ready, no node memory pressure
+active
+               total        used        free      shared  buff/cache   available
+Mem:            23Gi       1.1Gi        21Gi       2.7Mi       1.1Gi        22Gi
+Swap:             0B          0B          0B
+PASS: VM102 running with 24 GiB; host has at least 8 GiB available; guest reachable
+recovery-check-exit=0
+no drift: running configuration matches intended on every inventory node
+drift-check-exit=0
+               total        used        free      shared  buff/cache   available
+Mem:           125Gi       111Gi        13Gi       131Mi       2.3Gi        14Gi
+Swap:             0B          0B          0B

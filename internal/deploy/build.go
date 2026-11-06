@@ -46,6 +46,9 @@ func ChangeFromManifest(manifestPath string, inv *inventory.Fabric) (workflow.Ch
 	var summaries []ArtifactSummary
 
 	for _, a := range m.Artifacts {
+		if _, ok := nodes[a.Device]; !ok {
+			return workflow.Change{}, nil, fmt.Errorf("artifact device %q is absent from the inventory", a.Device)
+		}
 		path := m.Abs(manifestPath, a.Path)
 		got, err := render.HashFile(path)
 		if err != nil {

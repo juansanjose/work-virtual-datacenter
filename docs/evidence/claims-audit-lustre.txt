@@ -1,0 +1,18 @@
+guest-130
+/lustre/mdt /dev/sdc
+/lustre/ost /dev/sdb
+inactive
+Failed to get unit file state for k3s.service: No such file or directory
+guest-131
+/mnt/lustre 192.168.1.130@tcp:/lab
+inactive
+Failed to get unit file state for k3s.service: No such file or directory
+guest-132
+inactive
+disabled
+direct-submodules
+17
+recursive-submodules
+25
+2405904             29:10               0.4                 python3 /workspace/scripts/run_simulator.py -i /workspace/data/ai/llama/Llama7B_N32_GPU128_PP1_DP128_7B_BS128 -o /workspace/data/validation/ai -v -c /workspace/scripts/configs/lgs_ai_config.yaml -s atlahs_lgs -t ai --exec /workspace/sim/LogGOPSim/LogGOPSim
+2405980             29:09               99.7                /workspace/sim/LogGOPSim/LogGOPSim -b /workspace/data/ai/llama/Llama7B_N32_GPU128_PP1_DP128_7B_BS128/Llama7B_N32_GPU128_PP1_DP128_7B_BS128.bin -L 3700 -o 200 -g 5 -G 0.04 -O 0 -S 0 -f /workspace/data/ai/llama/Llama7B_N32_GPU128_PP1_DP128_7B_BS128/Llama7B_N32_GPU128_PP1_DP128_7B_BS128.bin

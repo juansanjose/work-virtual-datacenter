@@ -1,0 +1,58 @@
+Fri Nov  6 11:10:45 AM UTC 2026
+./bin/verify-frr-reference.sh
+== containers ==
+  r1  running
+  r2  running
+== daemons ==
+  PASS  r1 bgpd running
+  PASS  r2 bgpd running
+== data plane (before blaming BGP) ==
+  PASS  r1 eth1 carries the /30
+  PASS  r2 eth1 carries the /30
+  PASS  r1 -> r2 ICMP over the clab link
+== r1 -> r2 ==
+  PASS  r1 session Established
+  PASS  r1 received 10.10.2.0/24 from r2
+== r2 -> r1 ==
+  PASS  r2 session Established
+  PASS  r2 received 10.10.1.0/24 from r1
+== prefix / path counts (from FRR's own summary line) ==
+  r1: Displayed 2 routes and 2 total paths
+  r2: Displayed 2 routes and 2 total paths
+
+RESULT: PASS
+./bin/verify-netlab-sonic-bgp.sh netlab
+== waiting up to 420s for both nodes to be ready ==
+  both nodes ready (probe 1)
+== containers ==
+  s1  running
+  s2  running
+== sshd on the node (netlab bootstraps it into docker-sonic-vs) ==
+  NOTE  s1 has sshd listening: a ssh-based collection path may be possible here,
+        unlike the raw containerlab deploy, where no sshd was present
+  NOTE  s2 has sshd listening: a ssh-based collection path may be possible here,
+        unlike the raw containerlab deploy, where no sshd was present
+== eBGP sessions ==
+  PASS  s1 session to 10.1.0.2 Established
+  PASS  s2 session to 10.1.0.1 Established
+== received RIB (what the fabric actually learned) ==
+  PASS  s1 learned s2's loopback 10.0.0.2/32
+  PASS  s2 learned s1's loopback 10.0.0.1/32
+  s1: Displayed 2 routes and 2 total paths
+  s2: Displayed 2 routes and 2 total paths
+== data plane: peer loopback reachable (this is the datapath proof) ==
+  PASS  s1 can reach 10.0.0.2
+  PASS  s2 can reach 10.0.0.1
+== eBGP policy marker (the trap this project hit twice) ==
+  PASS  s1 has 'no bgp ebgp-requires-policy' in the running config
+  PASS  s2 has 'no bgp ebgp-requires-policy' in the running config
+
+RESULT: PASS
+./bin/verify-vm102.sh
+host MemAvailable: 14.48 GiB (minimum 8 GiB)
+PASS: all three nodes Ready, no node memory pressure
+active
+               total        used        free      shared  buff/cache   available
+Mem:            23Gi       920Mi        21Gi       2.6Mi       1.0Gi        22Gi
+Swap:             0B          0B          0B
+PASS: VM102 running with 24 GiB; host has at least 8 GiB available; guest reachable

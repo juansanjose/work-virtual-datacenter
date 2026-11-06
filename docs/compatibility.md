@@ -10,7 +10,7 @@ Three states, and the difference matters more than any single version:
 - **pinned, not installed**: the version and its source are recorded, nothing here has executed it.
 - **unresolved**: no version is claimed, because inventing one is what the plan was written to stop.
 
-## The components this repo actually runs
+## Components deployed or evaluated here (historical results; see docs/claims-audit.md for current state)
 
 | component | version | source | depends on | state |
 |---|---|---|---|---|
@@ -27,7 +27,7 @@ Three states, and the difference matters more than any single version:
 | KubeVirt | v1.9.1 | upstream release manifests | nested virtualization | tested here (a guest booted) |
 | KubeRay | operator in `default` | upstream release | nothing | tested here (Ray Serve backend) |
 | vLLM | `vllm/vllm-openai`, pinned by manifest digest | Docker Hub | the T4 | tested here (serving, with measured latency) |
-| Temporal | dev server 1.10.0, file-backed SQLite | upstream release | `/srv/vdc` | tested here (durability, restart) |
+| Temporal | CLI 1.10.0 / server 1.32.2, file-backed SQLite | upstream release | `/srv/vdc` | tested here (durability, restart) |
 | NATS | 2.15.2 + CLI 0.5.1, JetStream | upstream releases | `/srv/vdc/nats` | tested here (no-replay proof) |
 | NetBox / Nautobot | NetBox v4.7.4, Nautobot 3.2.8, each pinned by digest | upstream images | Postgres, Redis, `proxmox-nfs` | tested here (both readers, agreement 9/9) |
 | Peering Manager | v1.11.1 | upstream image | Postgres, Redis | tested here (read as authored session data) |
@@ -84,7 +84,7 @@ is possible at all, and it passed on this hardware.
 
 ### Redfish backend
 
-**No maintained Redfish broker works against KubeVirt.** Evaluated: `sushy-tools` 2.2.0 ships only `libvirt`
+**Neither evaluated broker provided a working KubeVirt power-on path at the tested revisions.** This is not a survey of every maintained broker. Evaluated: `sushy-tools` 2.2.0 ships only `libvirt`
 and `fake` drivers, and `ksushy` (inside `kcli`, not on PyPI) speaks Redfish 1.5.0 correctly (basic auth
 401/200, stable Id/UUID, `PowerState`, `ComputerSystem.Reset`) but **returns 204 to a power-on while the guest
 stays Off**: `kcli`'s kubevirt `start()` sets `runStrategy=Always` through `kubectl replace`, hits a
@@ -97,8 +97,8 @@ service in Go over KubeVirt's own API.
 - **DRA is served by the adopted cluster**: `kubectl api-resources` lists `resource.k8s.io/v1`
   (`deviceclasses`, `resourceclaims`, `resourceclaimtemplates`, `resourceslices`). So DRANET and GPU-DRA work
   can target this cluster rather than needing a new one, and that is what retired the separate DRA lab.
-- **The node runtime is not measured here.** Nothing in this repo inspects the CRI or its configuration, so
-  no claim is made about which runtime the cluster uses or its version.
+- **NodeInfo reports containerd 2.3.1 in the original inventory.** That is a reported runtime version,
+  not a CRI configuration inspection. Runtime settings and DRANET compatibility remain unverified.
 - **NRI is not measured here.** The plan lists it; no probe was run and no version is claimed. If a track
   needs it, it starts with a measurement, not a pin.
 
@@ -143,7 +143,7 @@ These have a version and a source on record and have never been executed here:
 | NVCF | ~16 vCPU / 64 GiB staging sizing | RAM, budgeted separately |
 | Hedgehog VLAB | ~19 GiB RAM / 22 vCPU / 240 GB documented | RAM, budgeted separately |
 | Metal3 / Ironic | evaluation candidate | not started; the Redfish gap above is part of the reason |
-| ATLAHS | to be pinned with submodules | not started |
+| ATLAHS | `fb51a99f908e550318056ebb3e084f3d2fff55bd`, 17 direct / 25 recursive submodules | image/components built; quick-test reproduction still pending |
 | kube-ovn | release-1.16 chart + v1.16.15 image | the lab is retired; nothing in this repo claims a kube-ovn deployment |
 
 ## Owned resources that make this a decision and not a list
@@ -159,5 +159,5 @@ it describes is how two components end up fighting over one resource.
   whether that matters, because nothing here needed to.
 - `nfs-subdir-external-provisioner` is not a CSI driver and its `proxmox-nfs` class is a lab convenience, not
   a production storage decision.
-- Two CSI-shaped things exist in this repo and only one is installed: nothing. The `proxmox-nfs` class is a
-  provisioner, and the Lustre CSI was evaluated on a lab k3s rather than installed on the cluster.
+- The adopted cluster uses an NFS provisioner, not CSI. Lustre CSI was evaluated on a separate lab k3s;
+  that k3s is now stopped and disabled, and the driver is not installed on the adopted cluster.

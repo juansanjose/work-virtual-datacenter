@@ -8,6 +8,10 @@ the profiles this host can actually run, plus the evidence that they run.
 
 ## What is here now
 
+**Claim audit, 2026-11-06:** the table mixes implemented features and historical
+acceptance results. A recorded pass is not a current health guarantee. See
+[the audit](docs/claims-audit.md) for live checks, corrected claims and limits.
+
 | Path | What it is | State |
 |---|---|---|
 | `PLAN.md` | consolidated plan (source of truth for scope) | imported 2026-11-04 |
@@ -105,18 +109,17 @@ the profiles this host can actually run, plus the evidence that they run.
 | `docs/fabric-cluster-link.md`, `docs/evidence/vdc-fabric-cluster-link.txt` | every bridge and route, and what the link does not do yet | captured |
 | `recovered/`, `docs/recovery.md` | config read out of the five stopped lab VMs (no VM started) | done |
 | `bin/inspect-stopped-vm-disk.sh` | zfs snapshot + read-only clone inspection helper | done |
-| `bin/lustre-guests-up.sh`, `bin/lustre-server-up.sh`, `bin/lustre-clients-up.sh` | Phase 7: three el9 guests on the pool, a combined MGS/MDS+OSS with the MDT and OST on their own devices, two clients | **up and mounted** |
+| `bin/lustre-guests-up.sh`, `bin/lustre-server-up.sh`, `bin/lustre-clients-up.sh` | Phase 7: three el9 guests on the pool, a combined MGS/MDS+OSS with the MDT and OST on their own devices, two clients | **server + client 131 mounted; client 132 unmounted after CSI teardown** |
 | `bin/rdma-inventory.sh`, `bin/rdma-soft-roce.sh` + `network/rdma/README.md` | Phase 8: the RDMA modules verified per kernel (nothing loaded blindly), the physical path measured (zero endpoints), and verbs traffic between two guests over `rdma_rxe` | **11/11 pass**, emulation only |
 | `docs/evidence/vdc-rdma.txt` | both runs captured, plus what emulation cannot supply (rxe exposes no port counters) | captured |
 | `docs/lustre.md`, `docs/evidence/lustre-cluster.txt` | the platform decision and its consequence, and the two-client proof: both directions, same sha256 on both sides | captured |
 | `bin/lustre-csi-lab-up.sh` / `-down.sh`, `platform/k8s/lustre-csi/` | Phase 7 item 3: the HPE Lustre CSI driver evaluated for static PV/PVC access, every image pinned by digest, on a Kubernetes version inside its matrix | **evaluated, works; not on the adopted cluster, with the reasons recorded; the evaluation cluster is torn down and disabled** |
 | `docs/lustre-csi.md`, `docs/evidence/lustre-csi.txt` | the run, the mount the driver created, and the pod's bytes read back identically from the other client | captured |
 
-Everything else in the plan is planned, not present. The adopted cluster (VMs 100-102) *is* now
+The table is an implementation index, not the whole roadmap; the inference and virtual-bare-metal tracks are also implemented (see `docs/plan-status.md`). The adopted cluster (VMs 100-102) *is* now
 touched, deliberately and only through the Kubernetes API: a node prerequisite installed by a
 DaemonSet, storage on the Proxmox pool, a CPU Slurm NodeSet, and NetBox in a namespace of its own. No
-existing release (GPU Operator, cert-manager, Slinky, Calico) was reconfigured, and VMs 101/102 were
-never stopped or shrunk.
+existing release (GPU Operator, cert-manager, Slinky, Calico) was reconfigured, VM102 was subsequently recovered from a host OOM kill with 24 GiB RAM after the audit refinement, under the owner's explicit recovery request; VM101 was not restarted or resized.
 
 ## Design rules this repo follows
 
@@ -179,7 +182,7 @@ it.
 ## Known blockers
 
 See `docs/inventory.md` for measurement and `docs/decisions.md` for the ruling.
-The current recovery budget is about 12 GiB MemAvailable after restoring VM102 with
-32 GiB RAM. All three adopted nodes are Ready. ATLAHS is capped at 8 GiB and four
+The current recovery budget is about 15 GiB MemAvailable after restoring VM102 with
+24 GiB RAM. All three adopted nodes are Ready. ATLAHS is capped at 8 GiB and four
 CPUs. Larger profiles still need explicit peak-memory budgeting; see
 [VM102 recovery and capacity](docs/vm102-recovery.md).

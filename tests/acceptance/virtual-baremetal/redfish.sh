@@ -32,7 +32,7 @@ vmi_phase() { kubectl -n "$NS" get vmi "$GUEST" -o jsonpath='{.status.phase}' 2>
 trap 'kubectl -n "$NS" patch vm "$GUEST" --type=merge -p "{\"spec\":{\"runStrategy\":\"Manual\"}}" >/dev/null 2>&1' EXIT
 
 printf '\n== 0. the endpoint is up and authenticates ==\n'
-systemctl is-active vdc-redfish.service | grep -q active && pass "vdc-redfish.service is running" \
+systemctl is-active vdc-redfish.service | grep -qx active && pass "vdc-redfish.service is running" \
   || { fail "vdc-redfish.service is not running"; exit 1; }
 c=$(curl -s -o /dev/null -w '%{http_code}' "$URL/Systems/$GUEST")
 [ "$c" = "401" ] && pass "without credentials: 401" || fail "without credentials: $c, want 401"
@@ -78,7 +78,7 @@ printf '\n== 4. actions this adapter does not implement say so ==\n'
 printf '\n== 5. identity survives a restart of the adapter ==\n'
 systemctl restart vdc-redfish.service
 sleep 4
-systemctl is-active vdc-redfish.service | grep -q active || fail "the adapter did not come back"
+systemctl is-active vdc-redfish.service | grep -qx active || fail "the adapter did not come back"
 after_uuid=$(uuid)
 [ "$after_uuid" = "$before_uuid" ] && pass "the UUID is unchanged after a restart ($after_uuid)" \
   || fail "the UUID changed across a restart: $before_uuid -> $after_uuid"

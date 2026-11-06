@@ -123,19 +123,33 @@ while IFS=$'\t' read -r id name _ _ vol size _ _; do
 done < /tmp/retire-rows.txt
 
 printf '\n== 7. no VM on this host is unclassified ==\n'
-# 100-102 are the adopted cluster and are deliberately not retirement candidates; anything else that
-# is not in the inventory is the thing this check exists to notice.
+# Active experiment VMs are inventoried separately; they are not retirement candidates.
+python3 - <<'PYACTIVE' > /tmp/retire-active-rows.txt
+import yaml
+inv = yaml.safe_load(open("inventory/lab.yaml"))
+for vm in inv["vms"].get("lab_active", []):
+    print(f"{vm['id']}\t{vm['name']}")
+PYACTIVE
+while IFS=$'\t' read -r id name; do
+  actual=$(qm config "$id" 2>/dev/null | sed -n 's/^name: //p')
+  if [ "$actual" = "$name" ]; then
+    pass "$id $name is classified as an active experiment, not a retirement candidate"
+  else
+    fail "$id active experiment identity differs: expected $name, got $actual"
+  fi
+done < /tmp/retire-active-rows.txt
 unclassified=0
 while read -r id; do
   case "$id" in 100|101|102) continue ;; esac
+  if cut -f1 /tmp/retire-active-rows.txt | grep -qx "$id"; then continue; fi
   if ! awk -F'\t' '{print $1}' /tmp/retire-rows.txt | grep -qx "$id"; then
     fail "VM $id is on the host and in no disposition: $(qm config "$id" 2>/dev/null | grep -m1 '^name:' | cut -d' ' -f2-)"
     unclassified=$((unclassified + 1))
   fi
 done < /tmp/vm-ids.txt
-[ "$unclassified" -eq 0 ] && pass "every VM is either the adopted cluster or an inventoried asset"
+[ "$unclassified" -eq 0 ] && pass "every VM is adopted, an active experiment, or an inventoried retirement asset"
 
-printf '\n== 8. the adopted cluster is untouched by any of this ==\n'
+printf '\n== 8. adopted cluster VMs are running and are not retirement candidates ==\n'
 for id in 100 101 102; do
   st=$(qm status "$id" 2>/dev/null | awk '{print $2}')
   if [ "$st" = "running" ]; then

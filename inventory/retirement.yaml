@@ -5,7 +5,8 @@
 # offline VM is not evidence that its disks, snapshots or kubeconfigs are disposable.
 #
 # Inventory method: `qm config` and `qm listsnapshot` on servidor (read-only). All seven VMs are
-# stopped; none has a snapshot beyond "current"; every disk is a thin volume on the `lab-ssd` pool.
+# stopped; Proxmox has no VM-level snapshots beyond "current"; every disk is a thin volume on
+# lab-ssd. Separate ZFS @retire-20261104 snapshots exist and are verified by the audit.
 # Owners: the labs were built by this project (kube-ovn lab and DRA/KubeVirt lab); no external owner.
 #
 # Dispositions used: adopt | migrate | repurpose | archive | delete-after-validation.

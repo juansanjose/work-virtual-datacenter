@@ -50,6 +50,16 @@ func LoadManifest(path string) (Manifest, error) {
 	if m.Fabric == "" || m.Revision == "" || len(m.Artifacts) == 0 {
 		return Manifest{}, fmt.Errorf("manifest %s is missing fabric, revision or artifacts", path)
 	}
+	seen := map[string]bool{}
+	for _, a := range m.Artifacts {
+		if a.Device == "" || a.Path == "" || seen[a.Device] {
+			return Manifest{}, fmt.Errorf("manifest %s has an empty device/path or duplicate device %q", path, a.Device)
+		}
+		if sum, err := hex.DecodeString(a.SHA256); err != nil || len(sum) != sha256.Size {
+			return Manifest{}, fmt.Errorf("manifest %s has an invalid SHA256 for %s", path, a.Device)
+		}
+		seen[a.Device] = true
+	}
 	return m, nil
 }
 

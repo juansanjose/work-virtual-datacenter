@@ -18,6 +18,8 @@
 #     checked rather than assumed: it changes which version of vllm, astra-sim or lammps is in play.
 set -uo pipefail
 
+# Bound both build and simulation containers; see docs/vm102-recovery.md.
+
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 ATLAHS_PIN=fb51a99f908e550318056ebb3e084f3d2fff55bd
 CLONE=/srv/vdc/vendor/atlahs
@@ -46,14 +48,17 @@ if [ "$head" = "$ATLAHS_PIN" ]; then
 else
   fail "atlahs is at ${head:0:12}, not the pinned ${ATLAHS_PIN:0:12}: this run would not be about the pinned revision"
 fi
-off=$(git -C "$CLONE" submodule status --recursive 2>/dev/null | grep -c '^+')
+submodules=$(git -C "$CLONE" submodule status --recursive) || exit 1
+off=$(printf '%s\n' "$submodules" | grep -cE '^[+U-]')
 if [ "${off:-0}" -eq 0 ]; then
   pass "all submodules are at the revisions the superproject records"
 else
-  fail "$off submodule(s) are off their recorded commits (the leading + in git submodule status)"
-  git -C "$CLONE" submodule status --recursive 2>/dev/null | grep '^+' | head -5 | sed 's/^/          /'
+  fail "$off submodule(s) are uninitialized, conflicted or off their recorded commits"
+  printf '%s\n' "$submodules" | grep -E '^[+U-]' | head -5 | sed 's/^/          /'
 fi
 say "submodules: $(git -C "$CLONE" submodule status 2>/dev/null | wc -l) recorded"
+
+[ "$FAIL" -eq 0 ] || exit 1
 
 echo "== 2. the container image, from the repository's own Dockerfile =="
 img=$(docker image inspect "$IMAGE" --format '{{.Id}}' 2>/dev/null)
@@ -86,6 +91,8 @@ else
   tail -10 /srv/vdc/atlahs-build-components.log | sed 's/^/          /'
 fi
 
+[ "$FAIL" -eq 0 ] || exit 1
+
 echo "== 4. the quick test: upstream traces, converted to GOAL, simulated =="
 if ( cd "$CLONE" && docker run --memory 8g --memory-swap 8g --cpus 4 --user "$(id -u):$(id -g)" -v "$PWD":/workspace "$IMAGE" run -q ) \
      > /srv/vdc/atlahs-quick-test.log 2>&1; then
@@ -114,15 +121,12 @@ for spec in "LogGOPSim:/sim/LogGOPSim/LogGOPSim" "htsim:/sim/htsim"; do
   fi
 done
 say "raw traces to GOAL to binary is the conversion chain; the binarised form is what the simulators read"
-bins=$(find "$CLONE/data" -name '*.bin' -newermt '-4 hours' 2>/dev/null | wc -l)
-[ "${bins:-0}" -ge 1 ] && pass "txt2bin produced $bins binary workload(s) for the simulators" || fail "no binarised workloads were produced"
-goals=$(find "$CLONE" -name '*.goal' -newermt '-2 hours' 2>/dev/null | wc -l)
-if [ "${goals:-0}" -ge 1 ]; then
-  pass "GOAL workloads were produced ($goals file(s) written in the last two hours)"
-  find "$CLONE" -name '*.goal' -newermt '-2 hours' 2>/dev/null | head -3 | sed 's/^/          /'
-else
-  fail "no GOAL files were produced, so nothing was converted"
-fi
+# Upstream reuses existing conversions. Age is not evidence of conversion or correctness.
+# Require nonempty artifacts and executed backends; do not claim a fresh conversion on a cached run.
+bins=$(find "$CLONE/data" -type f -name '*.bin' -size +0c 2>/dev/null | wc -l)
+[ "${bins:-0}" -ge 1 ] && pass "$bins nonempty binary workload(s) available (may be cached)" || fail "no binary workloads available"
+goals=$(find "$CLONE/data" -type f -name '*.goal' -size +0c 2>/dev/null | wc -l)
+[ "${goals:-0}" -ge 1 ] && pass "$goals nonempty GOAL workload(s) available (may be cached)" || fail "no GOAL workloads available"
 for f in "$CLONE/sim/LogGOPSim" "$CLONE/sim/htsim-backend"; do
   [ -e "$f" ] && pass "the backend is vendored in-tree: ${f#"$CLONE"/}" || fail "missing: ${f#"$CLONE"/}"
 done

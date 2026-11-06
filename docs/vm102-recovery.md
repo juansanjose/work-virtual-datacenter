@@ -1,5 +1,11 @@
 # VM102 recovery, 2026-11-06
 
+**Audit refinement:** the initial recovery below used 32 GiB. As the bounded simulator grew,
+host headroom fell to 7.5 GiB. VM102 was gracefully shut down and restarted with **24 GiB**
+(`qm set 102 --memory 24576`). Current running VM ceilings total **92 GiB**, leaving about
+33 GiB for the host and containers. The reserve check still requires 8 GiB available.
+See `docs/claims-audit.md` and its final evidence; the sections below retain the initial incident history.
+
 VM102 (k8s-w2) was killed by the **host** OOM killer on November 5 at 05:49:37 UTC.
 The kernel records `global_oom`, `/qemu.slice/102.scope`, and a KVM victim with about
 48 GiB anonymous RSS. The October 30 journal also records an OOM kill of this VM.
@@ -35,7 +41,7 @@ containers, ZFS and transient work. The live MemAvailable snapshot after recover
 was roughly 12 GiB; it is not guaranteed free capacity.
 
 Run `bin/verify-vm102.sh` on servidor before adding workloads and after a recovery.
-It requires VM102 running with 32 GiB, at least 8 GiB host MemAvailable, all three
+It requires VM102 running with 24 GiB, at least 8 GiB host MemAvailable, all three
 nodes Ready without MemoryPressure, and an active guest kubelet. Inspect pod readiness
 separately: Running phase alone does not prove an application healthy. Captured output
 is in `docs/evidence/vm102-recovery.txt`.

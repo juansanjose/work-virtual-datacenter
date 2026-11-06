@@ -26,21 +26,20 @@ vtysh() { docker exec "${PREFIX}-$1" vtysh -c "$2" 2>/dev/null; }
 check() { if grep -q -- "$3" <<<"$2"; then echo "  PASS  $1"; else echo "  FAIL  $1 (missing: $3)"; fail=1; fi }
 
 echo "== waiting up to ${WAIT}s for both nodes to be ready =="
+ready=0
 for i in $(seq 1 "$((WAIT / 15))"); do
   ok=0
   for n in s1 s2; do
     v=$(docker exec "${PREFIX}-${n}" vtysh -c 'show version' 2>/dev/null | head -1)
-    # Readiness is "the daemon that carries BGP is running", not a raw process count. This image
-    # reports 23 RUNNING + 4 EXITED + 7 STOPPED; an earlier version of this script required 25
-    # RUNNING, so the gate could never pass and the drill waited its full timeout while BGP was
-    # already Established. Count bgpd specifically, and keep a loose sanity floor.
-    bgpd=$(docker exec "${PREFIX}-${n}" supervisorctl status bgpd 2>/dev/null)
-    r=$(docker exec "${PREFIX}-${n}" supervisorctl status 2>/dev/null | grep -c RUNNING)
-    grep -q FRR <<<"$v" && grep -q RUNNING <<<"$bgpd" && [ "${r:-0}" -ge 20 ] && ok=$((ok + 1))
+    # FRR may be started by watchfrr while supervisor reports its bgpd entry STOPPED.
+    # Inspect the actual process and working CLI, not supervisor's separate process model.
+    grep -q FRR <<<"$v" && docker exec "${PREFIX}-${n}" pgrep -x bgpd >/dev/null 2>&1 && ok=$((ok + 1))
   done
-  if [ "$ok" -eq 2 ]; then echo "  both nodes ready after ~$((i * 15))s"; break; fi
+  if [ "$ok" -eq 2 ]; then ready=1; echo "  both nodes ready (probe $i)"; break; fi
   sleep 15
 done
+
+[ "$ready" -eq 1 ] || { echo "  FAIL  readiness deadline exceeded"; fail=1; }
 
 echo "== containers =="
 for n in s1 s2; do
