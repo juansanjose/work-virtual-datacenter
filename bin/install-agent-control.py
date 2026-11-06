@@ -9,7 +9,7 @@ import grp
 import json
 import os
 from pathlib import Path
-import pwd
+import pwd as user_accounts
 import secrets
 import shutil
 import subprocess
@@ -31,10 +31,10 @@ def main():
         raise SystemExit('run as root on r640')
     source = Path(__file__).resolve().parent.parent
     try:
-        account = pwd.getpwnam('vdc-agents')
+        account = user_accounts.getpwnam('vdc-agents')
     except KeyError:
         run('useradd', '--system', '--home-dir', '/srv/vdc/agents', '--shell', '/usr/sbin/nologin', 'vdc-agents')
-        account = pwd.getpwnam('vdc-agents')
+        account = user_accounts.getpwnam('vdc-agents')
     group = grp.getgrnam('vdc-agents').gr_gid
     state = Path('/srv/vdc/agents')
     state.mkdir(mode=0o700, parents=True, exist_ok=True)

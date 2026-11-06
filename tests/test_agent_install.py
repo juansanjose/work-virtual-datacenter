@@ -54,7 +54,7 @@ class InstallationTest(unittest.TestCase):
                  patch.object(install.os, 'chown'), \
                  patch.object(install.os, 'replace', side_effect=staged_replace), \
                  patch.object(install.shutil, 'copy2', side_effect=staged_copy), \
-                 patch.object(install.pwd, 'getpwnam', return_value=account), \
+                 patch.object(install.user_accounts, 'getpwnam', return_value=account), \
                  patch.object(install.grp, 'getgrnam', return_value=group), \
                  patch.object(install, 'run', side_effect=lambda *args: commands.append(args)), \
                  patch.object(install.urllib.request, 'urlopen', side_effect=healthy), \

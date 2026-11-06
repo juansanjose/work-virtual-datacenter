@@ -14,6 +14,38 @@ type ReviewThread struct {
 	SessionID string `json:"session_id"`
 }
 
+func (s *Store) reviewThread(task string) (ReviewThread, error) {
+	var thread ReviewThread
+	if err := s.Get("review_threads", task, &thread); err == nil {
+		return thread, nil
+	} else if err != ErrNotFound {
+		return thread, err
+	}
+	// Upgrade existing PRs by retaining their latest actual native thread.
+	rows, err := s.List("agents")
+	if err != nil {
+		return thread, err
+	}
+	var latest Agent
+	for _, row := range rows {
+		var a Agent
+		if err = json.Unmarshal(row, &a); err != nil {
+			return thread, err
+		}
+		if a.RootTask == task && a.Runtime == "codex" && a.Team == "supervisor" && a.SessionID != "" && (latest.SessionID == "" || a.Heartbeat.After(latest.Heartbeat)) {
+			latest = a
+		}
+	}
+	if latest.SessionID == "" {
+		return thread, ErrNotFound
+	}
+	thread = ReviewThread{TaskID: task, SessionID: latest.SessionID}
+	if err = s.bindReviewThread(task, thread.SessionID); err != nil {
+		return thread, err
+	}
+	return thread, nil
+}
+
 func (s *Store) bindReviewThread(task, session string) error {
 	tx, err := s.db.Begin()
 	if err != nil {
