@@ -560,6 +560,11 @@ func (a *API) metrics(w http.ResponseWriter) {
 		}
 		counts := map[string]int{}
 		failedChecks := map[string]int{}
+		if kind == "prs" {
+			for _, team := range append(append([]string{}, Teams...), "supervisor", "coordinator", "other") {
+				failedChecks[team] = 0
+			}
+		}
 		for _, row := range rows {
 			team, _ := row["team"].(string)
 			if !ValidTeam(team) {
