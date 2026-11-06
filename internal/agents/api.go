@@ -559,6 +559,7 @@ func (a *API) metrics(w http.ResponseWriter) {
 			return
 		}
 		counts := map[string]int{}
+		failedChecks := map[string]int{}
 		for _, row := range rows {
 			team, _ := row["team"].(string)
 			if !ValidTeam(team) {
@@ -567,6 +568,9 @@ func (a *API) metrics(w http.ResponseWriter) {
 			status, _ := row["status"].(string)
 			if kind == "prs" {
 				status, _ = row["state"].(string)
+				if (status == "open" || status == "draft") && row["checks"] == "failed" {
+					failedChecks[team]++
+				}
 			}
 			if row["stale"] == true {
 				status = "stale"
@@ -581,6 +585,9 @@ func (a *API) metrics(w http.ResponseWriter) {
 		for key, n := range counts {
 			p := strings.Split(key, "\x00")
 			fmt.Fprintf(w, "vdc_agents_%s{team=%q,state=%q} %d\n", kind, p[0], p[1], n)
+		}
+		for team, n := range failedChecks {
+			fmt.Fprintf(w, "vdc_agents_pr_failed_checks{team=%q} %d\n", team, n)
 		}
 	}
 	b, err := a.Store.Budget(a.now().Format("2006-01-02"))
