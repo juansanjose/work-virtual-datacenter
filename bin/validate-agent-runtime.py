@@ -18,14 +18,14 @@ MODELS = ('deepseek/deepseek-v4.1-flash-1017', 'qwen/qwen3.8-flash')
 TEAMS = ('virtualization', 'compute', 'kubernetes', 'slurm', 'networking', 'baremetal', 'monitoring', 'go')
 
 
-def atomic_json(path, value):
+def atomic_json(path, value, mode=None):
     path = Path(path)
     prior = path.stat() if path.exists() else None
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(mode='w', dir=path.parent, delete=False) as stream:
         temporary = Path(stream.name)
         try:
-            os.fchmod(stream.fileno(), stat.S_IMODE(prior.st_mode) if prior else 0o600)
+            os.fchmod(stream.fileno(), mode if mode is not None else (stat.S_IMODE(prior.st_mode) if prior else 0o600))
             if prior and os.geteuid() == 0:
                 os.fchown(stream.fileno(), prior.st_uid, prior.st_gid)
             json.dump(value, stream, indent=2, allow_nan=False)
@@ -101,7 +101,7 @@ def refresh(config_path, gate_path, models, root_home, now):
     # A concurrent revocation remains authoritative even after this metadata write.
     current_gate = json.loads(gate_path.read_text())
     approved_gate(config, current_gate)
-    atomic_json(gate_path.with_name('runtime-metadata.json'), dict(model=MODELS[0], image=config['image'], validated_at=now.isoformat()))
+    atomic_json(gate_path.with_name('runtime-metadata.json'), dict(model=MODELS[0], image=config['image'], validated_at=now.isoformat()), mode=0o644)
 
 
 def main():
@@ -124,7 +124,7 @@ def main():
         try:
             gate = json.loads(Path(args.gate).read_text())
             if gate.get('enabled'):
-                atomic_json(Path(args.gate).with_name('runtime-metadata.json'), dict(error=type(error).__name__))
+                atomic_json(Path(args.gate).with_name('runtime-metadata.json'), dict(error=type(error).__name__), mode=0o644)
         except (OSError, ValueError):
             pass
         raise SystemExit('Runtime metadata validation failed (' + type(error).__name__ + '); new dispatch stays gated until recovery.')
