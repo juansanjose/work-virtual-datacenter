@@ -4,8 +4,15 @@ This file replaces re-reading `PLAN.md` on every turn. Take the top item under *
 gated, do it end to end, then move its row up. `PLAN.md` stays the scope of record; this is the digest
 of where the work actually stands.
 
-Last updated: 2026-11-04. Nothing here is a claim without a `bin/` script and a `docs/evidence/` file
+Last updated: 2026-11-06. Nothing here is a claim without a `bin/` script and a `docs/evidence/` file
 behind it.
+
+## Current recovery and capacity
+
+VM102 recovered from host OOM with 32 GiB (previously 48); all nodes Ready.
+Host MemAvailable is about 12 GiB, and ATLAHS is capped at 8 GiB / 4 CPUs.
+The older capacity figures below are historical, not a current admission budget.
+See [the recovery record](vm102-recovery.md) and `bin/verify-vm102.sh`.
 
 ## Done and verified
 

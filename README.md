@@ -179,7 +179,7 @@ it.
 ## Known blockers
 
 See `docs/inventory.md` for measurement and `docs/decisions.md` for the ruling.
-The short version: this host has ~9-10 GiB RAM available while the pre-existing
-cluster (VMs 101/102) holds 96 GiB, so a lab cluster and that cluster cannot run
-at full size simultaneously. Hedgehog's documented VLAB mesh alone asks for
-~19 GiB. Capacity decisions come before component installs.
+The current recovery budget is about 12 GiB MemAvailable after restoring VM102 with
+32 GiB RAM. All three adopted nodes are Ready. ATLAHS is capped at 8 GiB and four
+CPUs. Larger profiles still need explicit peak-memory budgeting; see
+[VM102 recovery and capacity](docs/vm102-recovery.md).

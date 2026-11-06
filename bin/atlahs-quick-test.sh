@@ -78,7 +78,7 @@ fi
 echo "== 3. the components the documented flow builds =="
 # `build -r` compiles what is needed to reproduce the paper's results. The container is run as the calling
 # user and the repository is mounted at /workspace, exactly as the README documents.
-if ( cd "$CLONE" && docker run --user "$(id -u):$(id -g)" -v "$PWD":/workspace "$IMAGE" build -r ) \
+if ( cd "$CLONE" && docker run --memory 8g --memory-swap 8g --cpus 4 --user "$(id -u):$(id -g)" -v "$PWD":/workspace "$IMAGE" build -r ) \
      > /srv/vdc/atlahs-build-components.log 2>&1; then
   pass "atlahs build -r completed"
 else
@@ -87,7 +87,7 @@ else
 fi
 
 echo "== 4. the quick test: upstream traces, converted to GOAL, simulated =="
-if ( cd "$CLONE" && docker run --user "$(id -u):$(id -g)" -v "$PWD":/workspace "$IMAGE" run -q ) \
+if ( cd "$CLONE" && docker run --memory 8g --memory-swap 8g --cpus 4 --user "$(id -u):$(id -g)" -v "$PWD":/workspace "$IMAGE" run -q ) \
      > /srv/vdc/atlahs-quick-test.log 2>&1; then
   pass "atlahs run -q completed"
 else

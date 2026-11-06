@@ -1,5 +1,6 @@
 # Machine-readable inventory for the virtual datacenter.
-# Measured on servidor, 2026-11-04. Anything not measured is marked todo.
+# Baseline measured 2026-11-04; VM102 sizing/node health refreshed 2026-11-06.
+# Other sections remain historical; see docs/vm102-recovery.md.
 # Proxmox VMs and (future) KubeVirt guests are different layers and are kept in
 # separate sections on purpose.
 
@@ -11,7 +12,7 @@ host:
   kernel: "7.0.12-1-pve"
   cpus: 56
   ram_gib_total: 125
-  ram_gib_available: "8.5-10"
+  ram_gib_available: "~12 (2026-11-06 recovery snapshot)"
   bridge: vmbr0
   networks:
     vmbr0: { bridge_port: nic0, mac: "e4:43:4b:fb:65:e4", state: up }
@@ -40,8 +41,8 @@ address_plan:
 vms:
   adopted_cluster:
     - { id: 100, name: k8s-cp1, state: running, ram_mb: 12288, cores: 4, disk_gb: 120, ip: 192.168.1.60, role: control-plane, rule: "do not modify, restart or reinstall" }
-    - { id: 101, name: k8s-w1,  state: running, ram_mb: 49152, cores: 12, disk_gb: 550, ip: 192.168.1.61, hostpci: ["0000:3b:00.0"], health: "NotReady", rule: "same, plus the T4 inside it" }
-    - { id: 102, name: k8s-w2,  state: running, ram_mb: 49152, cores: 12, disk_gb: 550, ip: 192.168.1.62, hostpci: ["0000:5e:00.0"], role: "only mlx5 owner", rule: "same" }
+    - { id: 101, name: k8s-w1,  state: running, ram_mb: 49152, cores: 12, disk_gb: 550, ip: 192.168.1.61, hostpci: ["0000:3b:00.0"], health: "Ready (2026-11-06)", rule: "same, plus the T4 inside it" }
+    - { id: 102, name: k8s-w2,  state: running, ram_mb: 32768, cores: 12, disk_gb: 550, ip: 192.168.1.62, hostpci: ["0000:5e:00.0"], role: "only mlx5 owner", rule: "same" }
   lab_stopped:
     - { id: 110, name: kovn-cp1, state: stopped, ram_mb: 8192, ip: 192.168.1.110, source: kube-ovn lab }
     - { id: 111, name: kovn-w1,  state: stopped, ram_mb: 8192, ip: 192.168.1.111, source: kube-ovn lab }
@@ -56,7 +57,7 @@ clusters:
     kubeconfig: /root/kube/existing-cluster.conf
     kubernetes: { control_plane: "v1.36.5", workers: "v1.36.2" }
     cni: calico
-    storageclass: none
+    storageclass: proxmox-nfs
     dra_api: "resource.k8s.io/v1 (1.36)"
     releases:
       cert-manager: v1.21.3

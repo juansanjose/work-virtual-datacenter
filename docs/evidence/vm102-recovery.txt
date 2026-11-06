@@ -1,0 +1,20 @@
+Fri Nov  6 10:51:24 AM UTC 2026
+PASS: all three nodes Ready, no node memory pressure
+active
+               total        used        free      shared  buff/cache   available
+Mem:            31Gi       1.2Gi        29Gi       2.7Mi       1.2Gi        30Gi
+Swap:             0B          0B          0B
+PASS: VM102 running with 32 GiB; host has at least 8 GiB available; guest reachable
+NAMESPACE      NAME                                                          READY   STATUS      RESTARTS        AGE    IP              NODE     NOMINATED NODE   READINESS GATES
+default        node-debugger-k8s-w2-z7d2k                                    0/1     Completed   0               46h    192.168.1.62    k8s-w2   <none>           <none>
+gpu-operator   gpu-operator-1782691915-node-feature-discovery-worker-ppgcr   1/1     Running     10 (112s ago)   130d   10.233.110.8    k8s-w2   <none>           <none>
+kube-system    calico-node-x7bsj                                             1/1     Running     5 (112s ago)    130d   192.168.1.62    k8s-w2   <none>           <none>
+kube-system    kube-proxy-drh66                                              1/1     Running     5 (112s ago)    130d   192.168.1.62    k8s-w2   <none>           <none>
+kube-system    nginx-proxy-k8s-w2                                            1/1     Running     5 (112s ago)    130d   192.168.1.62    k8s-w2   <none>           <none>
+kube-system    nodelocaldns-vjx8w                                            1/1     Running     5 (112s ago)    130d   192.168.1.62    k8s-w2   <none>           <none>
+kubevirt       virt-handler-lbkxr                                            1/1     Running     1 (112s ago)    36h    10.233.110.5    k8s-w2   <none>           <none>
+node-prep      nfs-client-prep-lq27r                                         1/1     Running     1 (112s ago)    46h    192.168.1.62    k8s-w2   <none>           <none>
+slurm          cpu-workers-1                                                 2/2     Running     0               84s    10.233.110.12   k8s-w2   <none>           <none>
+               total        used        free      shared  buff/cache   available
+Mem:           125Gi       113Gi        11Gi       130Mi       2.9Gi        12Gi
+Swap:             0B          0B          0B

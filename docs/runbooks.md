@@ -267,3 +267,9 @@ agent, and `qm terminal` needs a TTY, so ssh is the practical path.
   `network/ansible/render.py`, and device I/O is still the Go driver. No Batfish pre-change
   analysis and no pyATS parser checks either. See `docs/rendering.md` for the full list of
   limits rather than assuming a component exists because it is in the plan.
+
+## VM102 host OOM recovery
+
+See [the recovery record](vm102-recovery.md). On servidor, run `bin/verify-vm102.sh` for
+read-only checks of VM sizing, host headroom, all three nodes and guest kubelet health.
+A failed check is a reason to investigate, not to restart the VM automatically.

@@ -1,5 +1,10 @@
 # Verified inventory (Phase 0)
 
+**2026-11-06 recovery update:** VM102 recovered after a host OOM kill, now with
+32 GiB RAM. All three nodes are Ready. Host MemAvailable is about 12 GiB.
+The tables below retain the original Phase 0 measurements; see
+[the current recovery record](vm102-recovery.md) and its captured evidence.
+
 All values measured read-only on `servidor` (the Proxmox host itself, which is
 also where this agent runs) on 2026-11-04. Nothing here is copied from the plan's
 "reported state" column: where the plan and the measurement disagree, the
