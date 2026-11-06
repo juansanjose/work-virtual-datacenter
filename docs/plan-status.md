@@ -53,7 +53,7 @@ Re-read against PLAN.md's phase list, because an earlier version of this section
 was wrong: phases 6, 8, 8C and parts of 10 are neither done nor gated on capacity. They are:
 
 1. **Phase 6, ATLAHS.** The source and submodules are pinned and the adapted image/component build passed;
-   the first quick test was interrupted and the bounded rerun is still pending. Finish reproducing the
+   the first quick test was interrupted and the bounded rerun failed at the 8 GiB cap (upstream returned zero; the wrapper now rejects Docker OOM state). Finish reproducing the
    quick test with supplied traces, then add `simulation/atlahs/` with a container build, a
    Kubernetes Job manifest and recorded provenance (source revision, trace provenance, backend, topology,
    parameters, results). No GPU is needed: it is a simulator. Verify backend support (LogGOPSim, HTSim) at the

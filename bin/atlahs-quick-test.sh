@@ -94,9 +94,16 @@ fi
 [ "$FAIL" -eq 0 ] || exit 1
 
 echo "== 4. the quick test: upstream traces, converted to GOAL, simulated =="
-if ( cd "$CLONE" && docker run --memory 8g --memory-swap 8g --cpus 4 --user "$(id -u):$(id -g)" -v "$PWD":/workspace "$IMAGE" run -q ) \
+run_dir=$(mktemp -d)
+trap 'rm -rf "$run_dir"' EXIT
+if ( cd "$CLONE" && docker run --memory 8g --memory-swap 8g --cpus 4 --user "$(id -u):$(id -g)" -v "$PWD":/workspace  --cidfile "$run_dir/cid" "$IMAGE" run -q ) \
      > /srv/vdc/atlahs-quick-test.log 2>&1; then
-  pass "atlahs run -q completed"
+  # Upstream can exit zero after a simulator is OOM-killed. Docker's state is authoritative.
+  if [ -s "$run_dir/cid" ] && [ "$(docker inspect --format '{{.State.OOMKilled}}' "$(cat "$run_dir/cid")")" = false ]; then
+    pass "atlahs run -q exited zero without a container OOM kill"
+  else
+    fail "quick test was OOM-killed or its container state could not be verified"
+  fi
 else
   fail "atlahs run -q failed; last lines:"
   tail -12 /srv/vdc/atlahs-quick-test.log | sed 's/^/          /'

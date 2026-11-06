@@ -181,7 +181,7 @@ to_verify:
   nico: "simulation-only site (Machine-a-Tron) first, guest-backed site second"
   brave: ""
   metal3_ironic: "evaluation candidate for Kubernetes-native provisioning"
-  atlahs: "pinned fb51a99f908e550318056ebb3e084f3d2fff55bd; complete bounded quick test and capture verdict"
+  atlahs: "pinned fb51a99f908e550318056ebb3e084f3d2fff55bd; 8 GiB quick test OOM-killed despite upstream exit zero; reproduction pending"
   fake_gpu_operator: "run-ai/fake-gpu-operator, simulation profile only"
   dynamo: "reviewed v1.6.0 matrix lists Ampere/Ada/Hopper/Blackwell, not Turing: experimental T4 only"
   aicr: ""

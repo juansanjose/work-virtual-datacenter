@@ -10,7 +10,7 @@ PIN = "fb51a99f908e550318056ebb3e084f3d2fff55bd"
 
 
 class AtlahsChecks(unittest.TestCase):
-    def run_check(self, revision=PIN, submodule=" abc123 sim/backend"):
+    def run_check(self, revision=PIN, submodule=" abc123 sim/backend", oom=False):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             clone = root / "clone"
@@ -30,7 +30,9 @@ class AtlahsChecks(unittest.TestCase):
 echo "$*" >> "{calls}"
 case "$1" in
 image) echo sha256:test;;
-run) echo 'Running command: /sim/LogGOPSim/LogGOPSim'; echo 'Running command: /sim/htsim-backend/htsim';;
+inspect) echo {str(oom).lower()};;
+run) previous=''; for arg in "$@"; do [ "$previous" = --cidfile ] && echo test-cid > "$arg"; previous="$arg"; done
+ echo 'Running command: /sim/LogGOPSim/LogGOPSim'; echo 'Running command: /sim/htsim-backend/htsim';;
 esac
 ''')
             git.chmod(0o755)
@@ -58,6 +60,11 @@ esac
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("may be cached", result.stdout)
         self.assertIn("--memory 8g --memory-swap 8g --cpus 4", calls)
+
+    def test_zero_exit_after_oom_is_not_a_pass(self):
+        result, _ = self.run_check(oom=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("OOM-killed", result.stdout)
 
 
 if __name__ == "__main__":

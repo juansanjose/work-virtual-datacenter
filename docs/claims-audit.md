@@ -55,8 +55,13 @@ its inventory data hash agrees. This advisory is not a config drift and does not
 
 Lustre's server has MDT/OST mounts and client 131 mounts `/mnt/lustre`. Client 132 is unmounted after
 CSI teardown; its k3s is inactive and disabled. The CSI evaluation was completed historically, not left running.
-ATLAHS has 17 direct / 25 recursive submodule entries and its bounded LogGOPSim process is still running;
-no complete quick-test verdict is claimed. These observations are captured in `docs/evidence/claims-audit-lustre.txt`.
+ATLAHS has 17 direct / 25 recursive submodule entries. It was running during the Lustre probe,
+then Docker reported a container OOM kill at its 8 GiB cap despite upstream returning zero.
+The attempt also hit a shell parse error after its executing script was overwritten during this audit;
+the current script passes syntax/regression checks. This attempt is failed, not reproduced.
+The wrapper now checks Docker's OOM state before accepting a zero exit. Do not overwrite executing
+long-running scripts; use a separate checkout for future changes. Raw outcome and final headroom are in
+`docs/evidence/claims-audit-atlahs-failure.txt`; no simulator rerun was started.
 
 `mlx5-sriov-vfs.service` still fails: it targets the host T4 PCI address rather than the passed-through
 ConnectX-5. This audit did not change NIC ownership or enable SR-IOV. See `docs/vm102-recovery.md`.

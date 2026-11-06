@@ -94,3 +94,12 @@ The lesson generalises: a long run whose only record is a live pipe has no recor
   says to start.
 - No comparison between simulated and measured behaviour: the plan requires equivalent, supported scenarios
   before that comparison means anything.
+
+## Audit outcome, 2026-11-06
+
+The bounded rerun was OOM-killed at 8 GiB, although upstream returned exit code zero.
+Its executing shell script was also overwritten during this audit, producing a later parse error;
+this is not a completed reproduction. The current script passes syntax checks and now verifies
+Docker's OOM flag as well as exit status. The mock regression includes a zero-exit OOM case.
+Do not modify the executing script during a long run; make changes in a separate checkout.
+No new simulation was started. See `docs/evidence/claims-audit-atlahs-failure.txt`.

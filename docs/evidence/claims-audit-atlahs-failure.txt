@@ -1,0 +1,20 @@
+Fri Nov  6 11:15:28 AM UTC 2026
+exit: 2
+finished: 2026-11-06 11:12:17 UTC
+  PASS  atlahs is at the pinned commit fb51a99f908e
+  PASS  all submodules are at the revisions the superproject records
+  PASS  image atlahs is present (sha256:9bbe9cec116f)
+  PASS  atlahs build -r completed
+  PASS  atlahs run -q completed
+status=exited oom_killed=true exit=0
+== 2. the container image, from the repository's own Dockerfile ==
+  PASS  image atlahs is present (sha256:9bbe9cec116f)
+== 3. the components the documented flow builds ==
+  PASS  atlahs build -r completed
+== 4. the quick test: upstream traces, converted to GOAL, simulated ==
+  PASS  atlahs run -q completed
+bin/atlahs-quick-test.sh: line 114: syntax error near unexpected token `('
+bin/atlahs-quick-test.sh: line 114: `    pass "$name was executed ($ran invocation(s) of its binary at the pinned revision)"'
+               total        used        free      shared  buff/cache   available
+Mem:           125Gi       104Gi        20Gi       131Mi       2.0Gi        21Gi
+Swap:             0B          0B          0B
