@@ -85,6 +85,8 @@ func run(args []string) int {
 		return exitError
 	}
 	switch args[0] {
+	case "agents":
+		return agentsCmd(args[1:])
 	case "fabric":
 		if len(args) > 1 && args[1] == "status" {
 			return fabricStatus(args[2:])
