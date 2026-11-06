@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	_ "github.com/mattn/go-sqlite3"
@@ -501,4 +502,38 @@ func (s *Store) SetTaskLinks(id, issue, pr string) (Task, error) {
 		return t, err
 	}
 	return t, tx.Commit()
+}
+
+// ReconcileLaunch attaches a positively observed existing job without relaunching.
+func (s *Store) ReconcileLaunch(id, terminal string) error {
+	if terminal == "" {
+		return fmt.Errorf("observed terminal required")
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var t Task
+	if err = get(tx, "tasks", id, &t); err != nil {
+		return err
+	}
+	if t.Status != "blocked" || !strings.HasPrefix(t.Error, "launch unresolved:") || t.ApprovalDigest != t.Digest() {
+		return ErrConflict
+	}
+	var a Agent
+	if err = get(tx, "agents", t.AgentID, &a); err != nil {
+		return err
+	}
+	a.TerminalID = terminal
+	if err = put(tx, NewID(), "agents", a.ID, "reconciler", a); err != nil {
+		return err
+	}
+	t.Status = "running"
+	t.Error = "launch reconciled"
+	t.Updated = time.Now().UTC()
+	if err = put(tx, NewID(), "tasks", t.ID, "reconciler", t); err != nil {
+		return err
+	}
+	return tx.Commit()
 }

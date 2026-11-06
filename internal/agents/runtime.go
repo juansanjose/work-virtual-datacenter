@@ -66,13 +66,15 @@ func DecodeRuntimeEvent(runtime string, line []byte) (RuntimeEvent, error) {
 			e.Failed = code != 0
 			_ = json.Unmarshal(m["text"], &e.Text)
 			var tokens struct {
-				Input     int64 `json:"input"`
-				Output    int64 `json:"output"`
-				CacheRead int64 `json:"cache_read"`
+				Input      int64 `json:"input"`
+				Output     int64 `json:"output"`
+				CacheRead  int64 `json:"cache_read"`
+				CacheWrite int64 `json:"cache_write"`
 			}
 			if err := json.Unmarshal(m["tokens"], &tokens); err == nil {
 				e.UsageKnown = true
-				e.Input = tokens.Input
+				// Hermes CanonicalUsage stores uncached input separately from cache tokens.
+				e.Input = tokens.Input + tokens.CacheRead + tokens.CacheWrite
 				e.Output = tokens.Output
 				e.CacheRead = tokens.CacheRead
 			}
@@ -124,14 +126,14 @@ func DecodeRuntimeEvent(runtime string, line []byte) (RuntimeEvent, error) {
 
 type Herdr struct{ Binary, Runner string }
 type Terminal struct {
-	ID       string `json:"address"`
-	Name     string `json:"name"`
-	ExitCode *int   `json:"exit_code"`
-	Signal   *int   `json:"signal"`
-	State    string `json:"state"`
-	Reason   string `json:"reason"`
-	Status   string `json:"status"`
-	Parent   string `json:"parent"`
+	ID       string          `json:"address"`
+	Name     string          `json:"name"`
+	ExitCode *int            `json:"exit_code"`
+	Signal   *int            `json:"signal"`
+	State    string          `json:"state"`
+	Reason   string          `json:"reason"`
+	Status   json.RawMessage `json:"status"`
+	Parent   string          `json:"parent"`
 }
 
 func (h Herdr) command(ctx context.Context, args ...string) ([]byte, error) {
@@ -187,7 +189,7 @@ func (h Herdr) Launch(ctx context.Context, t Task) (Terminal, error) {
 	}
 	for _, v := range inventory.Terminals {
 		if v.Name == name {
-			return h.Inspect(ctx, v.ID)
+			return h.Inspect(ctx, name)
 		}
 	}
 	if !ValidID(t.ID) {

@@ -406,12 +406,21 @@ func (a *API) write(w http.ResponseWriter, r *http.Request, p Principal) error {
 		return nil
 	}
 	if path == "usage" {
-		if p.Role != "worker" && p.Role != "operator" {
+		if p.Role != "worker" && p.Role != "operator" && p.Role != "coordinator" {
 			return errForbidden
 		}
 		var u Usage
 		if err := decode(r, &u); err != nil {
 			return err
+		}
+		if p.Role == "coordinator" {
+			var agent Agent
+			if err := a.Store.Get("agents", u.AgentID, &agent); err != nil {
+				return err
+			}
+			if agent.Owner != p.Name || agent.Machine != "local" || agent.Runtime != "codex" || u.Billing != "account" || u.CostUSD != nil || u.CostKind != "unavailable" || agent.SessionID != u.SessionID {
+				return errForbidden
+			}
 		}
 		if p.Role == "worker" && u.AgentID != p.AgentID {
 			return errForbidden

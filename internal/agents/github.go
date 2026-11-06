@@ -385,3 +385,36 @@ func (g *GitHub) EnsurePR(ctx context.Context, t Task, branch string) (GitHubPR,
 	err := g.call(ctx, "POST", g.repoPath()+"/pulls", map[string]any{"title": t.Title, "head": branch, "base": base, "body": body, "draft": true}, &pr)
 	return pr, err
 }
+
+// EnsureComment makes the implementation/review discussion replay-safe.
+func (g *GitHub) EnsureComment(ctx context.Context, number int, id, text string) error {
+	if !ValidID(id) || text == "" {
+		return fmt.Errorf("comment identity and content required")
+	}
+	identity, err := g.Identity(ctx)
+	if err != nil {
+		return err
+	}
+	marker := "<!-- vdc-discussion:" + id + " -->"
+	for page := 1; page <= 30; page++ {
+		var comments []struct {
+			Body string `json:"body"`
+			User struct {
+				Login string `json:"login"`
+			} `json:"user"`
+		}
+		route := fmt.Sprintf("%s/issues/%d/comments?per_page=100&page=%d", g.repoPath(), number, page)
+		if err = g.call(ctx, "GET", route, nil, &comments); err != nil {
+			return err
+		}
+		for _, comment := range comments {
+			if comment.User.Login == identity && strings.Contains(comment.Body, marker) {
+				return nil
+			}
+		}
+		if len(comments) < 100 {
+			return g.call(ctx, "POST", fmt.Sprintf("%s/issues/%d/comments", g.repoPath(), number), map[string]string{"body": text + "\n\n" + marker}, nil)
+		}
+	}
+	return fmt.Errorf("discussion inventory incomplete; refusing duplicate comment")
+}

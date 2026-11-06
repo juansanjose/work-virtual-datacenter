@@ -1,6 +1,7 @@
 package agents
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -44,5 +45,20 @@ func TestHermesStructuredFailure(t *testing.T) {
 	}
 	if _, err = DecodeRuntimeEvent("hermes", []byte(`{"type":"result"}`)); err == nil {
 		t.Fatal("missing exit code accepted")
+	}
+}
+
+func TestCoreTerminalAcceptsStructuredStatus(t *testing.T) {
+	var terminal Terminal
+	err := json.Unmarshal([]byte(`{"address":"t1m","name":"vdc-job","state":"live","status":{"app":"vdc-hermes","state":"working"},"exit_code":null}`), &terminal)
+	if err != nil || terminal.ID != "t1m" || terminal.Name != "vdc-job" {
+		t.Fatalf("native Core status failed: %+v %v", terminal, err)
+	}
+}
+
+func TestHermesCanonicalCacheUsageNormalizesTotalInput(t *testing.T) {
+	e, err := DecodeRuntimeEvent("hermes", []byte(`{"type":"result","exit_code":0,"session_id":"session","tokens":{"input":3,"output":2,"cache_read":10,"cache_write":4}}`))
+	if err != nil || e.Input != 17 || e.CacheRead != 10 || e.Output != 2 {
+		t.Fatalf("canonical cache usage miscounted: %+v %v", e, err)
 	}
 }

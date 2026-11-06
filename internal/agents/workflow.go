@@ -129,6 +129,15 @@ func AgentTaskWorkflow(ctx workflow.Context, id string) error {
 		_ = workflow.ExecuteActivity(ctx, "AgentFinish", id, RuntimeState{Unknown: true, Detail: "launch unresolved: " + err.Error()}).Get(ctx, nil)
 		return err
 	}
+	return observeAgentWorkflow(ctx, id)
+}
+
+func AgentReconcileWorkflow(ctx workflow.Context, id string) error {
+	ctx = workflow.WithActivityOptions(ctx, workflow.ActivityOptions{StartToCloseTimeout: time.Minute, HeartbeatTimeout: 30 * time.Second, RetryPolicy: &temporal.RetryPolicy{MaximumAttempts: 3}})
+	return observeAgentWorkflow(ctx, id)
+}
+
+func observeAgentWorkflow(ctx workflow.Context, id string) error {
 	deadline := workflow.Now(ctx).Add(35 * time.Minute)
 	for workflow.Now(ctx).Before(deadline) {
 		var state RuntimeState
@@ -188,6 +197,36 @@ func (s *Scheduler) Tick(ctx context.Context) error {
 		if err = json.Unmarshal(b, &t); err != nil {
 			return err
 		}
+		if t.Status == "running" && t.Error == "launch reconciled" {
+			_, e := s.Temporal.ExecuteWorkflow(ctx, client.StartWorkflowOptions{ID: "reconcile:" + t.WorkflowID, TaskQueue: AgentQueue, WorkflowIDReusePolicy: enums.WORKFLOW_ID_REUSE_POLICY_REJECT_DUPLICATE}, AgentReconcileWorkflow, t.ID)
+			if e != nil && !temporal.IsWorkflowExecutionAlreadyStartedError(e) {
+				return e
+			}
+			continue
+		}
+		if t.Status == "blocked" && strings.HasPrefix(t.Error, "launch unresolved:") && t.ApprovalDigest == t.Digest() {
+			terminal, e := s.Herdr.Inspect(ctx, "vdc-"+t.RuntimeKey())
+			if e != nil {
+				continue
+			}
+			if terminal.Name != "vdc-"+t.RuntimeKey() {
+				continue
+			}
+			if e = s.Store.ReconcileLaunch(t.ID, terminal.ID); e != nil {
+				return e
+			}
+			_, e = s.Temporal.ExecuteWorkflow(ctx, client.StartWorkflowOptions{ID: "reconcile:" + t.WorkflowID, TaskQueue: AgentQueue, WorkflowIDReusePolicy: enums.WORKFLOW_ID_REUSE_POLICY_REJECT_DUPLICATE}, AgentReconcileWorkflow, t.ID)
+			if e != nil && !temporal.IsWorkflowExecutionAlreadyStartedError(e) {
+				return e
+			}
+			continue
+		}
+		if t.Status == "changes_requested" && t.Attempt >= 3 {
+			if err = s.Store.Transition(t.ID, "blocked", "three unsuccessful implementation rounds; operator intervention required", "scheduler"); err != nil {
+				return err
+			}
+			continue
+		}
 		if t.Status == "approved" || t.Status == "changes_requested" {
 			t, err = s.Store.Admit(t.ID, time.Now())
 			if err != nil {
@@ -233,6 +272,7 @@ func checkHeadroom() error {
 func StartTemporalWorker(c client.Client, a *Activities) (worker.Worker, error) {
 	w := worker.New(c, AgentQueue, worker.Options{MaxConcurrentActivityExecutionSize: 8})
 	w.RegisterWorkflow(AgentTaskWorkflow)
+	w.RegisterWorkflow(AgentReconcileWorkflow)
 	w.RegisterActivityWithOptions(a.Launch, activity.RegisterOptions{Name: "AgentLaunch"})
 	w.RegisterActivityWithOptions(a.Observe, activity.RegisterOptions{Name: "AgentObserve"})
 	w.RegisterActivityWithOptions(a.Finish, activity.RegisterOptions{Name: "AgentFinish"})

@@ -270,3 +270,25 @@ func TestCorrectionAdmissionRetainsScopeAndReservesNoExtraAllowance(t *testing.T
 		t.Fatalf("fourth implementation round admitted: %v", err)
 	}
 }
+
+func TestConsoleUsageRestrictedToOwnNativeAccountSession(t *testing.T) {
+	s := testStore(t)
+	agent := Agent{ID: "local-console", Owner: "console", Machine: "local", Runtime: "codex", Model: "gpt-6.1-sol", Team: "go", SessionID: "thread"}
+	if err := s.Put("local-register", "agents", agent.ID, "console", agent); err != nil {
+		t.Fatal(err)
+	}
+	api := API{Store: s, Principals: []Principal{{Name: "console", Token: "key", Role: "coordinator"}}}
+	for _, tc := range []struct {
+		billing, session string
+		want             int
+	}{{"account", "thread", 200}, {"metered", "thread", 403}, {"account", "another-thread", 403}} {
+		body := fmt.Sprintf(`{"id":"local-usage","agent_id":"local-console","session_id":%q,"team":"go","model":"gpt-6.1-sol","billing":%q,"cost_kind":"unavailable","input_tokens":10,"output_tokens":2,"cache_read_tokens":0,"day":"2026-11-06"}`, tc.session, tc.billing)
+		r := httptest.NewRequest("POST", "/v1/usage", strings.NewReader(body))
+		r.Header.Set("Authorization", "Bearer key")
+		w := httptest.NewRecorder()
+		api.ServeHTTP(w, r)
+		if w.Code != tc.want {
+			t.Fatalf("%s %s: got %d want %d: %s", tc.billing, tc.session, w.Code, tc.want, w.Body.String())
+		}
+	}
+}

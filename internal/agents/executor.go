@@ -32,6 +32,7 @@ type ExecutorConfig struct {
 	CodexAuth          string                `json:"codex_auth"`
 	ReviewerRunner     string                `json:"reviewer_runner"`
 	EnableGitHub       bool                  `json:"enable_github"`
+	HerdrSpaces        map[string]string     `json:"herdr_spaces"`
 	AutoMerge          bool                  `json:"auto_merge"`
 }
 
@@ -218,7 +219,7 @@ func executorArgs(s *Store, cfg ExecutorConfig, args []string) ([]string, error)
 	}
 	// Reconstruct all arguments from approved state; ignore caller-supplied flags.
 	name := "vdc-" + t.RuntimeKey()
-	return []string{"run", "--json", "--bg", "--outlive-parent", "--no-notify", "--name", name, "--label", "herdr.space=vdc-" + t.Team, "--label", "herdr.tab=" + t.ID, "--label", "vdc.agent=" + t.AgentID, "--label", "vdc.task=" + t.ID, "--", cfg.Runner, t.ID}, nil
+	return []string{"run", "--json", "--bg", "--outlive-parent", "--no-notify", "--name", name, "--label", "herdr.space=" + cfg.teamSpace(t.Team), "--label", "herdr.tab=" + t.ID, "--label", "vdc.agent=" + t.AgentID, "--label", "vdc.task=" + t.ID, "--", cfg.Runner, t.ID}, nil
 }
 
 func ExecutorClient(ctx context.Context, socket string, args []string, out io.Writer) error {
@@ -247,4 +248,11 @@ func ExecutorClient(ctx context.Context, socket string, args []string, out io.Wr
 	}
 	_, err = io.Copy(out, io.LimitReader(response.Body, 8<<20))
 	return err
+}
+
+func (cfg ExecutorConfig) teamSpace(team string) string {
+	if id := cfg.HerdrSpaces[team]; id != "" {
+		return id
+	}
+	return "vdc-" + team
 }

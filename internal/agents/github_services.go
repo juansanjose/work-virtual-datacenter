@@ -1,10 +1,13 @@
 package agents
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"fmt"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -137,6 +140,15 @@ func githubTick(ctx context.Context, s *Store, cfg ExecutorConfig) error {
 		number, err := strconv.Atoi(parts[len(parts)-1])
 		if err != nil {
 			return err
+		}
+		if t.Attempt > 1 {
+			text, e := implementationReport(cfg, t)
+			if e != nil {
+				return e
+			}
+			if err = publisher.EnsureComment(ctx, number, "fix-"+t.RuntimeKey(), text); err != nil {
+				return err
+			}
 		}
 		var old PullRequest
 		prs, err := s.List("prs")
@@ -272,7 +284,7 @@ func launchSupervisor(ctx context.Context, s *Store, cfg ExecutorConfig, t Task,
 	}
 	h := Herdr{Binary: cfg.HerdrBinary}
 	name := "vdc-" + key
-	b, err := h.command(ctx, "run", "--json", "--bg", "--outlive-parent", "--no-notify", "--name", name, "--label", "herdr.space=vdc-supervisor", "--label", "herdr.tab="+t.ID, "--label", "vdc.agent="+key, "--label", "vdc.task="+t.ID, "--", cfg.ReviewerRunner, t.ID, p.HeadSHA)
+	b, err := h.command(ctx, "run", "--json", "--bg", "--outlive-parent", "--no-notify", "--name", name, "--label", "herdr.space="+cfg.teamSpace("supervisor"), "--label", "herdr.tab="+t.ID, "--label", "vdc.agent="+key, "--label", "vdc.task="+t.ID, "--", cfg.ReviewerRunner, t.ID, p.HeadSHA)
 	if err != nil {
 		return err
 	}
@@ -286,4 +298,34 @@ func launchSupervisor(ctx context.Context, s *Store, cfg ExecutorConfig, t Task,
 	agent.TerminalID = terminal.ID
 	agent.Heartbeat = time.Now().UTC()
 	return s.Put(NewID(), "agents", key, "scheduler", agent)
+}
+
+func implementationReport(cfg ExecutorConfig, t Task) (string, error) {
+	file, err := os.Open(filepath.Join(cfg.StateDir, "artifacts", t.ID, fmt.Sprintf("attempt-%d", t.Attempt), "runtime.jsonl"))
+	if err != nil {
+		return "", err
+	}
+	defer file.Close()
+	scanner := bufio.NewScanner(file)
+	scanner.Buffer(make([]byte, 4096), 8<<20)
+	report := ""
+	for scanner.Scan() {
+		e, err := DecodeRuntimeEvent("hermes", scanner.Bytes())
+		if err != nil {
+			return "", err
+		}
+		if e.Terminal && !e.Failed {
+			report = e.Text
+		}
+	}
+	if err = scanner.Err(); err != nil {
+		return "", err
+	}
+	if report == "" {
+		return "", fmt.Errorf("implementation result missing discussion evidence")
+	}
+	if len(report) > 48000 {
+		report = report[:48000]
+	}
+	return fmt.Sprintf("Hermes/DeepSeek correction round %d\n\n%s", t.Attempt, report), nil
 }
