@@ -31,7 +31,7 @@ Both ATLAHS Docker run steps now use `--memory 8g --memory-swap 8g --cpus 4`.
 The already-running quick-test container received the same limits through
 `docker update`. Equal memory and memory-swap values prohibit container swap.
 If the experiment exceeds 8 GiB, it should fail within its cgroup rather than
-consume unbounded host RAM. The quick test has not yet produced a final verdict.
+consume unbounded host RAM. The full quick test exceeded its memory cap; the smaller paired case study completed. See the ATLAHS technology lab.
 
 ## Capacity and recovery approach
 

@@ -25,9 +25,12 @@ pod=$(kubectl -n "$NS" get pods -l app=netbox --field-selector=status.phase=Runn
   -o jsonpath='{.items[?(@.status.containerStatuses[0].ready==true)].metadata.name}' 2>/dev/null | awk '{print $1}')
 [ -n "$pod" ] || { say "no ready NetBox pod; deploy it first (bin/deploy-netbox.sh --seed)"; exit 1; }
 
+# A pod replacement loses /tmp/token.txt. Restore the persisted credential without printing it.
+[ -s /srv/vdc/netbox/api-token ] || { say "missing persisted NetBox API token"; exit 1; }
+kubectl -n "$NS" exec -i "$pod" -c netbox -- sh -c 'umask 077; cat > /tmp/token.txt' < /srv/vdc/netbox/api-token || exit 1
 mkdir -p "$OUT"
 tmp=$(mktemp)
-kubectl -n "$NS" cp platform/netbox/to_inventory.py "$pod:/tmp/to_inventory.py" -c netbox >/dev/null
+kubectl -n "$NS" cp platform/netbox/to_inventory.py "$pod:/tmp/to_inventory.py" -c netbox >/dev/null || exit 1
 if ! kubectl -n "$NS" exec "$pod" -c netbox -- /opt/netbox/venv/bin/python /tmp/to_inventory.py > "$tmp" 2>/tmp/netbox-inventory.err; then
   say "the reader refused to derive an inventory from NetBox:"
   sed 's/^/    /' /tmp/netbox-inventory.err

@@ -172,24 +172,10 @@ hardware:
   connectx5: { id: "15b3:1017", pci: "0000:5e:00.0", owner: "VM 102 (k8s-w2)", state: vfio_pci, verified: true,
                note: "no host-side mlx5 exists, so host-to-host verbs testing has no endpoint yet" }
   i350: { id: "8086:1521", pci: ["0000:01:00.0", "0000:01:00.1"], verified: true }
-  x520_82599: { id: "8086:10fb", pci: ["0000:19:00.0", "0000:19:00.1"], owner: "host / VM 121", verified: true }
+  x520_82599: { id: "8086:10fb", pci: ["0000:19:00.0", "0000:19:00.1"], owner: "host / unassigned (VM121 retired)", verified: true }
 
 # Remaining probes and evaluations. Completed items are recorded in the component sections below;
 # this list is not a claim that every named component is absent.
-to_verify:
-  kube-ovn: "pair the release-1.16 chart with the v1.16.15 image; v1.17.0 chart + image fails on --cert-manager-issuer-name"
-  nico: "simulation-only site (Machine-a-Tron) first, guest-backed site second"
-  brave: ""
-  metal3_ironic: "evaluation candidate for Kubernetes-native provisioning"
-  atlahs: "pinned fb51a99f908e550318056ebb3e084f3d2fff55bd; 8 GiB quick test OOM-killed despite upstream exit zero; reproduction pending"
-  fake_gpu_operator: "run-ai/fake-gpu-operator, simulation profile only"
-  dynamo: "reviewed v1.6.0 matrix lists Ampere/Ada/Hopper/Blackwell, not Turing: experimental T4 only"
-  aicr: ""
-  nvcf: "control-plane sizing ~16 vCPU / 64 GiB per staging guidance; budget separately"
-  runai: "2.24 cluster services ~10 cores / 20 GiB / 50 GB; budget separately"
-  kai_scheduler: ""
-  hedgehog: "VLAB ~19 GiB RAM / 22 vCPU / 240 GB documented; budget separately from everything else"
-
 cluster_storage:
   class: proxmox-nfs
   provisioner: nfs-subdir-external-provisioner
@@ -329,7 +315,7 @@ virtual_baremetal:
     ksushy: inside kcli 99.0.202611041154 (not on PyPI)
     verdict: not adopted. Reset returns 204 while the guest stays Off; kcli's replace hits a
       resourceVersion conflict and reports success, and ksushy's handler catches only CalledProcessError.
-    next: minimal Redfish adapter over KubeVirt's API (plan item 4)
+    replacement: implemented minimal Redfish adapter over KubeVirt API
 
 host_lifecycle:
   code: internal/hostlifecycle (states, transitions, store, machine), cmd/vdc host
@@ -338,27 +324,6 @@ host_lifecycle:
     cannot disagree about power state
   verified: 2026-11-04, tests/acceptance/virtual-baremetal/lifecycle.sh 22 passed 0 failed
   exit_codes: 0 ok, 1 error, 2 usage, 3 health refusal
-
-phase_5a_nico:
-  upstream: https://github.com/dsx-ai-factory/infra-controller
-  pinned_tag: v2.4.0-rc.5
-  profile: profiles/infra-controller.yaml
-  dev_path: kind + DevSpace; bootstrap installs cert-manager, PostgreSQL, Vault, Temporal, Keycloak
-  status: pinned and measured, NOT installed
-  gate: 7 GiB of 125 GiB available; the stack is a kind node plus four dependencies plus Core, REST,
-    Site Agent and Machine-a-Tron, and upstream publishes no resource figure
-  measured: docker 29.9.2 present; overlay and nf_nat loaded, br_netfilter is not; kind and devspace absent;
-    helm and kubectl present; 394 GiB disk free
-
-phase_5b_brave:
-  upstream: https://github.com/RafaySystems/brave
-  pinned_ref: main (no release tags exist upstream)
-  profile: profiles/brave.yaml
-  mechanism: VirtualBox + Vagrant VMs joined by a VirtualBox NAT network; power by VBoxManage, no BMC
-  status: surveyed and pinned, NOT installed
-  gate: same memory gate; a lab VM has to be started to host VirtualBox
-  measured: lab VMs use cpu=host so vmx reaches the guest and /dev/kvm exists, making the infra_exists path
-    on a disposable VM plausible; VirtualBox on the Proxmox host is refused outright
 
 rdma:
   inventory: "bin/rdma-inventory.sh, 2026-11-05, read-only: every kernel this lab touches asked separately, because availability for one is not availability for another"
@@ -426,32 +391,6 @@ hedgehog_native:
   how: "2026-11-06: native Helm releases, initialized controller, VPC readback, invalid VLAN rejected; docs/evidence/hedgehog-native.txt"
   scope: "controller/API only; switch provisioning, agents, DHCP and gateway dataplane are not installed"
 
-dranet:
-  repository: "https://github.com/kubernetes-sigs/dranet (Apache-2.0)"
-  release: "v1.5.0"
-  commit: "d0a3f5a6544ed844c9ce7679e3e76e92db9bd0c7"
-  cloned: "/srv/vdc/vendor/dranet"
-  why_a_tag_not_main: "main head was b734321e49ae on 2026-11-04; the release tag is what is pinned"
-  requirements: "DRA, for advertising and claiming resources, and NRI, for configuring the pod's network namespace (its README, line 34)"
-  dra_measured: "resource.k8s.io/v1 is served: deviceclasses, resourceclaims, resourceclaimtemplates, resourceslices. Upstream: 'DRA is stable since Kubernetes v1.35 and enabled by default'; this cluster is v1.36.5 with v1.36.2 workers"
-  runtime_measured: "containerd v2.3.1 on all three nodes, not read from NodeInfo. enable_cdi=true with cdi_spec_dirs ['/etc/cdi', '/var/run/cdi']; the GPU node also carries the nvidia-cdi runtime class the GPU Operator installed"
-  nri_measured: >-
-    On all three nodes the CRI configuration carries [plugins.'io.containerd.nri.v1.nri'] with disable=false,
-    socket_path=/var/run/nri/nri.sock and plugin_path=/opt/nri/plugins, and containerd's own journal records
-    "created NRI interface", "Registered namespace \"k8s.io\" with NRI" and "Synchronizing NRI (plugin) with
-    current runtime state". The socket file itself is absent at rest because no NRI plugin has registered yet;
-    DRANET registers by mounting the host's /var/run/nri. containerd v2.3.1 calls its own NRI integration
-    "experimental" in that same log line, recorded as it appears rather than smoothed over
-  self_satisfying_machinery: >-
-    DRANET's install-containerd-1.7yaml ships a privileged init container that greps
-    /etc/containerd/config.toml for io.containerd.nri.v1.nri and, when absent, appends the plugin block and
-    runs nsenter -t 1 ... systemctl restart containerd. On this cluster the grep succeeds, so it would take no
-    action: no containerd restart is needed on any node
-  installed: false
-  why_not: "verifying requirements is what the plan asked for; a DaemonSet that reconfigures pod networking through NRI on a cluster in use is a change to that cluster"
-  not_shown: "resourceslices behaviour, per-device network resources, its RDMA path and any allocation drill: those need the driver running, and physical RDMA has zero endpoints on this host"
-  verified: true
-  how: "2026-11-06, read-only: containerd --version, containerd config dump, journalctl -u containerd, kubectl api-resources; docs/evidence/vdc-dranet.txt"
 atlahs:
   repository: "https://github.com/spcl/atlahs (MIT)"
   revision: "fb51a99f908e550318056ebb3e084f3d2fff55bd"

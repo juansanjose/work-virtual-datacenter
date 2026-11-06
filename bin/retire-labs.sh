@@ -7,9 +7,7 @@
 #
 #   1. the retirement audit must pass (bin/verify-retirement.sh), so nothing is deleted on the strength
 #      of an inventory nobody checked against the host
-#   2. the asset must carry `replacement_verified` in inventory/retirement.yaml, which is a path to the
-#      evidence that its replacement works -- deleting is a consequence of that evidence, not a
-#      separate decision made in a shell
+#   2. the asset needs replacement evidence or explicit approval to remove the capability
 #   3. the adopted cluster (100-102) is refused outright, whatever the arguments say
 #
 #   bin/retire-labs.sh                 what would be destroyed, and what is refused and why
@@ -57,8 +55,10 @@ for a in inv["assets"]:
     why = None
     if a["id"] in (100, 101, 102):
         why = "the adopted cluster is not a retirement candidate"
-    elif not a.get("replacement_verified"):
-        why = "no replacement_verified evidence: nothing in this repository shows its replacement works"
+    elif a.get("state") == "retired":
+        why = "already retired"
+    elif not (a.get("replacement_verified") or a.get("removal_approved")):
+        why = "no verified replacement or explicit removal approval"
     elif not a.get("validation_required_before_delete"):
         why = "the inventory does not require validation for this asset, which is unexpected"
     (refused if why else eligible).append((a["id"], a["name"], a["disposition"], why))
@@ -112,9 +112,23 @@ for id in "${want[@]}"; do
     say "  $id still exists after destroy: not reporting success"
     exit 1
   fi
-  say "  $id is gone"
+  python3 - "$INVENTORY" "$id" <<'PYUPDATE'
+from pathlib import Path
+import sys, yaml
+path = Path(sys.argv[1])
+data = yaml.safe_load(path.read_text())
+for asset in data['assets']:
+    if asset['id'] == int(sys.argv[2]):
+        asset['state'] = 'retired'
+        from datetime import date
+        asset['retired_on'] = date.today().isoformat()
+tmp = path.with_suffix('.tmp')
+tmp.write_text(yaml.safe_dump(data, sort_keys=False))
+tmp.replace(path)
+PYUPDATE
+  if [ "$?" -ne 0 ]; then say "inventory update failed; stopping"; exit 1; fi
+  say "  $id is gone; inventory updated"
 done
 
 say ""
-say "the inventory still describes these assets; update inventory/retirement.yaml (state: retired) and"
-say "re-run bin/verify-retirement.sh, which will then expect them to be absent."
+say "re-run bin/verify-retirement.sh to verify absence and retained backups."

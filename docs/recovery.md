@@ -6,7 +6,7 @@ filesystem **by content** (`etc/` + `usr/` + `var/`), copies an allowlist of
 configuration, prints an md5 fingerprint for every credential-shaped file it
 finds (without copying it), and then unmounts and destroys the clone.
 
-**No VM was started.** The plan's recovery step does not require powering on a lab:
+**No VM was started during this original configuration recovery.** The plan's recovery step does not require powering on a lab:
 8 GiB of RAM stays free, and the VMs remain in their recorded stopped state, which
 keeps their disposition open.
 
@@ -33,9 +33,6 @@ They are in `/root/work/lab/dra-kubevirt/` on this host (`vfio-e2e.yaml`,
 `work-lab` repo. Nothing DRA-specific had to be recovered from the disks, and
 that is worth knowing before anyone powers a VM on "to get the lab back".
 
-## What still requires a decision
+## Final disposition
 
-Recovery answered "what is on those disks". It did not answer "should these VMs
-live again". Per the plan, retirement happens only after the replacement
-exercises pass, so all seven VMs stay stopped and unclassified-disposition-free
-until then.
+All seven VMs were retired on 2026-11-06 after independent archive verification. The recovered files and source experiments remain. See [retirement](retirement.md) for exact backup locations, the restore test and audit commands.

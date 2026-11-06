@@ -167,5 +167,5 @@ and watch the engine converge in the other direction. The walkthrough is in
   commits and NetBox is seeded from it, so NetBox is a faithful mirror today rather than the place a
   human authors a change. Authoring in NetBox and generating the fixture for review is what would make
   it upstream, and it is not done.
-- **Fabric B / fabric C** are still planned, not built.
+- **Fabric B** is implemented through netlab; this NetBox fixture describes Fabric A only.
 

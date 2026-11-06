@@ -62,6 +62,7 @@ if ./bin/netbox-inventory.sh > /tmp/netbox-inventory-drill.log 2>&1; then
 else
   fail "the reader refused to derive an inventory"
   sed 's/^/        /' /tmp/netbox-inventory-drill.log
+  exit 1  # Never verify stale snapshots after a failed read.
 fi
 
 echo "== 2. the derived inventory is the fixture =="

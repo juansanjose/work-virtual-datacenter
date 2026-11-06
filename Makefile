@@ -90,7 +90,7 @@ vdc-rollout: build ## roll out the add-prefix change to Fabric A (canary first)
 
 vdc-drill: build ## failed-canary drill: must roll back and leave the fabric healthy
 	./bin/vdc rollout --change changes/drill-canary-breaks-session.yaml; \
-	  echo "exit=$? (2 = verification failed as intended; the rollback must still have restored the session)"; \
+	  rc=$$?; test "$$rc" -eq 2 || exit 1; \
 	  ./bin/vdc fabric status --inventory inventory/fabric-a.yaml
 
 verify-all: verify-frr verify-netlab verify-vm102 ## run the read-only baseline checks (not destructive acceptance drills)
@@ -274,9 +274,9 @@ gates: ## list the open compatibility/availability gates
 	@echo "Open gates (see docs/inventory.md + versions.yaml):"
 	@echo "  RAM: adopted workers have 72 GiB assigned; see docs/vm102-recovery.md for the peak budget"
 	@echo "  Physical RDMA: mlx5 is passed through to VM102; hardware verbs remain unverified"
-	@echo "  Large profiles: Hedgehog VLAB, Run:ai, NVCF, NICo and BRAVE need a separate resource budget"
+	@echo "  Hedgehog is API-only; RDMA is software emulation; see docs/technologies/README.md"
 	@echo "  Built: Fabric A/B, NetBox, Nautobot and Peering Manager; see docs/plan-status.md"
-	@echo "  Historical test results are in docs/evidence/; current state is in docs/claims-audit.md"
+	@echo "  Historical test results are in docs/evidence/; current results are in docs/validation-2026-11-06.md"
 
 .PHONY: hedgehog-up hedgehog-down verify-hedgehog
 hedgehog-up: ## install Hedgehog API/controller with Helm into the existing cluster

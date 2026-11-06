@@ -1,14 +1,8 @@
 # Use case 2: declarative inference capacity and recovery
 
-Together AI's question is not "can you run a model", it is "can you declare capacity, have it
-reconciled, and survive a worker dying". This page records what is built, what is measured, and what
-is not yet there. Two pieces exist: a real backend on the one T4, and the versioned API contract. The
-controller that joins them is next, and nothing below pretends otherwise.
+The implemented `InferenceCapacity` API and controller reconcile requests into vLLM or Ray Serve backends on one T4. The exercises cover serving, scaling, objectives, deletion and failure recovery. Historical measurements below describe their original runs; see [current validation](../validation-2026-11-06.md) for the latest results.
 
-```bash
-bin/inference-backend-up.sh          # deploy vLLM on the T4, serve, kill it, serve again
-kubectl apply --dry-run=server -f api/crd.yaml
-```
+Start with the [vLLM lab](../technologies/vllm/lab.md), then run the [KubeRay lab](../technologies/kuberay/lab.md) after releasing the GPU. These demonstrate the control-plane contract; fleet-wide GPU packing and physical-host provisioning are outside the implemented scope.
 
 ## 1. The backend, measured on the T4
 

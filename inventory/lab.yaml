@@ -1,106 +1,236 @@
-# Machine-readable inventory for the virtual datacenter.
-# Baseline measured 2026-11-04; VM102 sizing/node health refreshed 2026-11-06.
-# Other sections remain historical; see docs/vm102-recovery.md.
-# Proxmox VMs and (future) KubeVirt guests are different layers and are kept in
-# separate sections on purpose.
-
 host:
   name: servidor
-  role: hypervisor            # also runs this agent directly (not in an LXC)
+  role: hypervisor
   ip: 192.168.1.36
-  hypervisor: "Proxmox VE 9.2.3"
-  kernel: "7.0.12-1-pve"
+  hypervisor: Proxmox VE 9.2.3
+  kernel: 7.0.12-1-pve
   cpus: 56
   ram_gib_total: 125
-  ram_gib_available: "~15 (2026-11-06 audit sizing; fluctuates)"
+  ram_gib_available: ~15 (2026-11-06 audit sizing; fluctuates)
   bridge: vmbr0
   networks:
-    vmbr0: { bridge_port: nic0, mac: "e4:43:4b:fb:65:e4", state: up }
-    nic1: { state: down }
-    nic2: { state: down }
-    nic3: { state: down }
-    tailscale0: { state: up }
+    vmbr0:
+      bridge_port: nic0
+      mac: e4:43:4b:fb:65:e4
+      state: up
+    nic1:
+      state: down
+    nic2:
+      state: down
+    nic3:
+      state: down
+    tailscale0:
+      state: up
   storage:
-    lab-ssd: { type: zfspool, total_gb: 1841, available_gb: 1700, use: "all VM disks" }
-    local: { type: dir, available_gb: 399 }
-    local-zfs: { type: zfspool, available_gb: 399 }
-
+    lab-ssd:
+      type: zfspool
+      total_gb: 1841
+      available_gb: 1700
+      use: all VM disks
+    local:
+      type: dir
+      available_gb: 399
+    local-zfs:
+      type: zfspool
+      available_gb: 399
 address_plan:
   lan: 192.168.1.0/24
   gateway: 192.168.1.1
-  # Fabric A reference datapath (verified)
   frr_link: 10.20.0.0/30
-  fabric_a_advertised: [10.10.1.0/24, 10.10.2.0/24]
+  fabric_a_advertised:
+  - 10.10.1.0/24
+  - 10.10.2.0/24
   containerlab_mgmt: 172.30.30.0/24
   reserved_for_labs:
-    - 10.16.0.0/16      # pod cidr for any lab k3s
-    - 10.96.0.0/12      # service cidr
-  non_overlapping_requirement: "Fabric A and Fabric B must never share pools; fabrics get their own management, underlay, overlay and workload ranges"
-
-# Proxmox VMs. adopted_* are out of scope to modify; lab_* are disposable.
+  - 10.16.0.0/16
+  - 10.96.0.0/12
+  non_overlapping_requirement: Fabric A and Fabric B must never share pools; fabrics
+    get their own management, underlay, overlay and workload ranges
 vms:
   adopted_cluster:
-    - { id: 100, name: k8s-cp1, state: running, ram_mb: 12288, cores: 4, disk_gb: 120, ip: 192.168.1.60, role: control-plane, rule: "do not modify, restart or reinstall" }
-    - { id: 101, name: k8s-w1,  state: running, ram_mb: 49152, cores: 12, disk_gb: 550, ip: 192.168.1.61, hostpci: ["0000:3b:00.0"], health: "Ready (2026-11-06)", rule: "same, plus the T4 inside it" }
-    - { id: 102, name: k8s-w2,  state: running, ram_mb: 24576, cores: 12, disk_gb: 550, ip: 192.168.1.62, hostpci: ["0000:5e:00.0"], role: "only mlx5 owner", rule: "same" }
+  - id: 100
+    name: k8s-cp1
+    state: running
+    ram_mb: 12288
+    cores: 4
+    disk_gb: 120
+    ip: 192.168.1.60
+    role: control-plane
+    rule: do not modify, restart or reinstall
+  - id: 101
+    name: k8s-w1
+    state: running
+    ram_mb: 49152
+    cores: 12
+    disk_gb: 550
+    ip: 192.168.1.61
+    hostpci:
+    - 0000:3b:00.0
+    health: Ready (2026-11-06)
+    rule: same, plus the T4 inside it
+  - id: 102
+    name: k8s-w2
+    state: running
+    ram_mb: 24576
+    cores: 12
+    disk_gb: 550
+    ip: 192.168.1.62
+    hostpci:
+    - 0000:5e:00.0
+    role: only mlx5 owner
+    rule: same
   lab_active:
-    - { id: 130, name: lustre-mds, state: running, ram_mb: 3072, role: "Lustre MGS/MDS/OSS" }
-    - { id: 131, name: lustre-c1, state: running, ram_mb: 2048, role: "Lustre client" }
-    - { id: 132, name: lustre-c2, state: running, ram_mb: 3072, role: "Lustre client; CSI k3s stopped/disabled" }
+  - id: 130
+    name: lustre-mds
+    state: running
+    ram_mb: 3072
+    role: Lustre MGS/MDS/OSS
+  - id: 131
+    name: lustre-c1
+    state: running
+    ram_mb: 2048
+    role: Lustre client
+  - id: 132
+    name: lustre-c2
+    state: running
+    ram_mb: 3072
+    role: Lustre client; CSI k3s stopped/disabled
   lab_stopped:
-    - { id: 110, name: kovn-cp1, state: stopped, ram_mb: 8192, ip: 192.168.1.110, source: kube-ovn lab }
-    - { id: 111, name: kovn-w1,  state: stopped, ram_mb: 8192, ip: 192.168.1.111, source: kube-ovn lab }
-    - { id: 112, name: kovn-w2,  state: stopped, ram_mb: 8192, ip: 192.168.1.112, source: kube-ovn lab }
-    - { id: 113, name: kovn-tor, state: stopped, ram_mb: 2048, ip: 192.168.1.113, source: "FRR ToR router" }
-    - { id: 120, name: kd-cp1,   state: stopped, ram_mb: 8192, ip: 192.168.1.120, source: DRA/KubeVirt lab }
-    - { id: 121, name: kd-w1,    state: stopped, ram_mb: 8192, ip: 192.168.1.121, source: DRA/KubeVirt lab, hostpci: ["0000:19:00.1"] }
-    - { id: 122, name: kd-w2,    state: stopped, ram_mb: 8192, ip: 192.168.1.122, source: DRA/KubeVirt lab }
-
+  - id: 110
+    name: kovn-cp1
+    state: retired
+    ram_mb: 8192
+    ip: 192.168.1.110
+    source: kube-ovn lab
+    archive: inventory/retirement.yaml
+  - id: 111
+    name: kovn-w1
+    state: retired
+    ram_mb: 8192
+    ip: 192.168.1.111
+    source: kube-ovn lab
+    archive: inventory/retirement.yaml
+  - id: 112
+    name: kovn-w2
+    state: retired
+    ram_mb: 8192
+    ip: 192.168.1.112
+    source: kube-ovn lab
+    archive: inventory/retirement.yaml
+  - id: 113
+    name: kovn-tor
+    state: retired
+    ram_mb: 2048
+    ip: 192.168.1.113
+    source: FRR ToR router
+    archive: inventory/retirement.yaml
+  - id: 120
+    name: kd-cp1
+    state: retired
+    ram_mb: 8192
+    ip: 192.168.1.120
+    source: DRA/KubeVirt lab
+    archive: inventory/retirement.yaml
+  - id: 121
+    name: kd-w1
+    state: retired
+    ram_mb: 8192
+    ip: 192.168.1.121
+    source: DRA/KubeVirt lab
+    hostpci:
+    - '0000:19:00.1'
+    archive: inventory/retirement.yaml
+  - id: 122
+    name: kd-w2
+    state: retired
+    ram_mb: 8192
+    ip: 192.168.1.122
+    source: DRA/KubeVirt lab
+    archive: inventory/retirement.yaml
 clusters:
   adopted:
     kubeconfig: /root/kube/existing-cluster.conf
-    kubernetes: { control_plane: "v1.36.5", workers: "v1.36.2" }
+    kubernetes:
+      control_plane: v1.36.5
+      workers: v1.36.2
     cni: calico
     storageclass: proxmox-nfs
-    dra_api: "resource.k8s.io/v1 (1.36)"
+    dra_api: resource.k8s.io/v1 (1.36)
     releases:
       cert-manager: v1.21.3
       gpu-operator: v26.3.3
       slinky-slurm-operator: 1.2.4
-      slurm: "26.05 (chart 1.2.4)"
-    baseline_pods: { kube-system: 18, gpu-operator: 13, cert-manager: 3, slurm: 2, slinky: 2 }
+      slurm: 26.05 (chart 1.2.4)
+    baseline_pods:
+      kube-system: 18
+      gpu-operator: 13
+      cert-manager: 3
+      slurm: 2
+      slinky: 2
   lab_kubeconfigs:
-    - { path: /root/.kube/kovn-lab.yaml, server: "https://192.168.1.110:6443", state: "unreachable (VMs stopped)" }
-    - { path: /root/.kube/kd-lab.yaml,   server: "https://192.168.1.120:6443", state: "unreachable (VMs stopped)" }
-
+  - path: /var/lib/vz/dump/vdc-retirement/kubeconfigs/kovn-lab.yaml
+    state: archived; cluster retired
+  - path: /var/lib/vz/dump/vdc-retirement/kubeconfigs/kd-lab.yaml
+    state: archived; cluster retired
 pci:
-  - { pci: "0000:3b:00.0", id: "10de:1eb8", name: "Tesla T4", owner: "vm:101", driver: vfio-pci }
-  - { pci: "0000:d8:00.0", id: "10de:1eb8", name: "Tesla T4", owner: host, driver: "615.71.09", vram_mib: 15360 }
-  - { pci: "0000:5e:00.0", id: "15b3:1017", name: "Mellanox ConnectX-5", owner: "vm:102", driver: vfio-pci }
-  - { pci: "0000:01:00.0", id: "8086:1521", name: "Intel I350 1GbE", owner: host }
-  - { pci: "0000:01:00.1", id: "8086:1521", name: "Intel I350 1GbE", owner: host }
-  - { pci: "0000:19:00.0", id: "8086:10fb", name: "Intel 82599ES 10GbE", owner: host }
-  - { pci: "0000:19:00.1", id: "8086:10fb", name: "Intel 82599ES 10GbE", owner: "vm:121" }
-
+- pci: 0000:3b:00.0
+  id: 10de:1eb8
+  name: Tesla T4
+  owner: vm:101
+  driver: vfio-pci
+- pci: 0000:d8:00.0
+  id: 10de:1eb8
+  name: Tesla T4
+  owner: host
+  driver: 615.71.09
+  vram_mib: 15360
+- pci: 0000:5e:00.0
+  id: 15b3:1017
+  name: Mellanox ConnectX-5
+  owner: vm:102
+  driver: vfio-pci
+- pci: '0000:01:00.0'
+  id: 8086:1521
+  name: Intel I350 1GbE
+  owner: host
+- pci: '0000:01:00.1'
+  id: 8086:1521
+  name: Intel I350 1GbE
+  owner: host
+- pci: '0000:19:00.0'
+  id: 8086:10fb
+  name: Intel 82599ES 10GbE
+  owner: host
+- pci: '0000:19:00.1'
+  id: 8086:10fb
+  name: Intel 82599ES 10GbE
+  owner: unassigned; VM121 retired
 fabrics:
   fabric_a:
     manager: netlab
     topology: network/netlab/topology.yml
-    asns: { s1: 65001, s2: 65002 }
+    asns:
+      s1: 65001
+      s2: 65002
     verified_artifact: network/lab/frr-reference.clab.yml
-    sonic: { state: "deployed; BGP and datapath rechecked 2026-11-06", see: docs/claims-audit.md }
+    sonic:
+      state: deployed; BGP and datapath rechecked 2026-11-06
+      see: docs/claims-audit.md
   fabric_b:
     manager: netlab
     topology: network/netlab/fabric-b/topology.yml
-    asns: { spine1: 65100, spine2: 65101, leaf1: 65201, leaf2: 65202 }
-    state: "deployed SONiC underlay; fault/EVPN drills are historical evidence"
+    asns:
+      spine1: 65100
+      spine2: 65101
+      leaf1: 65201
+      leaf2: 65202
+    state: SONiC underlay; failure and EVPN drills rechecked 2026-11-06
   hedgehog:
     manager: hedgehog
-    budget: { ram_gib: 19, vcpu: 22, disk_gb: 240 }
-    state: "native Helm controller/API deployed; full VLAB not deployed and needs a separate budget"
+    state: Native Helm controller/API only; no switch dataplane
     native_profile: profiles/underlay-hedgehog.yaml
-
-# KubeVirt guests will be listed here once they exist; they are a different layer
-# from the Proxmox VMs above and must never be merged with them.
 kubevirt_guests:
-  - { name: bm-01, namespace: virtual-baremetal, state: "Stopped (2026-11-06)", owner: "KubeVirt/Redfish evaluation" }
+- name: bm-01
+  namespace: virtual-baremetal
+  state: Stopped (2026-11-06)
+  owner: KubeVirt/Redfish evaluation

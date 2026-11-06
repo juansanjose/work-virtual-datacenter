@@ -22,9 +22,11 @@ pod=$(kubectl -n "$NS" get pods -l app=nautobot --field-selector=status.phase=Ru
   -o jsonpath='{.items[?(@.status.containerStatuses[0].ready==true)].metadata.name}' 2>/dev/null | awk '{print $1}')
 [ -n "$pod" ] || { say "no ready Nautobot pod; deploy it first (bin/deploy-nautobot.sh --seed)"; exit 1; }
 
+[ -s /srv/vdc/nautobot/api-token ] || { say "missing persisted Nautobot API token"; exit 1; }
+kubectl -n "$NS" exec -i "$pod" -c nautobot -- sh -c 'umask 077; cat > /tmp/token.txt' < /srv/vdc/nautobot/api-token || exit 1
 mkdir -p "$OUT"
 tmp=$(mktemp)
-kubectl -n "$NS" cp platform/nautobot/to_inventory.py "$pod:/tmp/to_inventory.py" -c nautobot >/dev/null
+kubectl -n "$NS" cp platform/nautobot/to_inventory.py "$pod:/tmp/to_inventory.py" -c nautobot >/dev/null || exit 1
 if ! kubectl -n "$NS" exec "$pod" -c nautobot -- python /tmp/to_inventory.py > "$tmp" 2>/tmp/nautobot-inventory.err; then
   say "the reader refused to derive an inventory from Nautobot:"
   sed 's/^/    /' /tmp/nautobot-inventory.err

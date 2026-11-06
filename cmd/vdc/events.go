@@ -19,6 +19,10 @@ const defaultNATSAddress = "nats://127.0.0.1:4222"
 // handoff rule: a production consumer should ack only after the workflow that owns
 // the reaction has been started, which is what docs/events.md describes.
 func eventsTail(args []string) int {
+	// Keep the original `events --flags` form and the documented `events tail --flags`.
+	if len(args) > 0 && args[0] == "tail" {
+		args = args[1:]
+	}
 	fs := flag.NewFlagSet("events tail", flag.ContinueOnError)
 	addr := fs.String("nats", defaultNATSAddress, "NATS server URL")
 	durable := fs.String("durable", "vdc-agent", "durable consumer name (acknowledgements are remembered per name)")
@@ -26,6 +30,11 @@ func eventsTail(args []string) int {
 	wait := fs.Duration("wait", 3*time.Second, "how long to wait for the next event")
 	idle := fs.Duration("idle-timeout", 15*time.Second, "give up after this long with no events (0 = never)")
 	if err := fs.Parse(args); err != nil {
+		return exitError
+	}
+
+	if fs.NArg() != 0 {
+		fmt.Fprintln(os.Stderr, "error: unexpected events argument:", fs.Arg(0))
 		return exitError
 	}
 

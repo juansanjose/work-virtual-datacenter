@@ -20,8 +20,7 @@
 #
 #   - **Docker's OOM flag, not upstream's exit status.** The container's entrypoint ends with `exit 0`, so a
 #     killed simulator looks like a successful run. The verdict comes from `docker inspect .State.OOMKilled`.
-#   - **Peak memory, from the container's own cgroup**, so the bound is stated as a measured number rather than
-#     as the cap that was set.
+#   - Each simulator exit and output file. The memory bound is a cap, not a peak measurement.
 set -uo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -82,7 +81,7 @@ echo "== 2. LogGOPSim, and htsim, on that same workload =="
     ' ) >> "$LOG" 2>&1
 rc=$?
 CID=$(cat "$run_dir/cid" 2>/dev/null)
-oom=false
+oom=unknown
 if [ -n "$CID" ]; then
   oom=$(docker inspect --format '{{.State.OOMKilled}}' "$CID" 2>/dev/null || echo unknown)
   mean=$(docker inspect --format '{{.State.ExitCode}}' "$CID" 2>/dev/null || echo unknown)
@@ -91,8 +90,8 @@ if [ -n "$CID" ]; then
 fi
 
 echo "== 3. the verdict, from Docker's state and the artifacts, not from upstream's exit status =="
-if [ "$oom" = "true" ]; then
-  fail "the container was OOM-killed at the $MEMORY bound, so at least one simulator did not finish"
+if [ "$oom" != "false" ] || [ "$rc" -ne 0 ]; then
+  fail "container failure or unverified OOM state: exit=$rc OOMKilled=$oom"
 else
   pass "no container OOM kill at the $MEMORY bound"
 fi
@@ -116,5 +115,5 @@ done
 
 echo
 echo "case study: $PASS passed, $FAIL failed"
-{ echo "exit: 0"; echo "memory_bound: $MEMORY"; echo "oom_killed: $oom"; echo "finished: $(date -u '+%Y-%m-%d %H:%M:%S UTC')"; } > "$VERDICT"
+{ echo "exit: $FAIL"; echo "memory_bound: $MEMORY"; echo "oom_killed: $oom"; echo "finished: $(date -u '+%Y-%m-%d %H:%M:%S UTC')"; } > "$VERDICT"
 exit "$FAIL"

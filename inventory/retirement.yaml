@@ -1,193 +1,115 @@
-# Dispositions for the stopped labs on servidor.
-#
-# Phase 1B asks for one disposition per old asset before anything is deleted. Nothing here is
-# executed yet: the plan keeps retirement until after the replacement exercises work, because an
-# offline VM is not evidence that its disks, snapshots or kubeconfigs are disposable.
-#
-# Inventory method: `qm config` and `qm listsnapshot` on servidor (read-only). All seven VMs are
-# stopped; Proxmox has no VM-level snapshots beyond "current"; every disk is a thin volume on
-# lab-ssd. Separate ZFS @retire-20261104 snapshots exist and are verified by the audit.
-# Owners: the labs were built by this project (kube-ovn lab and DRA/KubeVirt lab); no external owner.
-#
-# Dispositions used: adopt | migrate | repurpose | archive | delete-after-validation.
-# Unclassified assets are left untouched; all seven below are classified.
-
 assets:
-  - id: 110
-    name: kovn-cp1
-    state: stopped
-    role: "kube-ovn lab control plane"
-    disposition: archive
-    reason: >
-      The kube-ovn lab's cluster state (kubeconfig, CNI configuration) is the source for the
-      kube-ovn adoption work. The repository /root/work/kube-ovn already holds the configuration;
-      this VM is the fallback if a specific setting cannot be recovered from git. Keep the disk
-      until the adopted cluster's CNI baseline is documented and a replacement exercise passes.
-    disk: "lab-ssd:vm-110-disk-0 (30G, thin, discard=on)"
-    cloudinit: "lab-ssd:vm-110-cloudinit"
-    snapshots: none
-    dependencies: "kubeconfig /root/.kube/kovn-lab.yaml points at 192.168.1.110:6443 (unreachable while stopped)"
-    replacement: "docs/migration.md + the adopted cluster's documented CNI baseline"
-    backup_location: "ZFS snapshots lab-ssd/vm-<id>-disk-0@retire-20261104 and lab-ssd/vm-<id>-cloudinit@retire-20261104; VM config in recovered/vm-configs/"
-    validation_required_before_delete: true
-
-    replacement_verified: "Fabric A BGP and Fabric B acceptance (docs/evidence/fabric-a-netlab-sonic-bgp.txt, docs/evidence/fabric-b-acceptance.txt); the kube-ovn configuration itself lives in /root/work/kube-ovn (git)"
-  - id: 111
-    name: kovn-w1
-    state: stopped
-    role: "kube-ovn lab worker"
-    disposition: archive
-    reason: >
-      Worker state is reproducible from the lab definition; no unique data identified. Kept with
-      110 so the lab can be started as a unit if recovery requires it.
-    disk: "lab-ssd:vm-111-disk-0 (30G, thin, discard=on)"
-    cloudinit: "lab-ssd:vm-111-cloudinit"
-    snapshots: none
-    dependencies: "part of the kube-ovn lab (with 110, 112, 113)"
-    replacement: "reproducible from inventory/lab.yaml"
-    backup_location: "ZFS snapshots lab-ssd/vm-<id>-disk-0@retire-20261104 and lab-ssd/vm-<id>-cloudinit@retire-20261104; VM config in recovered/vm-configs/"
-    validation_required_before_delete: true
-    replacement_verified: "Fabric A BGP and Fabric B acceptance (docs/evidence/fabric-a-netlab-sonic-bgp.txt, docs/evidence/fabric-b-acceptance.txt); the kube-ovn configuration itself lives in /root/work/kube-ovn (git) and this lab is reproducible from inventory/lab.yaml, of which this VM is one member"
-
-  - id: 112
-    name: kovn-w2
-    state: stopped
-    role: "kube-ovn lab worker"
-    disposition: archive
-    reason: "Same as 111: reproducible worker, kept so the kube-ovn lab can be started as a unit."
-    disk: "lab-ssd:vm-112-disk-0 (30G, thin, discard=on)"
-    cloudinit: "lab-ssd:vm-112-cloudinit"
-    snapshots: none
-    dependencies: "part of the kube-ovn lab (with 110, 111, 113)"
-    replacement: "reproducible from inventory/lab.yaml"
-    backup_location: "ZFS snapshots lab-ssd/vm-<id>-disk-0@retire-20261104 and lab-ssd/vm-<id>-cloudinit@retire-20261104; VM config in recovered/vm-configs/"
-    validation_required_before_delete: true
-    replacement_verified: "Fabric A BGP and Fabric B acceptance (docs/evidence/fabric-a-netlab-sonic-bgp.txt, docs/evidence/fabric-b-acceptance.txt); the kube-ovn configuration itself lives in /root/work/kube-ovn (git) and this lab is reproducible from inventory/lab.yaml, of which this VM is one member"
-
-  - id: 113
-    name: kovn-tor
-    state: stopped
-    role: "FRR ToR router for the kube-ovn lab"
-    disposition: archive
-    reason: >
-      This is the only old asset with a role not covered by the primary cluster: an FRR router
-      exercising the lab's underlay. The BGP/EVPN exercises in the plan use the netlab fabric
-      instead. Keep it until the netlab fabric's equivalent exercise is verified; then it is a
-      delete-after-validation candidate.
-    disk: "lab-ssd:vm-113-disk-0 (10G, thin, discard=on)"
-    cloudinit: "lab-ssd:vm-113-cloudinit"
-    snapshots: none
-    dependencies: "kube-ovn lab router; no running dependency"
-    replacement: "network/netlab topology (Phase 2)"
-    backup_location: "ZFS snapshots lab-ssd/vm-<id>-disk-0@retire-20261104 and lab-ssd/vm-<id>-cloudinit@retire-20261104; VM config in recovered/vm-configs/"
-    validation_required_before_delete: true
-
-    replacement_verified: "docs/evidence/fabric-b-acceptance.txt: the netlab fabric now performs the BGP exercise that this row named as its condition for becoming a delete candidate"
-  - id: 120
-    name: kd-cp1
-    state: stopped
-    role: "DRA/KubeVirt lab control plane"
-    disposition: migrate
-    reason: >
-      The DRA/KubeVirt experiments are already carried forward in
-      /root/work/ideas/infiniband/experiments/dra-k8s/ (scripts, results, remote access method).
-      The lab's unique value is the experiment record, not the running VM. Migrate the record into
-      this repository's docs/evidence, then this VM is delete-after-validation.
-    disk: "lab-ssd:vm-120-disk-0 (30G, thin, discard=on)"
-    cloudinit: "lab-ssd:vm-120-cloudinit"
-    snapshots: none
-    dependencies: "kubeconfig /root/.kube/kd-lab.yaml points at 192.168.1.120:6443 (unreachable while stopped)"
-    replacement: "ideas/infiniband/experiments/dra-k8s/ + this repo's evidence"
-    backup_location: "ZFS snapshots lab-ssd/vm-<id>-disk-0@retire-20261104 and lab-ssd/vm-<id>-cloudinit@retire-20261104; VM config in recovered/vm-configs/"
-    validation_required_before_delete: true
-
-  - id: 121
-    name: kd-w1
-    state: stopped
-    role: "DRA/KubeVirt lab worker (claims hostpci 0000:19:00.1)"
-    disposition: migrate
-    reason: >
-      Same as 120, plus a passthrough claim on 0000:19:00.1. The passthrough matters for the GPU
-      work: confirm the device is not needed by the primary cluster's T4 path before releasing it.
-    disk: "lab-ssd:vm-121-disk-0 (30G, thin, discard=on)"
-    cloudinit: "lab-ssd:vm-121-cloudinit"
-    snapshots: none
-    dependencies: "hostpci 0000:19:00.1; part of the DRA/KubeVirt lab"
-    replacement: "ideas/infiniband/experiments/dra-k8s/ + this repo's evidence"
-    backup_location: "ZFS snapshots lab-ssd/vm-<id>-disk-0@retire-20261104 and lab-ssd/vm-<id>-cloudinit@retire-20261104; VM config in recovered/vm-configs/"
-    validation_required_before_delete: true
-
-  - id: 122
-    name: kd-w2
-    state: stopped
-    role: "DRA/KubeVirt lab worker"
-    disposition: migrate
-    reason: "Same as 120: experiment record migrates; the VM is delete-after-validation."
-    disk: "lab-ssd:vm-122-disk-0 (30G, thin, discard=on)"
-    cloudinit: "lab-ssd:vm-122-cloudinit"
-    snapshots: none
-    dependencies: "part of the DRA/KubeVirt lab (with 120, 121)"
-    replacement: "ideas/infiniband/experiments/dra-k8s/ + this repo's evidence"
-    backup_location: "ZFS snapshots lab-ssd/vm-<id>-disk-0@retire-20261104 and lab-ssd/vm-<id>-cloudinit@retire-20261104; VM config in recovered/vm-configs/"
-    validation_required_before_delete: true
-
-# Assets deliberately NOT classified here:
-#   - VMs 100/101/102 (k8s-cp1/w1/w2): the adopted primary cluster. Not retirement candidates.
-#   - ideas/infiniband/experiments/dra-k8s/: source material to migrate FROM, not to delete.
-#   - The Slurm/Temporal/NATS state under /srv/vdc and the Slurm PVC on the Proxmox pool: live.
-
-# The archive that retires the "archive the disk first" blocker.
-#
-# Taken 2026-11-04 with the VMs stopped, so the filesystems were clean: 14 ZFS snapshots, one per disk
-# and cloud-init volume of the seven VMs, at `@retire-20261104`. They cost 0B each because a snapshot of
-# a volume nothing is writing to only records the reference; the pool's used space did not move
-# (136G -> 135G, ordinary variance).
-#
-#   verify:  zfs list -t snapshot | grep retire-20261104        (expect 14)
-#   inspect: zfs clone lab-ssd/vm-113-disk-0@retire-20261104 lab-ssd/clone-test
-#            (then mount read-only / boot a throwaway VM; never roll back the original)
-#   restore: zfs rollback <vol>@retire-20261104                 (destroys later writes: last resort)
-#
-# Snapshots do NOT survive `zfs destroy` of their volume, so the delete step for any VM must be paired
-# with a decision about the snapshot: keep the snapshot (and the volume with it) or accept losing the
-# only archive. The clinic for the retired labs' own disposal is Phase 11, not this file.
+- id: 110
+  name: kovn-cp1
+  state: retired
+  role: kube-ovn lab control plane
+  disk: lab-ssd:vm-110-disk-0 (30G, thin, discard=on)
+  cloudinit: lab-ssd:vm-110-cloudinit
+  disposition: retire
+  validation_required_before_delete: true
+  backup_path: /var/lib/vz/dump/vdc-retirement/vzdump-qemu-110-2026_11_06-12_26_04.vma.zst
+  backup_sha256: bbc1efaab8c91153527d5668472bbff7e79835ab6e2e2b98ca034cc3cc43b421
+  backup_verified: zstd-test + vma-verify
+  removal_approved: 2026-11-06 cleanup; DRA retirement explicitly confirmed
+  dependencies_resolved: Stopped, recovered configuration; source experiments retained;
+    independent archive; no shared disks in captured config
+  retired_on: '2026-11-06'
+- id: 111
+  name: kovn-w1
+  state: retired
+  role: kube-ovn lab worker
+  disk: lab-ssd:vm-111-disk-0 (30G, thin, discard=on)
+  cloudinit: lab-ssd:vm-111-cloudinit
+  disposition: retire
+  validation_required_before_delete: true
+  backup_path: /var/lib/vz/dump/vdc-retirement/vzdump-qemu-111-2026_11_06-12_26_57.vma.zst
+  backup_sha256: d636ccd96c608ae58d7cab41758dc008bc6100160b3ee4a7ea320808d9ee9cea
+  backup_verified: zstd-test + vma-verify
+  removal_approved: 2026-11-06 cleanup; DRA retirement explicitly confirmed
+  dependencies_resolved: Stopped, recovered configuration; source experiments retained;
+    independent archive; no shared disks in captured config
+  retired_on: '2026-11-06'
+- id: 112
+  name: kovn-w2
+  state: retired
+  role: kube-ovn lab worker
+  disk: lab-ssd:vm-112-disk-0 (30G, thin, discard=on)
+  cloudinit: lab-ssd:vm-112-cloudinit
+  disposition: retire
+  validation_required_before_delete: true
+  backup_path: /var/lib/vz/dump/vdc-retirement/vzdump-qemu-112-2026_11_06-12_27_51.vma.zst
+  backup_sha256: 071c221edc83fd9de3716511809afe179c9d19cf6a1e4c2ca77ba1081b88c52b
+  backup_verified: zstd-test + vma-verify
+  removal_approved: 2026-11-06 cleanup; DRA retirement explicitly confirmed
+  dependencies_resolved: Stopped, recovered configuration; source experiments retained;
+    independent archive; no shared disks in captured config
+  retired_on: '2026-11-06'
+- id: 113
+  name: kovn-tor
+  state: retired
+  role: FRR ToR router for the kube-ovn lab
+  disk: lab-ssd:vm-113-disk-0 (10G, thin, discard=on)
+  cloudinit: lab-ssd:vm-113-cloudinit
+  disposition: retire
+  validation_required_before_delete: true
+  backup_path: /var/lib/vz/dump/vdc-retirement/vzdump-qemu-113-2026_11_06-12_28_47.vma.zst
+  backup_sha256: dc91bbfc5e3395c55dedba240f9165bffb6965b321e181aafbc146796d040d5b
+  backup_verified: zstd-test + vma-verify
+  removal_approved: 2026-11-06 cleanup; DRA retirement explicitly confirmed
+  dependencies_resolved: Stopped, recovered configuration; source experiments retained;
+    independent archive; no shared disks in captured config
+  retired_on: '2026-11-06'
+- id: 120
+  name: kd-cp1
+  state: retired
+  role: DRA/KubeVirt lab control plane
+  disk: lab-ssd:vm-120-disk-0 (30G, thin, discard=on)
+  cloudinit: lab-ssd:vm-120-cloudinit
+  disposition: retire
+  validation_required_before_delete: true
+  backup_path: /var/lib/vz/dump/vdc-retirement/vzdump-qemu-120-2026_11_06-12_29_14.vma.zst
+  backup_sha256: 25574bd6443a2d7fdc0b8e1ce79f6c29441b675164643083988f7cc65773ad27
+  backup_verified: zstd-test + vma-verify
+  removal_approved: 2026-11-06 cleanup; DRA retirement explicitly confirmed
+  dependencies_resolved: Stopped, recovered configuration; source experiments retained;
+    independent archive; no shared disks in captured config
+  retired_on: '2026-11-06'
+- id: 121
+  name: kd-w1
+  state: retired
+  role: DRA/KubeVirt lab worker (claims hostpci 0000:19:00.1)
+  disk: lab-ssd:vm-121-disk-0 (30G, thin, discard=on)
+  cloudinit: lab-ssd:vm-121-cloudinit
+  disposition: retire
+  validation_required_before_delete: true
+  backup_path: /var/lib/vz/dump/vdc-retirement/vzdump-qemu-121-2026_11_06-12_30_47.vma.zst
+  backup_sha256: 49137954822e22749026d8ce13210dcb72961429e6d7106118eb13aa35a53d83
+  backup_verified: zstd-test + vma-verify
+  removal_approved: 2026-11-06 cleanup; DRA retirement explicitly confirmed
+  dependencies_resolved: Stopped, recovered configuration; source experiments retained;
+    independent archive; no shared disks in captured config
+  retired_on: '2026-11-06'
+- id: 122
+  name: kd-w2
+  state: retired
+  role: DRA/KubeVirt lab worker
+  disk: lab-ssd:vm-122-disk-0 (30G, thin, discard=on)
+  cloudinit: lab-ssd:vm-122-cloudinit
+  disposition: retire
+  validation_required_before_delete: true
+  backup_path: /var/lib/vz/dump/vdc-retirement/vzdump-qemu-122-2026_11_06-12_32_00.vma.zst
+  backup_sha256: fb15293b5760a2f387fc01c158eb09e1bfadd54fbe1f169290d305a2af120e97
+  backup_verified: zstd-test + vma-verify
+  removal_approved: 2026-11-06 cleanup; DRA retirement explicitly confirmed
+  dependencies_resolved: Stopped, recovered configuration; source experiments retained;
+    independent archive; no shared disks in captured config
+  retired_on: '2026-11-06'
 archive:
-  taken: "2026-11-04"
-  tag: "@retire-20261104"
-  count: 14
-  cost: "0B per snapshot at capture time"
-  verify_command: "zfs list -t snapshot | grep -c retire-20261104"
-  vm_configs: "recovered/vm-configs/vm-<id>-<name>.conf (7 files)"
-  prerequisite_for_delete: true
-
-# ---------------------------------------------------------------------------------------------------
-# The Phase 11 decision (2026-11-04). The plan asks for this to be finished or for the reason to be
-# stated. This is the reason, with the measurement that supports it.
-decision:
-  taken: "2026-11-04"
-  verdict: "keep the archive, delete nothing"
-  audit: "bin/verify-retirement.sh, 61 checks, 0 failures (docs/evidence/vdc-retirement.txt)"
-  reclaimed_if_deleted: "26.08 GiB of thin volumes across all seven assets (12.36 the kube-ovn lab, 13.72 the DRA lab)"
-  pool_headroom: "1.54 TB available on lab-ssd"
-  why: >-
-    The VMs are stopped, so they cost no RAM and no CPU, and the whole archive occupies 26.08 GiB of a
-    pool with 1.54 TB free. Deleting them would buy about 1.6% of the pool and would lose the only
-    bootable copy of both labs: the ZFS snapshots that make the restore possible do not survive
-    destroying the volumes they belong to. The inventories' own rule is validation before deletion, and
-    half of the set is not validated: the DRA/KubeVirt lab (120-122) is replaced by a DRA capability
-    that exists on the adopted cluster but has not been exercised from this repository. Deleting the
-    half that IS validated (110-113) would leave an inventory that is half-migrated and half-archived,
-    which is more confusing than the state it replaces.
-  what_was_done_instead: >-
-    The archive stopped being a claim and became a check: 61 assertions that every asset, volume,
-    snapshot, captured configuration and claimed disk size still matches the host, that the captured
-    configurations are byte-identical to the live ones, that no VM on the host is unclassified, and
-    that the adopted cluster is still running. The audit is read-only, so it cannot repair what it
-    checks.
-  trigger_to_revisit:
-    - "a RAM or disk constraint that actually bites (the GPU phases need RAM, not disk)"
-    - "a DRA exercise running from this repository against the adopted cluster, which would validate 120-122"
-    - "a decision that the kube-ovn lab is no longer a useful fallback, which is the one thing 110-113 still are"
-  if_revisited: >-
-    bin/retire-labs.sh would do it: it refuses unless the audit passes and refuses any asset whose
-    replacement is not marked verified above, so the deletion cannot be separated from the evidence.
+  location: /var/lib/vz/dump/vdc-retirement
+  verified_on: '2026-11-06'
+  restore_test: VM110 archive restored successfully as stopped VM190; no guest boot;
+    temporary copy removed
+  recovery: qmrestore BACKUP UNUSED_ID --storage lab-ssd --unique 1; review networking
+    and PCI before boot
+  scope: Full independent archives on the same physical host, not off-host disaster
+    recovery

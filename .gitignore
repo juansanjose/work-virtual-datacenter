@@ -59,3 +59,6 @@ network/netlab/**/host_vars/
 network/netlab/**/node_files/
 network/netlab/**/clab-*/
 network/netlab/**/*.lock
+
+# Local Kubernetes discovery and HTTP cache
+.kube/

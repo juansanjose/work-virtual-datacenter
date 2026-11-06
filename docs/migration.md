@@ -1,12 +1,6 @@
-# Per-project migration and adoption map
+# Historical adoption inventory (2026-11-04)
 
-Phase 1A asks for one row per project before anything moves: where it lives now, its revision, what is
-running, where its data and secrets are, how it gets adopted (not redeployed), how adoption is
-verified, and what its retirement status is. Uncommitted and untracked work is called out, because it
-is the part a clone or an archive loses.
-
-Adopted means "the running object stays; only its desired configuration is captured here". Nothing in
-this document was moved or reinstalled during inventory.
+This records the initial discovery, not current runtime state. See [current inventory](inventory.md), [retirement](retirement.md) and [validation](validation-2026-11-06.md). All seven old lab VMs have since been retired; the adopted releases remain.
 
 ## Source repositories on servidor
 
