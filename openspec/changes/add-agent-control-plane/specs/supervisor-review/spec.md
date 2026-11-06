@@ -9,6 +9,14 @@ Native Codex SHALL review Hermes/DeepSeek-authored PRs and bind findings to exac
 - **WHEN** a worker updates its PR
 - **THEN** Codex reviews the new revision and prior readiness is invalid
 
+### Requirement: Operator adoption of existing candidates
+An operator SHALL be able to adopt an existing PR for native Codex review by binding its exact repository, base, head and specification scope. An imported review-only candidate SHALL NOT dispatch Hermes, reserve implementation allowance or automatically merge.
+
+#### Scenario: Imported construction candidate requests changes
+- **WHEN** Codex records findings on an operator-adopted candidate
+- **THEN** the findings are published on GitHub and the candidate is blocked for operator correction
+- **AND** subsequent review resumes the same native PR thread on the updated exact head
+
 ### Requirement: Correction discussion
 Findings and author responses SHALL be recorded in GitHub review discussions.
 

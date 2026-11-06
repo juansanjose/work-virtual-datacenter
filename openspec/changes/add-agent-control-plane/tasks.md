@@ -6,8 +6,8 @@
 ## 2. Durable control plane
 - [x] 2.1 Implement SQLite registry, tasks, events, messages, usage and replay-safe projections.
 - [x] 2.2 Implement authenticated Control API, CLI and MCP client with operator separation.
-- [ ] 2.3 Implement budget/resource gates, dependencies, cancellation and Temporal execution.
-- [ ] 2.4 Implement restart reconciliation, NATS notifications and schedules.
+- [x] 2.3 Implement budget/resource gates, dependencies, cancellation and Temporal execution.
+- [x] 2.4 Implement restart reconciliation, NATS notifications and schedules.
 
 ## 3. Runtime and GitHub
 - [x] 3.1 Register eight workers and supervisor; validate direct Nous model access and prices.
@@ -17,7 +17,7 @@
 - [x] 3.5 Implement exact deployment approval boundary without modifying shared lab during implementation.
 
 ## 4. Visibility
-- [ ] 4.1 Integrate every agent/child with Herdr terminal or transcript views.
+- [x] 4.1 Integrate every agent/child with Herdr terminal or transcript views.
 - [x] 4.2 Provision fleet, spending, PR and health dashboards in existing pmon Grafana.
 - [x] 4.3 Reconcile existing usage exporter without duplicate totals; add alerts.
 
