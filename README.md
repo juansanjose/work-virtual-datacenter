@@ -6,6 +6,12 @@ Practice environment for Go network automation and GPU infrastructure work
 `PLAN.md` is the full consolidated plan. This repository is its implementation:
 the profiles this host can actually run, plus the evidence that they run.
 
+## Learn and test the projects
+
+Start with [the tutorial index](docs/tutorials/README.md). Each project has inspection commands,
+a guided exercise, expected results, troubleshooting and cleanup. The index labels tests that change
+devices, consume the GPU or start another runtime.
+
 ## What is here now
 
 **Claim audit, 2026-11-06:** the table mixes implemented features and historical
