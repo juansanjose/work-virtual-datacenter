@@ -1,5 +1,8 @@
 # agent-usage
 
+## Purpose
+Account for implementation and delegated sessions once, preserve each session accounting day, and reserve affordable work before dispatch without hiding unknown cost.
+
 ## ADDED Requirements
 
 ### Requirement: Stable accounting day

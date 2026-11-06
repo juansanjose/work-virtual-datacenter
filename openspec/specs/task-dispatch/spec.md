@@ -1,6 +1,9 @@
-# task-dispatch
+# task-dispatch Specification
 
-## ADDED Requirements
+## Purpose
+Define approved bounded execution, dependency checks, runtime metadata readiness, recurring read-only policies and restart reconciliation of existing jobs.
+
+## Requirements
 
 ### Requirement: Automated runtime metadata readiness
 An initially operator-validated pinned runtime SHALL refresh direct Nous model availability and finite token prices without inference. Refresh SHALL preserve original inference evidence, honor the current operator gate and refuse dispatch on failed or expired metadata. A timer SHALL retry transient failures.

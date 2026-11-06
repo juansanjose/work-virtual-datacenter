@@ -1,5 +1,8 @@
 # session-visibility
 
+## Purpose
+Define reusable local role context, native remote Herdr terminal relationships and bounded observable research delegation across coordinator and worker sessions.
+
 ## ADDED Requirements
 
 ### Requirement: Reusable roles

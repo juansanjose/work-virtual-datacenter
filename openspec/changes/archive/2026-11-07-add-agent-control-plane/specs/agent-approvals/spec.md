@@ -1,5 +1,8 @@
 # agent-approvals
 
+## Purpose
+Specify operator-only authorization for task intent and separately approved shared-lab deployment operations, including exact artifacts, actions, targets and expiry.
+
 ## ADDED Requirements
 
 ### Requirement: Operator authority

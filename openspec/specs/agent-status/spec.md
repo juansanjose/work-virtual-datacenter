@@ -1,6 +1,9 @@
-# agent-status
+# agent-status Specification
 
-## ADDED Requirements
+## Purpose
+Provide one versioned source of timestamped workflow status for role consoles, dashboards and fleet views, with replay-safe projections and honest unavailable observations.
+
+## Requirements
 
 ### Requirement: Unified queries
 Codex, dashboards and fleet views SHALL query one versioned status API with source freshness.

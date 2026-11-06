@@ -1,5 +1,8 @@
 # agent-monitoring
 
+## Purpose
+Define fleet, spending, PR delivery and infrastructure observations in the existing Grafana stack, with bounded metric labels and explicit observation freshness.
+
 ## ADDED Requirements
 
 ### Requirement: Existing Grafana

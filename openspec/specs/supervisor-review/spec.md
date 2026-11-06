@@ -1,6 +1,9 @@
-# supervisor-review
+# supervisor-review Specification
 
-## ADDED Requirements
+## Purpose
+Specify independent native Codex review of exact PR revisions, durable GitHub correction discussions and operator adoption of protected construction candidates.
+
+## Requirements
 
 ### Requirement: Independent review
 Native Codex SHALL review Hermes/DeepSeek-authored PRs and bind findings to exact head commits.
