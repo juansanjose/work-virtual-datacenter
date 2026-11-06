@@ -62,3 +62,17 @@ func TestHermesResultAlreadyContainsTotalInput(t *testing.T) {
 		t.Fatalf("canonical cache usage miscounted: %+v %v", e, err)
 	}
 }
+
+func TestRestoredShellDoesNotProveTheWorkerStillRuns(t *testing.T) {
+	shell := Terminal{Foreground: &TerminalForeground{Argv: []string{"/bin/bash", "--login"}}}
+	if terminalHasDriver(shell, "execute", "--task", "task") {
+		t.Fatal("restored shell accepted as worker")
+	}
+	scope := Terminal{Foreground: &TerminalForeground{Argv: []string{"systemd-run", "--scope", "/usr/local/bin/vdc-agent-control", "agents", "execute", "--config", "/etc/vdc-agents/executor.json", "--task", "task"}}}
+	if !terminalHasDriver(scope, "execute", "--task", "task") {
+		t.Fatal("fixed scoped driver not recognized")
+	}
+	if terminalHasDriver(scope, "execute", "--task", "other-task") {
+		t.Fatal("wrong task accepted as runtime proof")
+	}
+}

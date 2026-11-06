@@ -51,6 +51,9 @@ func (a *Activities) Launch(ctx context.Context, id string) (string, error) {
 	} else if err != nil {
 		return "", err
 	}
+	if agent.RootTask != t.ID || agent.Team != t.Team || agent.Runtime != "hermes" || agent.Model != "deepseek/deepseek-v4.1-flash-1017" || agent.Machine != "r640" {
+		return "", temporal.NewNonRetryableApplicationError("registered runtime identity collision", "policy", nil)
+	}
 	terminal, err := a.Herdr.Launch(ctx, t)
 	if err != nil {
 		return "", err
@@ -90,6 +93,9 @@ func (a *Activities) Observe(ctx context.Context, id string) (RuntimeState, erro
 		return RuntimeState{Unknown: true, Detail: err.Error()}, nil
 	}
 	if terminal.State == "live" {
+		if !terminalHasDriver(terminal, "execute", "--task", t.ID) {
+			return RuntimeState{Unknown: true, Detail: "expected worker driver is not observed; terminal may have restored a shell"}, nil
+		}
 		agent.Heartbeat = time.Now().UTC()
 		if err = a.Store.Put(NewID(), "agents", agent.ID, "scheduler", agent); err != nil {
 			return RuntimeState{}, err
@@ -111,6 +117,23 @@ func (a *Activities) Finish(ctx context.Context, id string, result RuntimeState)
 	}
 	if t.Status == "cancelled" {
 		return nil
+	}
+	if result.Success {
+		children, err := a.Store.List("delegations")
+		if err != nil {
+			return err
+		}
+		for _, raw := range children {
+			var child ResearchJob
+			if err = json.Unmarshal(raw, &child); err != nil {
+				return err
+			}
+			if child.TaskID == t.ID && (child.Status == "registered" || child.Status == "running") {
+				result.Success = false
+				result.Unknown = true
+				result.Detail = "research child outcome unresolved; reconcile before review"
+			}
+		}
 	}
 	state := "failed"
 	if result.Success {

@@ -419,3 +419,36 @@ func (g *GitHub) EnsureComment(ctx context.Context, number int, id, text string)
 	}
 	return fmt.Errorf("discussion inventory incomplete; refusing duplicate comment")
 }
+
+// CompleteIssue reconciles the backlog after a verified merge, including retry
+// after a coordinator restart. Only the exact task-owned issue can be closed.
+func (g *GitHub) CompleteIssue(ctx context.Context, t Task) error {
+	parsed, err := url.Parse(t.IssueURL)
+	if err != nil {
+		return err
+	}
+	prefix := "/" + g.Repository + "/issues/"
+	if parsed.Host != "github.com" || !strings.HasPrefix(parsed.Path, prefix) {
+		return fmt.Errorf("task issue belongs to a different repository")
+	}
+	number, err := strconv.Atoi(strings.TrimPrefix(parsed.Path, prefix))
+	if err != nil || number <= 0 {
+		return fmt.Errorf("invalid issue number")
+	}
+	var issue struct {
+		Body  string `json:"body"`
+		State string `json:"state"`
+	}
+	route := fmt.Sprintf("%s/issues/%d", g.repoPath(), number)
+	if err = g.call(ctx, "GET", route, nil, &issue); err != nil {
+		return err
+	}
+	marker := "<!-- vdc-task:" + t.ID + ":" + t.Digest() + " -->"
+	if !strings.Contains(issue.Body, marker) {
+		return fmt.Errorf("issue does not match approved task identity")
+	}
+	if issue.State == "closed" {
+		return nil
+	}
+	return g.call(ctx, "PATCH", route, map[string]string{"state": "closed", "state_reason": "completed"}, nil)
+}

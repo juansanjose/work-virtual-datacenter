@@ -275,24 +275,14 @@ func (s *Store) Admit(id string, now time.Time) (Task, error) {
 			return t, fmt.Errorf("%w: dependency %s unfinished", ErrConflict, id)
 		}
 	}
-	raw, err := list(tx, "tasks")
+	running, teams, err := implementationUse(tx, "")
 	if err != nil {
 		return t, err
 	}
-	running := 0
-	for _, r := range raw {
-		var other Task
-		if err = json.Unmarshal(r, &other); err != nil {
-			return t, err
-		}
-		if other.Status == "dispatching" || other.Status == "running" {
-			running++
-			if other.Team == t.Team {
-				return t, fmt.Errorf("%w: team already running", ErrConflict)
-			}
-		}
+	if teams[t.Team] {
+		return t, fmt.Errorf("%w: team has an active or unresolved writer", ErrConflict)
 	}
-	if running >= 2 {
+	if running+workerSlots(t) > 2 {
 		return t, fmt.Errorf("%w: implementation slots occupied", ErrConflict)
 	}
 	day := now.UTC().Format("2006-01-02")
@@ -521,6 +511,13 @@ func (s *Store) ReconcileLaunch(id, terminal string) error {
 	if t.Status != "blocked" || !strings.HasPrefix(t.Error, "launch unresolved:") || t.ApprovalDigest != t.Digest() {
 		return ErrConflict
 	}
+	used, teams, err := implementationUse(tx, t.ID)
+	if err != nil {
+		return err
+	}
+	if teams[t.Team] || used+workerSlots(t) > 2 {
+		return fmt.Errorf("%w: recovery waits for its resource reservation", ErrConflict)
+	}
 	var a Agent
 	if err = get(tx, "agents", t.AgentID, &a); err != nil {
 		return err
@@ -533,6 +530,36 @@ func (s *Store) ReconcileLaunch(id, terminal string) error {
 	t.Error = "launch reconciled"
 	t.Updated = time.Now().UTC()
 	if err = put(tx, NewID(), "tasks", t.ID, "reconciler", t); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func workerSlots(t Task) int {
+	if t.AllowResearch {
+		return 2
+	}
+	return 1
+}
+
+func (s *Store) touchRuntime(id, terminal string) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var a Agent
+	if err = get(tx, "agents", id, &a); err != nil {
+		return err
+	}
+	if a.TerminalID != terminal {
+		return ErrConflict
+	}
+	if a.Status != "running" && a.Status != "working" && a.Status != "registered" {
+		return nil
+	}
+	a.Heartbeat = time.Now().UTC()
+	if err = put(tx, NewID(), "agents", id, "runtime-observer", a); err != nil {
 		return err
 	}
 	return tx.Commit()

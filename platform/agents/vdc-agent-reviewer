@@ -1,4 +1,4 @@
 #!/bin/sh
 set -eu
 test "$#" -eq 2
-exec /usr/local/bin/vdc-agent-control agents review --config /etc/vdc-agents/executor.json --task "$1" --head "$2"
+exec systemd-run --quiet --scope --slice=vdc-agents.slice --property=MemoryMax=256M --property=CPUQuota=50% /usr/local/bin/vdc-agent-control agents review --config /etc/vdc-agents/executor.json --task "$1" --head "$2"

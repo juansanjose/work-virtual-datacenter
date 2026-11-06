@@ -4,7 +4,7 @@
 - [x] 1.3 Record linked monitoring change and cumulative decisions.
 
 ## 2. Durable control plane
-- [ ] 2.1 Implement SQLite registry, tasks, events, messages, usage and replay-safe projections.
+- [x] 2.1 Implement SQLite registry, tasks, events, messages, usage and replay-safe projections.
 - [ ] 2.2 Implement authenticated Control API, CLI and MCP client with operator separation.
 - [ ] 2.3 Implement budget/resource gates, dependencies, cancellation and Temporal execution.
 - [ ] 2.4 Implement restart reconciliation, NATS notifications and schedules.

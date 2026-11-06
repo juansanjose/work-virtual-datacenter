@@ -197,7 +197,7 @@ func (a *API) read(w http.ResponseWriter, r *http.Request) {
 	parts := strings.Split(path, "/")
 	kind := parts[0]
 	switch kind {
-	case "agents", "tasks", "messages", "prs", "observations", "reviews", "checks":
+	case "agents", "tasks", "messages", "prs", "observations", "reviews", "checks", "delegations":
 	default:
 		respond(w, 404, map[string]string{"error": "unknown endpoint"})
 		return
@@ -338,6 +338,9 @@ func (a *API) write(w http.ResponseWriter, r *http.Request, p Principal) error {
 		var agent Agent
 		if err := decode(r, &agent); err != nil {
 			return err
+		}
+		if p.Role == "coordinator" && (agent.Machine != "local" || agent.Runtime != "codex" || !strings.HasPrefix(agent.ID, "console-")) {
+			return errForbidden
 		}
 		if !ValidID(agent.ID) || !ValidTeam(agent.Team) || (agent.Runtime != "codex" && agent.Runtime != "hermes") || agent.Model == "" {
 			return fmt.Errorf("invalid agent identity, runtime or model")

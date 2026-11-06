@@ -21,6 +21,7 @@ type RuntimeEvent struct {
 	Failed                   bool
 	Input, Output, CacheRead int64
 	CostUSD                  *float64
+	Delta                    bool
 	UsageKnown               bool
 }
 
@@ -56,7 +57,17 @@ func DecodeRuntimeEvent(runtime string, line []byte) (RuntimeEvent, error) {
 		_ = json.Unmarshal(m["session_id"], &e.SessionID)
 		switch typ {
 		case "text":
+			e.Delta = true
 			_ = json.Unmarshal(m["text"], &e.Text)
+		case "tool_use", "tool_result":
+			var name string
+			_ = json.Unmarshal(m["name"], &name)
+			if ValidID(name) {
+				e.Text = "Running tool: " + name
+				if typ == "tool_result" {
+					e.Text = "Completed tool: " + name
+				}
+			}
 		case "result":
 			e.Terminal = true
 			var code int
@@ -112,28 +123,40 @@ func DecodeRuntimeEvent(runtime string, line []byte) (RuntimeEvent, error) {
 		e.Terminal = typ == "turn.failed"
 		e.Failed = true
 		e.Text = string(m["error"])
-	case "item.completed":
+	case "item.started", "item.updated", "item.completed":
 		var item struct {
-			Type string `json:"type"`
-			Text string `json:"text"`
+			Type   string `json:"type"`
+			Text   string `json:"text"`
+			Server string `json:"server"`
+			Tool   string `json:"tool"`
+			Status string `json:"status"`
 		}
 		if err := json.Unmarshal(m["item"], &item); err == nil && item.Type == "agent_message" {
 			e.Text = item.Text
+		} else if item.Type == "mcp_tool_call" && ValidID(item.Server) && ValidID(item.Tool) {
+			e.Text = "MCP " + item.Server + "/" + item.Tool + " " + item.Status
+		} else if item.Type == "command_execution" {
+			e.Text = "Command execution " + item.Status
 		}
 	}
 	return e, nil
 }
 
 type Herdr struct{ Binary, Runner string }
+type TerminalForeground struct {
+	Argv []string `json:"argv"`
+}
+
 type Terminal struct {
-	ID       string          `json:"address"`
-	Name     string          `json:"name"`
-	ExitCode *int            `json:"exit_code"`
-	Signal   *int            `json:"signal"`
-	State    string          `json:"state"`
-	Reason   string          `json:"reason"`
-	Status   json.RawMessage `json:"status"`
-	Parent   string          `json:"parent"`
+	Foreground *TerminalForeground `json:"foreground"`
+	ID         string              `json:"address"`
+	Name       string              `json:"name"`
+	ExitCode   *int                `json:"exit_code"`
+	Signal     *int                `json:"signal"`
+	State      string              `json:"state"`
+	Reason     string              `json:"reason"`
+	Status     json.RawMessage     `json:"status"`
+	Parent     string              `json:"parent"`
 }
 
 func (h Herdr) command(ctx context.Context, args ...string) ([]byte, error) {
@@ -225,6 +248,8 @@ func FollowRuntimePriced(s *Store, agent Agent, stream io.Reader, logPath string
 	scanner.Buffer(make([]byte, 4096), 4<<20)
 	terminal := false
 	failed := false
+	activityText := ""
+	collectingText := false
 	for scanner.Scan() {
 		line := scanner.Bytes()
 		if _, err = f.Write(append(append([]byte{}, line...), '\n')); err != nil {
@@ -240,10 +265,23 @@ func FollowRuntimePriced(s *Store, agent Agent, stream io.Reader, logPath string
 		agent.Heartbeat = time.Now().UTC()
 		agent.Status = "running"
 		if e.Text != "" {
-			agent.Activity = e.Text
-			if len(agent.Activity) > 500 {
-				agent.Activity = agent.Activity[:500]
+			if e.Delta {
+				if !collectingText {
+					activityText = ""
+				}
+				collectingText = true
+				activityText += e.Text
+				if len(activityText) > 500 {
+					activityText = activityText[len(activityText)-500:]
+				}
+			} else {
+				collectingText = false
+				activityText = e.Text
+				if len(activityText) > 500 {
+					activityText = activityText[:500]
+				}
 			}
+			agent.Activity = activityText
 		}
 		if e.Terminal {
 			terminal = true
@@ -292,4 +330,21 @@ func FollowRuntimePriced(s *Store, agent Agent, stream io.Reader, logPath string
 		return errors.New("runtime reported failure")
 	}
 	return nil
+}
+
+func terminalHasDriver(t Terminal, operation, flag, id string) bool {
+	if t.Foreground == nil {
+		return false
+	}
+	args := t.Foreground.Argv
+	for i := 0; i+2 < len(args); i++ {
+		if args[i] == "/usr/local/bin/vdc-agent-control" && args[i+1] == "agents" && args[i+2] == operation {
+			for j := i + 3; j+1 < len(args); j++ {
+				if args[j] == flag && args[j+1] == id {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }

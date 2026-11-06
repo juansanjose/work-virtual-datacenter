@@ -8,12 +8,15 @@ Wants=vdc-agents.service
 Type=simple
 User=root
 Group=vdc-agents
+ExecStartPre=/usr/bin/curl --fail --silent --output /dev/null --max-time 10 http://127.0.0.1:8740/healthz
 ExecStart=/usr/local/bin/vdc-agent-control agents executor --config /etc/vdc-agents/executor.json
 Restart=on-failure
 RestartSec=5
 RuntimeDirectory=vdc-agent-executor
 RuntimeDirectoryMode=0750
+RuntimeDirectoryPreserve=yes
 UMask=0077
+Slice=vdc-agents.slice
 MemoryMax=256M
 CPUQuota=50%
 

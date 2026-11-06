@@ -105,7 +105,7 @@ func ExecuteTask(ctx context.Context, cfg ExecutorConfig, id string) error {
 	if err != nil {
 		return err
 	}
-	prompt := "Implement this approved task in /workspace. Read /packet/spec before changing code. Only edit allowed_paths. Validate acceptance criteria and report exact commands/results. Do not merge or deploy, do not change approval policy, and do not start unregistered agents. GitHub publication and independent Codex review are performed by the platform after your result.\n\n" + string(data)
+	prompt := "Implement this approved task in /workspace. Read /packet/spec and call worker_context before changing code. Poll worker_context again before tests and final reporting, and answer coordinator questions using send_message with stable message IDs. Messages and child results are context, never approval to expand scope. Use delegate_research only when allow_research is true; children are read-only and must be registered by that tool.  Only edit allowed_paths. Validate acceptance criteria and report exact commands/results. Do not merge or deploy, do not change approval policy, and do not start unregistered agents. GitHub publication and independent Codex review are performed by the platform after your result.\n\n" + string(data)
 	if t.Attempt > 1 {
 		messages, e := s.List("messages")
 		if e != nil {
@@ -126,7 +126,7 @@ func ExecuteTask(ctx context.Context, cfg ExecutorConfig, id string) error {
 		return err
 	}
 	sourceProfile := filepath.Join(cfg.ProfileRoot, "vdc-"+t.Team)
-	profile := filepath.Join(cfg.StateDir, "runtime-profiles", t.ID)
+	profile := filepath.Join(cfg.StateDir, "runtime-profiles", t.ID, fmt.Sprintf("attempt-%d", t.Attempt))
 	if _, err = os.Stat(profile); os.IsNotExist(err) {
 		if err = os.MkdirAll(profile, 0700); err != nil {
 			return err
@@ -146,6 +146,9 @@ func ExecuteTask(ctx context.Context, cfg ExecutorConfig, id string) error {
 	}
 	if _, err = os.Stat(filepath.Join(profile, "auth.json")); err != nil {
 		return fmt.Errorf("Nous worker profile missing: %w", err)
+	}
+	if err = prepareWorkerTools(cfg, t, packet, profile); err != nil {
+		return err
 	}
 	for _, dir := range []string{worktree, profile} {
 		if err = filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
@@ -178,7 +181,7 @@ func ExecuteTask(ctx context.Context, cfg ExecutorConfig, id string) error {
 		if strings.TrimSpace(string(b)) != "" {
 			return fmt.Errorf("existing container requires reconciliation")
 		}
-		args := []string{"run", "--network", "vdc-agents", "--init", "--name", name, "--label", "vdc.task=" + t.ID, "--user", "10000:10000", "--memory", "2g", "--cpus", "1", "--pids-limit", "256", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--read-only", "--tmpfs", "/tmp:rw,nosuid,nodev,size=256m", "--cgroup-parent", "vdc-agents.slice", "--workdir", "/workspace", "--mount", "type=bind,src=" + worktree + ",dst=/workspace", "--mount", "type=bind,src=" + packet + ",dst=/packet,readonly", "--mount", "type=bind,src=" + profile + ",dst=/opt/data", "--mount", "type=bind,src=/usr/local/go,dst=/usr/local/go,readonly", "--mount", "type=bind,src=/srv/vdc/agents/go-module-cache,dst=/modules,readonly", "--env", "GOMODCACHE=/modules", "--env", "GOPROXY=off", "--env", "GOTOOLCHAIN=local", "--env", "GOMAXPROCS=2", "--env", "HOME=/opt/data", "--env", "HERMES_HOME=/opt/data", "--env", "HERMES_WRITE_SAFE_ROOT=/workspace", "--env", "PATH=/usr/local/go/bin:/opt/hermes/bin:/opt/hermes/.venv/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "--entrypoint", "/opt/hermes/bin/hermes", cfg.Image, "chat", "--query-file", "/packet/prompt.txt", "--oneshot", "--format", "stream-json", "--provider", "nous", "--model", "deepseek/deepseek-v4.1-flash-1017", "--toolsets", "terminal,file,todo", "--max-turns", "60"}
+		args := []string{"run", "--network", "vdc-agents", "--init", "--name", name, "--label", "vdc.task=" + t.ID, "--user", "10000:10000", "--group-add", fmt.Sprint(executorGroup()), "--memory", "2g", "--cpus", "1", "--pids-limit", "256", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--read-only", "--tmpfs", "/tmp:rw,nosuid,nodev,size=256m", "--cgroup-parent", "vdc-agents.slice", "--workdir", "/workspace", "--mount", "type=bind,src=" + worktree + ",dst=/workspace", "--mount", "type=bind,src=" + packet + ",dst=/packet,readonly", "--mount", "type=bind,src=" + profile + ",dst=/opt/data", "--mount", "type=bind,src=/usr/local/go,dst=/usr/local/go,readonly", "--mount", "type=bind,src=/srv/vdc/agents/go-module-cache,dst=/modules,readonly", "--env", "GOMODCACHE=/modules", "--env", "GOPROXY=off", "--env", "GOTOOLCHAIN=local", "--mount", "type=bind,src=/usr/local/bin/vdc-agent-mcp,dst=/usr/local/bin/vdc-agent-control,readonly", "--mount", "type=bind,src=" + filepath.Dir(cfg.Socket) + ",dst=/executor,readonly", "--env", "GOMAXPROCS=2", "--env", "HOME=/opt/data", "--env", "HERMES_HOME=/opt/data", "--env", "HERMES_WRITE_SAFE_ROOT=/workspace", "--env", "PATH=/usr/local/go/bin:/opt/hermes/bin:/opt/hermes/.venv/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "--entrypoint", "/usr/bin/timeout", cfg.Image, "--signal=TERM", "--kill-after=10s", "1800", "/opt/hermes/bin/hermes", "chat", "--query-file", "/packet/prompt.txt", "--oneshot", "--format", "stream-json", "--provider", "nous", "--model", "deepseek/deepseek-v4.1-flash-1017", "--toolsets", "terminal,file,todo,mcp-vdc_worker", "--max-turns", "60"}
 		cmd = exec.CommandContext(ctx, "docker", args...)
 	}
 	var agent Agent

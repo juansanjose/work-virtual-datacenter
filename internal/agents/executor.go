@@ -9,10 +9,14 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"os/user"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 )
+
+type executorPeerKey struct{}
 
 type ExecutorConfig struct {
 	Socket             string                `json:"socket"`
@@ -31,6 +35,7 @@ type ExecutorConfig struct {
 	CodexPackage       string                `json:"codex_package"`
 	MCPBinary          string                `json:"mcp_binary"`
 	CodexAuth          string                `json:"codex_auth"`
+	ResearchRunner     string                `json:"research_runner"`
 	ReviewerRunner     string                `json:"reviewer_runner"`
 	EnableGitHub       bool                  `json:"enable_github"`
 	HerdrSpaces        map[string]string     `json:"herdr_spaces"`
@@ -79,7 +84,19 @@ func ServeExecutor(ctx context.Context, cfg ExecutorConfig) error {
 	done := make(chan struct{})
 	go func() { defer close(done); RunGitHubServices(servicesCtx, s, cfg) }()
 	defer func() { cancelServices(); <-done }()
+	account, err := user.Lookup("vdc-agents")
+	if err != nil {
+		return err
+	}
+	serviceUID, err := strconv.Atoi(account.Uid)
+	if err != nil {
+		return err
+	}
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "POST" && r.URL.Path == "/worker" {
+			serveWorkerTool(ctx, s, cfg, w, r)
+			return
+		}
 		if r.Method == "POST" && r.URL.Path == "/review" {
 			serveReviewTool(ctx, s, cfg, w, r)
 			return
@@ -94,6 +111,11 @@ func ServeExecutor(ctx context.Context, cfg ExecutorConfig) error {
 		}
 		if err := decode(r, &req); err != nil {
 			http.Error(w, err.Error(), 400)
+			return
+		}
+		uid, known := r.Context().Value(executorPeerKey{}).(uint32)
+		if !known || (uid != 0 && uid != uint32(serviceUID)) {
+			http.Error(w, "Herdr control requires the service or operator identity", 403)
 			return
 		}
 		args, err := executorArgs(s, cfg, req.Args)
@@ -119,7 +141,12 @@ func ServeExecutor(ctx context.Context, cfg ExecutorConfig) error {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write(b)
 	})
-	server := &http.Server{Handler: handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 50 * time.Second}
+	server := &http.Server{ConnContext: func(ctx context.Context, c net.Conn) context.Context {
+		if uid, e := executorPeerUID(c); e == nil {
+			return context.WithValue(ctx, executorPeerKey{}, uid)
+		}
+		return ctx
+	}, Handler: handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 50 * time.Second}
 	go func() {
 		<-ctx.Done()
 		shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)

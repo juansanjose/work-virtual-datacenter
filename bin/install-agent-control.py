@@ -94,20 +94,24 @@ def main():
     for filename in ('vdc-agent-executor.service', 'vdc-agents.slice', 'vdc-agent-network.service'):
         shutil.copy2(source / 'platform/agents' / filename, Path('/etc/systemd/system') / filename)
     Path('/usr/local/libexec').mkdir(exist_ok=True)
-    for filename in ('vdc-agent-hc', 'vdc-agent-runner', 'vdc-agent-reviewer', 'vdc-agent-network'):
+    for filename in ('vdc-agent-hc', 'vdc-agent-runner', 'vdc-agent-reviewer', 'vdc-agent-network', 'vdc-agent-researcher'):
         shutil.copy2(source / 'platform/agents' / filename, Path('/usr/local/libexec') / filename)
         Path('/usr/local/libexec', filename).chmod(0o755)
     executor = config / 'executor.json'
     if not executor.exists():
         executor.write_text(json.dumps(dict(socket='/run/vdc-agent-executor/herdr.sock',
             state_dir=str(state), herdr_binary='/root/.local/bin/herdr-core',
-            runner='/usr/local/libexec/vdc-agent-runner', reviewer_runner='/usr/local/libexec/vdc-agent-reviewer',
+            runner='/usr/local/libexec/vdc-agent-runner', reviewer_runner='/usr/local/libexec/vdc-agent-reviewer', research_runner='/usr/local/libexec/vdc-agent-researcher',
             enable_github=False, auto_merge=False,
             image='nousresearch/hermes-agent@sha256:adb7890916de63245523492be8f68f9d2095fecbec4e2a6dab7960381f0fc002',
             profile_root=str(state / 'profiles'),
             repositories={'github.com/juansanjose/work-virtual-datacenter': '/root/work/virtual-datacenter'},
             pricing={}), indent=2) + '\n')
     executor.chmod(0o600)
+    settings = json.loads(executor.read_text())
+    settings.setdefault('research_runner', '/usr/local/libexec/vdc-agent-researcher')
+    settings.setdefault('mcp_binary', '/usr/local/bin/vdc-agent-mcp')
+    executor.write_text(json.dumps(settings, indent=2) + '\n')
     catalog = state / 'nous-models.json'
     if catalog.exists():
         settings = json.loads(executor.read_text())
@@ -134,7 +138,7 @@ def main():
             time.sleep(0.2)
     else:
         raise SystemExit('installed service did not become healthy; inspect journalctl -u vdc-agents')
-    print('Installed agent control service. Dispatch remains gated by runtime validation.')
+    print('Installed agent control service; existing dispatch settings and credentials preserved.')
 
 
 if __name__ == '__main__':

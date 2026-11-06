@@ -22,3 +22,19 @@ All delegated children SHALL be visible as real terminals or explicit transcript
 #### Scenario: Visible children
 - **WHEN** a runtime cannot report child lifecycle
 - **THEN** that delegation path is disabled
+
+
+### Requirement: Scoped managed research
+Implementation tasks MAY authorize bounded read-only research in their approved scope. This permission SHALL bind to the task digest. The coordinator SHALL register children before inference, link their real Herdr parent, and account each child's own runtime session once.
+
+#### Scenario: Permission is absent
+- **WHEN** a worker without approved research permission requests a child
+- **THEN** no child runtime is launched
+
+#### Scenario: Research runs
+- **WHEN** an admitted worker requests approved research
+- **THEN** a read-only Qwen child receives captured source, at most 15 turns and 180 seconds, without the parent's writable checkout, shell, file tools or further delegation
+
+#### Scenario: Runtime is uncertain
+- **WHEN** a child or parent cannot be reconciled
+- **THEN** its resource lease remains reserved and the same request ID is reconciled before another launch

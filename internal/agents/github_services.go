@@ -119,6 +119,12 @@ func githubTick(ctx context.Context, s *Store, cfg ExecutorConfig) error {
 				return err
 			}
 		}
+		if t.Status == "completed" {
+			if err = publisher.CompleteIssue(ctx, t); err != nil {
+				return err
+			}
+			continue
+		}
 		if t.Status != "review" {
 			continue
 		}
@@ -174,7 +180,7 @@ func githubTick(ctx context.Context, s *Store, cfg ExecutorConfig) error {
 			}
 			continue
 		}
-		if p.Checks != "passed" {
+		if p.Checks != "passed" && p.Checks != "failed" {
 			continue
 		}
 		key := reviewKey(t.ID, p.HeadSHA)
@@ -301,7 +307,15 @@ func launchSupervisor(ctx context.Context, s *Store, cfg ExecutorConfig, t Task,
 }
 
 func implementationReport(cfg ExecutorConfig, t Task) (string, error) {
-	file, err := os.Open(filepath.Join(cfg.StateDir, "artifacts", t.ID, fmt.Sprintf("attempt-%d", t.Attempt), "runtime.jsonl"))
+	report, err := hermesResult(filepath.Join(cfg.StateDir, "artifacts", t.ID, fmt.Sprintf("attempt-%d", t.Attempt), "runtime.jsonl"))
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("Hermes/DeepSeek implementation attempt %d\n\n%s", t.Attempt, report), nil
+}
+
+func hermesResult(transcript string) (string, error) {
+	file, err := os.Open(transcript)
 	if err != nil {
 		return "", err
 	}
@@ -327,5 +341,5 @@ func implementationReport(cfg ExecutorConfig, t Task) (string, error) {
 	if len(report) > 48000 {
 		report = report[:48000]
 	}
-	return fmt.Sprintf("Hermes/DeepSeek correction round %d\n\n%s", t.Attempt, report), nil
+	return report, nil
 }

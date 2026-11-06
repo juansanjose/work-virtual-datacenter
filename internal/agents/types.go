@@ -58,6 +58,7 @@ type Task struct {
 	AllowedPaths   []string  `json:"allowed_paths"`
 	Dependencies   []string  `json:"dependencies"`
 	EstimateUSD    float64   `json:"estimate_usd"`
+	AllowResearch  bool      `json:"allow_research,omitempty"`
 	Status         string    `json:"status"`
 	ApprovalDigest string    `json:"approval_digest,omitempty"`
 	AgentID        string    `json:"agent_id,omitempty"`

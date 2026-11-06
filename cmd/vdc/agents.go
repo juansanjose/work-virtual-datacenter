@@ -47,6 +47,7 @@ func agentsCmd(args []string) int {
 	method := fs.String("method", "GET", "request method")
 	path := fs.String("path", "/v1/status", "API path")
 	file := fs.String("file", "", "request body file (- for stdin)")
+	childID := fs.String("child", "", "registered research child ID")
 	taskID := fs.String("task", "", "approved task ID")
 	socket := fs.String("socket", "/run/vdc-agent-executor/herdr.sock", "executor socket")
 	team := fs.String("team", "", "team filter for view")
@@ -59,9 +60,11 @@ func agentsCmd(args []string) int {
 	defer stop()
 	var err error
 	switch args[0] {
+	case "worker-mcp":
+		err = agents.ServeWorkerMCP(ctx, *contextFile, os.Stdin, os.Stdout)
 	case "review-mcp":
 		err = agents.ServeReviewMCP(ctx, *contextFile, os.Stdin, os.Stdout)
-	case "executor", "execute", "review", "reconcile-runtime", "retry-review":
+	case "executor", "execute", "review", "reconcile-runtime", "retry-review", "retry-check", "research":
 		var cfg agents.ExecutorConfig
 		var b []byte
 		b, err = os.ReadFile(*config)
@@ -71,7 +74,11 @@ func agentsCmd(args []string) int {
 		if err = json.Unmarshal(b, &cfg); err != nil {
 			break
 		}
-		if args[0] == "retry-review" {
+		if args[0] == "research" {
+			err = agents.ExecuteResearch(ctx, cfg, *childID)
+		} else if args[0] == "retry-check" {
+			err = agents.AuthorizeCheckRetry(cfg, *taskID, *head)
+		} else if args[0] == "retry-review" {
 			err = agents.RetryToolingReview(ctx, cfg, *taskID, *head)
 		} else if args[0] == "reconcile-runtime" {
 			err = agents.ReconcileRuntime(ctx, cfg, *taskID)
