@@ -1,0 +1,9 @@
+{
+  "openspec": "1.16.0",
+  "sqlite_driver": "github.com/mattn/go-sqlite3@v1.14.53",
+  "herdr_core": "0.1.18",
+  "codex_supervisor": "0.166.0",
+  "supervisor_model": "gpt-6.1-sol",
+  "hermes_worker_image": "nousresearch/hermes-agent@sha256:adb7890916de63245523492be8f68f9d2095fecbec4e2a6dab7960381f0fc002",
+  "hermes_worker_version": "0.23.0"
+}

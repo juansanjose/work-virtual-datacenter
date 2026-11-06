@@ -1,0 +1,6 @@
+[Unit]
+Description=Aggregate memory budget for VDC agent platform and worker containers
+
+[Slice]
+MemoryMax=8G
+CPUQuota=400%

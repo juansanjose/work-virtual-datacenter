@@ -1,0 +1,41 @@
+#!/usr/bin/env python3
+"""Own bridge only: public HTTP(S) egress, no lab/host access or peer traffic."""
+import json
+import subprocess
+
+
+def run(*args, check=True):
+    return subprocess.run(args, check=check, capture_output=True, text=True)
+
+
+def rule(chain, *args):
+    if run('iptables', '-w', '-C', chain, *args, check=False).returncode:
+        run('iptables', '-w', '-A', chain, *args)
+
+
+network = run('docker', 'network', 'inspect', 'vdc-agents', check=False)
+if network.returncode:
+    run('docker', 'network', 'create', '--driver', 'bridge', '--subnet', '172.31.248.0/24',
+        '--opt', 'com.docker.network.bridge.name=vdc-agents0',
+        '--opt', 'com.docker.network.bridge.enable_icc=false', 'vdc-agents')
+else:
+    spec = json.loads(network.stdout)[0]
+    if (spec.get('EnableIPv6') or spec['Options'].get('com.docker.network.bridge.name') != 'vdc-agents0'
+            or spec['IPAM']['Config'] != [{'Subnet': '172.31.248.0/24', 'Gateway': '172.31.248.1'}]):
+        raise SystemExit('existing vdc-agents network differs from expected policy')
+for chain in ('VDC-AGENT-EGRESS', 'VDC-AGENT-HOST'):
+    run('iptables', '-w', '-N', chain, check=False)
+rule('VDC-AGENT-EGRESS', '-m', 'conntrack', '--ctstate', 'ESTABLISHED,RELATED', '-j', 'ACCEPT')
+for address in ('0.0.0.0/8', '10.0.0.0/8', '100.64.0.0/10', '127.0.0.0/8', '169.254.0.0/16',
+                '172.16.0.0/12', '192.168.0.0/16', '224.0.0.0/4', '240.0.0.0/4'):
+    rule('VDC-AGENT-EGRESS', '-d', address, '-j', 'REJECT')
+rule('VDC-AGENT-EGRESS', '-p', 'tcp', '-m', 'multiport', '--dports', '80,443', '-j', 'ACCEPT')
+rule('VDC-AGENT-EGRESS', '-j', 'REJECT')
+rule('VDC-AGENT-HOST', '-m', 'conntrack', '--ctstate', 'ESTABLISHED,RELATED', '-j', 'ACCEPT')
+rule('VDC-AGENT-HOST', '-j', 'REJECT')
+# Insert only these scoped jumps; preserve all existing containerlab and lab rules.
+for chain, target in (('DOCKER-USER', 'VDC-AGENT-EGRESS'), ('INPUT', 'VDC-AGENT-HOST')):
+    args = ('-i', 'vdc-agents0', '-j', target)
+    if run('iptables', '-w', '-C', chain, *args, check=False).returncode:
+        run('iptables', '-w', '-I', chain, '1', *args)
+print('Agent bridge policy installed; other networks preserved.')

@@ -1,0 +1,13 @@
+{
+  "observed_at": "2026-11-06T20:53:18.891789+00:00",
+  "checks": {
+    "coordinator_deployment_approval": 403,
+    "operator_stale_deployment_digest": 409,
+    "changed_immutable_targets": 409,
+    "forged_approval_stripped": true,
+    "deployment_execution_enabled": false,
+    "coordinator_schedule_approval": 403
+  },
+  "deployment_id": "acceptance-boundary-20261106T205318",
+  "scope": "Only proposed, unapproved authorization record; no deployment executor or lab mutation."
+}

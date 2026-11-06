@@ -1,0 +1,4 @@
+#!/bin/sh
+set -eu
+test "$#" -eq 1
+exec systemd-run --quiet --scope --slice=vdc-agents.slice --property=MemoryMax=256M --property=CPUQuota=50% /usr/local/bin/vdc-agent-control agents research --config /etc/vdc-agents/executor.json --child "$1"

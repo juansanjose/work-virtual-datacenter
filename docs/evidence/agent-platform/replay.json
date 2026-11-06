@@ -1,0 +1,9 @@
+{
+  "verified": true,
+  "records": 43,
+  "events": 7571,
+  "projection_sha256": "f57880adbd2066cc3dcd279a0a9534a206979ef129bfe8080485edad92f26974",
+  "reservation_count": 2,
+  "live_database_modified": false,
+  "method": "SQLite online backup followed by event replay and equality check on the isolated copy"
+}

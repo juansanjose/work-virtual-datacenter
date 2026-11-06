@@ -1,0 +1,24 @@
+[Unit]
+Description=Restricted executor broker for VDC agent Herdr terminals
+After=network-online.target docker.service vdc-agents.service vdc-agent-network.service
+Requires=docker.service vdc-agent-network.service
+Wants=vdc-agents.service
+
+[Service]
+Type=simple
+User=root
+Group=vdc-agents
+ExecStartPre=/usr/bin/curl --fail --silent --output /dev/null --max-time 10 --retry 10 --retry-connrefused --retry-delay 1 --retry-max-time 30 http://127.0.0.1:8740/healthz
+ExecStart=/usr/local/bin/vdc-agent-control agents executor --config /etc/vdc-agents/executor.json
+Restart=on-failure
+RestartSec=5
+RuntimeDirectory=vdc-agent-executor
+RuntimeDirectoryMode=0750
+RuntimeDirectoryPreserve=yes
+UMask=0077
+Slice=vdc-agents.slice
+MemoryMax=256M
+CPUQuota=50%
+
+[Install]
+WantedBy=multi-user.target

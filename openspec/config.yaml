@@ -1,0 +1,14 @@
+schema: spec-driven
+context: |
+  Go virtual datacenter lab on r640. Existing Temporal and NATS services must be reused.
+  Agent workflow: local Codex role sessions coordinate remote Hermes/DeepSeek implementers.
+  Native Codex (gpt-6.1-sol, medium) independently reviews their GitHub PRs.
+  Herdr Core owns remote terminals; the Control API owns workflow and status.
+  Preserve all requirements and decisions in changes/add-agent-control-plane.
+  Do not claim unverified capabilities or mark tasks complete without evidence.
+  Never place credentials or runtime databases in Git.
+rules:
+  specs:
+    - Use observable SHALL requirements with concrete WHEN/THEN scenarios.
+  tasks:
+    - Record implementation and live acceptance separately.

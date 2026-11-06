@@ -1,0 +1,30 @@
+[Unit]
+Description=VDC agent control API and durable engineering scheduler
+After=network-online.target vdc-temporal.service vdc-nats.service
+Wants=network-online.target vdc-temporal.service vdc-nats.service
+
+[Service]
+Type=simple
+User=vdc-agents
+Group=vdc-agents
+Slice=vdc-agents.slice
+Environment=HOME=/srv/vdc/agents
+ExecStart=/usr/local/bin/vdc-agent-control agents serve --config /etc/vdc-agents/server.json
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+UMask=0077
+MemoryMax=1G
+CPUQuota=100%
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/srv/vdc/agents
+RestrictSUIDSGID=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+ProtectKernelModules=true
+
+[Install]
+WantedBy=multi-user.target

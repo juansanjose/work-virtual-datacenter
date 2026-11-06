@@ -1,0 +1,94 @@
+{
+  "observed_at": "2026-11-06T21:04:59.141544+00:00",
+  "task_id": "fleet-summary-research-20261106",
+  "task_status": "completed",
+  "agents": [
+    {
+      "id": "child-cdb3c36e6beda7a29af0",
+      "parent_id": "fleet-summary-research-20261106-1",
+      "runtime": "hermes",
+      "model": "qwen/qwen3.8-flash",
+      "status": "completed",
+      "session_id": "local-e666754a8eaf5045753ebf1f739baac8bc32832783eb18fe85cbfafbca4133fe",
+      "terminal_id": "t1x"
+    },
+    {
+      "id": "fleet-summary-research-20261106-1",
+      "parent_id": "engineer-go",
+      "runtime": "hermes",
+      "model": "deepseek/deepseek-v4.1-flash-1017",
+      "status": "completed",
+      "session_id": "local-d35e6b9239fb39e713e5a045d8788952580104a4f40a5a3c1f30801519fa9239",
+      "terminal_id": "t1w"
+    },
+    {
+      "id": "review-f28020b2ec8a0eeb3e6f",
+      "parent_id": "supervisor",
+      "runtime": "codex",
+      "model": "gpt-6.1-sol",
+      "status": "completed",
+      "session_id": "01a1b2a2-c1dd-7bd1-b8d6-a3dd216ecad5",
+      "terminal_id": "t1y"
+    }
+  ],
+  "child_actual_core_parent": "t1w",
+  "child_readonly_rootfs": true,
+  "child_mount_destinations": [
+    "/packet",
+    "/opt/data"
+  ],
+  "child_exit_code": 0,
+  "captured_source_digest": "f0b174ce8a2bdb93f0ddf0ddb1cb95edd36d07a0bfd9d7835596d960d3ba5d45",
+  "usage": [
+    {
+      "id": "usage-0e533369ce388bacd23fa27d9c2c4ac4",
+      "agent_id": "review-f28020b2ec8a0eeb3e6f",
+      "session_id": "01a1b2a2-c1dd-7bd1-b8d6-a3dd216ecad5",
+      "team": "supervisor",
+      "model": "gpt-6.1-sol",
+      "billing": "account",
+      "input_tokens": 1183257,
+      "output_tokens": 2112,
+      "cache_read_tokens": 1117568,
+      "cost_usd": null,
+      "cost_kind": "unavailable",
+      "day": "2026-11-06",
+      "observed": "2026-11-06T21:01:27.366195817Z"
+    },
+    {
+      "id": "usage-db2eabc81d7e80463a85d50eb227424c",
+      "agent_id": "fleet-summary-research-20261106-1",
+      "session_id": "local-d35e6b9239fb39e713e5a045d8788952580104a4f40a5a3c1f30801519fa9239",
+      "team": "go",
+      "model": "deepseek/deepseek-v4.1-flash-1017",
+      "billing": "metered",
+      "input_tokens": 279959,
+      "output_tokens": 6438,
+      "cache_read_tokens": 226688,
+      "cost_usd": 0.012533513999999999,
+      "cost_kind": "estimated",
+      "day": "2026-11-06",
+      "observed": "2026-11-06T20:50:48.802496732Z"
+    },
+    {
+      "id": "usage-fb3b9f94beb6300ab6b2d86b90e3ac86",
+      "agent_id": "child-cdb3c36e6beda7a29af0",
+      "session_id": "local-e666754a8eaf5045753ebf1f739baac8bc32832783eb18fe85cbfafbca4133fe",
+      "team": "go",
+      "model": "qwen/qwen3.8-flash",
+      "billing": "metered",
+      "input_tokens": 5391,
+      "output_tokens": 11838,
+      "cache_read_tokens": 0,
+      "cost_usd": 0.0063725100000000005,
+      "cost_kind": "estimated",
+      "day": "2026-11-06",
+      "observed": "2026-11-06T20:41:09.264752654Z"
+    }
+  ],
+  "one_pr_for_task_branch": true,
+  "pr_url": "https://github.com/juansanjose/work-virtual-datacenter/pull/5",
+  "reviewed_head": "924273c9175503f6d31726377f50942b93784aee",
+  "merge_commit": "6cb86dd7e7435ac482939536f0ae16283abc7f2d",
+  "same_worker_after_two_service_restarts": true
+}

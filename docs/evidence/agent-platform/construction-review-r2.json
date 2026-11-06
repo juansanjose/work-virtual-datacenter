@@ -1,0 +1,35 @@
+{
+  "observed_at": "2026-11-06T21:56:51.261146+00:00",
+  "review": {
+    "findings": [
+      {
+        "body": "[P2] Allow an authorized review retry after verifying prior termination. After an infrastructure check failure ends ReviewTask, retry-check marks the check retry_authorized, but leaves the existing reviewer agent. Every subsequent launchSupervisor call reaches this branch and refuses the finished reviewer; a live terminal also returns without starting another turn. The authorized check and resumed review therefore never run. Add a recovery transition that verifies the old runtime stopped and schedules a new attempt while preserving its evidence and native thread.",
+        "line": 274,
+        "path": "internal/agents/github_services.go"
+      },
+      {
+        "body": "[P2] Reserve shared capacity before launching concurrent checks. The MCP bridge now permits four simultaneous calls, so go_test, go_vet and python_install can each launch a separate 1 GiB container here. With two 2 GiB implementation workers and the 1 GiB reviewer, those checks admit 8 GiB before accounting for the API and broker, exceeding the shared slice's 8 GiB capacity and risking OOM termination. Serialize check execution or admit it through a shared resource lease while retaining concurrent file reads.",
+        "line": 132,
+        "path": "internal/agents/review_tools.go"
+      }
+    ],
+    "head_sha": "21816dd9afeb5a626320503231fbb4df7bfb9534",
+    "id": "review-590790b69ca1113bb999",
+    "low_risk": false,
+    "summary": "The four original findings are corrected and covered by regression tests. Two recovery and resource-admission defects remain. Protected infrastructure and control-policy changes are not low risk.",
+    "tests": [
+      "go_test passed in the isolated credential-free container for this exact head."
+    ],
+    "verdict": "changes_requested"
+  },
+  "agent": {
+    "id": "review-8f13549fe36f69d69bc2",
+    "model": "gpt-6.1-sol",
+    "runtime": "codex",
+    "root_task": "platform-construction-review-20261106-r2",
+    "session_id": "01a1b2af-0101-78b0-888e-61fadc42488a",
+    "terminal_id": "t20",
+    "status": "completed"
+  },
+  "source_pr": "https://github.com/juansanjose/work-virtual-datacenter/pull/6"
+}
