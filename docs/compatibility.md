@@ -98,10 +98,21 @@ service in Go over KubeVirt's own API.
 - **DRA is served by the adopted cluster**: `kubectl api-resources` lists `resource.k8s.io/v1`
   (`deviceclasses`, `resourceclaims`, `resourceclaimtemplates`, `resourceslices`). So DRANET and GPU-DRA work
   can target this cluster rather than needing a new one, and that is what retired the separate DRA lab.
-- **NodeInfo reports containerd 2.3.1 in the original inventory.** That is a reported runtime version,
-  not a CRI configuration inspection. Runtime settings and DRANET compatibility remain unverified.
-- **NRI is not measured here.** The plan lists it; no probe was run and no version is claimed. If a track
-  needs it, it starts with a measurement, not a pin.
+- **Runtime, measured rather than read from NodeInfo.** `containerd --version` on all three nodes reports
+  **v2.3.1** (`github.com/containerd/containerd/v2`), and `containerd config dump` shows
+  `enable_cdi = true` with `cdi_spec_dirs = ['/etc/cdi', '/var/run/cdi']`; the GPU node also carries the
+  `nvidia-cdi` runtime class the GPU Operator installed.
+- **NRI is measured, and it is on.** All three nodes configure `[plugins.'io.containerd.nri.v1.nri']` with
+  `disable = false` and `socket_path = '/var/run/nri/nri.sock'`, and containerd's own journal on a node records
+  `created NRI interface`, `Registered namespace "k8s.io" with NRI`, `Synchronizing NRI (plugin) with current
+  runtime state`. containerd v2.3.1 calls its own NRI integration "experimental" in that same log line, which
+  is recorded as it appears. The socket is absent at rest because no NRI plugin has registered yet.
+- **DRANET's requirements are therefore satisfied here** (pinned at v1.5.0, commit `d0a3f5a6`, Apache-2.0):
+  DRA at `resource.k8s.io/v1` on a release where it is stable, and NRI live in the runtime. Its own
+  `enable-nri` init container, which on containerd 1.7 would append the NRI block and **restart containerd**
+  through `nsenter`, is a no-op on this cluster because that block is already present. DRANET is not installed:
+  a DaemonSet that reconfigures pod networking through NRI on a cluster in use is a change to that cluster.
+  Measurements: `docs/evidence/vdc-dranet.txt`.
 
 ### Lustre kernel support
 

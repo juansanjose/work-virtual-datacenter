@@ -1,0 +1,94 @@
+DRANET's Kubernetes requirements, measured against the adopted cluster rather than assumed
+=========================================================================================
+
+Date: 2026-11-06. All of this is read-only: nothing was installed, no containerd was restarted, no node was
+modified. That matters, because the machinery DRANET ships to satisfy its own requirement would have restarted
+containerd on every node, and this cluster is in use.
+
+The pin
+-------
+
+  repository  https://github.com/kubernetes-sigs/dranet   (Apache-2.0)
+  release     v1.5.0, published 2026-10-03
+  commit      d0a3f5a6544ed844c9ce7679e3e76e92db9bd0c7
+  cloned at   /srv/vdc/vendor/dranet          (git describe: v1.5.0)
+  fork        juansanjose/dranet, whose parent is kubernetes-sigs/dranet
+  main head   b734321e49ae (2026-11-04), which is not the pin: the release tag is
+
+Upstream states the two integrations it needs, in its own README: resources are advertised and claimed
+**through DRA**, and the pod's network namespace is configured **through NRI** ("and with the Container Runtime
+via NRI", README line 34).
+
+1. DRA: satisfied
+-----------------
+
+  $ kubectl api-resources | grep resource.k8s.io
+    deviceclasses            resource.k8s.io/v1
+    resourceclaims           resource.k8s.io/v1
+    resourceclaimtemplates   resource.k8s.io/v1
+    resourceslices           resource.k8s.io/v1
+
+  cluster version: v1.36.5 control plane, v1.36.2 workers
+  upstream: "DRA is stable since Kubernetes v1.35 and enabled by default" (README line 51)
+
+So the API DRANET uses is served, at a version where it is stable, and no feature gate has to be turned on.
+
+2. Runtime and NRI: satisfied, and measured four ways
+----------------------------------------------------
+
+The runtime, per node, from the runtime itself rather than from NodeInfo:
+
+  $ containerd --version
+    github.com/containerd/containerd/v2 v2.3.1   (on 192.168.1.60, .61 and .62, all three)
+
+The CRI configuration, per node, read from `containerd config dump` (which does print defaults, as the
+neighbouring `enable_cdi = true` line shows):
+
+  [plugins.'io.containerd.nri.v1.nri']
+    disable      = false
+    socket_path  = '/var/run/nri/nri.sock'
+    plugin_path  = '/opt/nri/plugins'
+    plugin_config_path = '/etc/nri/conf.d'
+  [plugins.'io.containerd.cri.v1.runtime']
+    enable_cdi      = true
+    cdi_spec_dirs   = ['/etc/cdi', '/var/run/cdi']
+
+Not disabled is not the same as running, so containerd's own journal on a node was read:
+
+  $ journalctl -u containerd | grep -i nri
+    level=info msg="created NRI interface"
+    level=info msg="using experimental NRI integration - disable nri plugin to prevent this"
+    level=info msg="Registered namespace \"k8s.io\" with NRI"
+    level=info msg="Synchronizing NRI (plugin) with current runtime state"
+
+That is NRI live, with the Kubernetes namespace registered. The socket file itself is not present at rest
+(`/var/run/nri` is empty on all three nodes) because nothing has registered as an NRI plugin yet; DRANET
+registers by mounting the host's `/var/run/nri` (install.yaml, volume `nri-plugin`).
+
+CDI is on as well, with `/etc/cdi` and `/var/run/cdi` as its spec dirs, and the GPU node additionally carries
+the `nvidia-cdi` runtime class that the GPU Operator installed (its runtime binary is
+`/usr/local/nvidia/toolkit/nvidia-container-runtime.cdi`).
+
+3. What DRANET would have done to satisfy itself, and why it would do nothing here
+---------------------------------------------------------------------------------
+
+DRANET ships the fix for the case where NRI is *not* enabled, in `install-containerd-1.7yaml`: a privileged
+init container that mounts `/etc`, greps `/etc/containerd/config.toml` for `io.containerd.nri.v1.nri`, and if
+it is absent appends the plugin block and then runs
+
+    nsenter -t 1 -m -u -i -n -p -- systemctl restart containerd
+
+On this cluster that grep succeeds, so the branch is not taken: its own message would be "containerd config
+contains NRI reference already; taking no action". The consequence is specific and worth stating, because the
+converse is what makes an install a production change: **no containerd restart is needed on any node here.**
+
+4. What is NOT claimed
+----------------------
+
+- DRANET is **not installed**. Verifying requirements is what the plan asked for. A DaemonSet that configures
+  pod networking through NRI on a cluster in use is a change to that cluster, and the fact that it would work
+  is not permission to do it.
+- Its `resourceslices` behaviour, per-device network resources and RDMA path were not exercised: those need
+  the driver running, and the RDMA half has zero physical endpoints on this host (docs/evidence/vdc-rdma.txt).
+- The NRI integration in containerd v2.3.1 logs itself as "experimental" on this version. That is containerd's
+  own wording at this release, recorded as it appears rather than smoothed over.

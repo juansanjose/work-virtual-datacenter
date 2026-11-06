@@ -59,9 +59,14 @@ was wrong: phases 6, 8, 8C and parts of 10 are neither done nor gated on capacit
    Kubernetes Job manifest and recorded provenance (source revision, trace provenance, backend, topology,
    parameters, results). No GPU is needed: it is a simulator. Verify backend support (LogGOPSim, HTSim) at the
    pinned revision rather than assuming it.
-2. **Phase 8, DRANET's requirements.** Pin DRANET and verify its Kubernetes DRA, runtime and NRI requirements
-   against this cluster. DRA is already known to be served here; the runtime and NRI are exactly the two
-   things `docs/compatibility.md` marks unmeasured, so this is what would measure them.
+2. **Phase 8, DRANET's requirements: pinned and measured, not installed.** Pinned at v1.5.0
+   (`d0a3f5a6`, Apache-2.0). DRA is served at `resource.k8s.io/v1` on a release where it is stable, and NRI is
+   **live** on all three nodes (containerd v2.3.1, `[plugins.'io.containerd.nri.v1.nri']` with `disable=false`,
+   and its journal recording `created NRI interface` and `Registered namespace "k8s.io" with NRI`). Its own
+   `enable-nri` init container is a no-op here, so no containerd restart would be needed. Both rows that
+   `docs/compatibility.md` marked unmeasured are now measured. Not installed: reconfiguring pod networking
+   through NRI on a cluster in use is a change to that cluster. What an install would still not prove: its
+   `resourceslices` behaviour, per-device resources, and the RDMA path, which has zero physical endpoints.
 3. **Phase 8C, distributed launch.** A single-GPU NCCL or PyTorch smoke test on the T4 and a CPU MPI job on
    the Slurm pool, stating plainly what one GPU does not prove (multi-GPU NCCL correctness, cross-node
    collectives).

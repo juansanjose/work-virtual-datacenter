@@ -425,3 +425,30 @@ hedgehog_native:
   verified: true
   how: "2026-11-06: native Helm releases, initialized controller, VPC readback, invalid VLAN rejected; docs/evidence/hedgehog-native.txt"
   scope: "controller/API only; switch provisioning, agents, DHCP and gateway dataplane are not installed"
+
+dranet:
+  repository: "https://github.com/kubernetes-sigs/dranet (Apache-2.0)"
+  release: "v1.5.0"
+  commit: "d0a3f5a6544ed844c9ce7679e3e76e92db9bd0c7"
+  cloned: "/srv/vdc/vendor/dranet"
+  why_a_tag_not_main: "main head was b734321e49ae on 2026-11-04; the release tag is what is pinned"
+  requirements: "DRA, for advertising and claiming resources, and NRI, for configuring the pod's network namespace (its README, line 34)"
+  dra_measured: "resource.k8s.io/v1 is served: deviceclasses, resourceclaims, resourceclaimtemplates, resourceslices. Upstream: 'DRA is stable since Kubernetes v1.35 and enabled by default'; this cluster is v1.36.5 with v1.36.2 workers"
+  runtime_measured: "containerd v2.3.1 on all three nodes, not read from NodeInfo. enable_cdi=true with cdi_spec_dirs ['/etc/cdi', '/var/run/cdi']; the GPU node also carries the nvidia-cdi runtime class the GPU Operator installed"
+  nri_measured: >-
+    On all three nodes the CRI configuration carries [plugins.'io.containerd.nri.v1.nri'] with disable=false,
+    socket_path=/var/run/nri/nri.sock and plugin_path=/opt/nri/plugins, and containerd's own journal records
+    "created NRI interface", "Registered namespace \"k8s.io\" with NRI" and "Synchronizing NRI (plugin) with
+    current runtime state". The socket file itself is absent at rest because no NRI plugin has registered yet;
+    DRANET registers by mounting the host's /var/run/nri. containerd v2.3.1 calls its own NRI integration
+    "experimental" in that same log line, recorded as it appears rather than smoothed over
+  self_satisfying_machinery: >-
+    DRANET's install-containerd-1.7yaml ships a privileged init container that greps
+    /etc/containerd/config.toml for io.containerd.nri.v1.nri and, when absent, appends the plugin block and
+    runs nsenter -t 1 ... systemctl restart containerd. On this cluster the grep succeeds, so it would take no
+    action: no containerd restart is needed on any node
+  installed: false
+  why_not: "verifying requirements is what the plan asked for; a DaemonSet that reconfigures pod networking through NRI on a cluster in use is a change to that cluster"
+  not_shown: "resourceslices behaviour, per-device network resources, its RDMA path and any allocation drill: those need the driver running, and physical RDMA has zero endpoints on this host"
+  verified: true
+  how: "2026-11-06, read-only: containerd --version, containerd config dump, journalctl -u containerd, kubectl api-resources; docs/evidence/vdc-dranet.txt"
