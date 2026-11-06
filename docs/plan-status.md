@@ -53,12 +53,17 @@ See [the recovery record](vm102-recovery.md) and `bin/verify-vm102.sh`.
 Re-read against PLAN.md's phase list, because an earlier version of this section said nothing was left. That
 was wrong: phases 6, 8, 8C and parts of 10 are neither done nor gated on capacity. They are:
 
-1. **Phase 6, ATLAHS.** The source and submodules are pinned and the adapted image/component build passed;
-   the quick test's own path cannot complete here (its first AI case needs >8.3 GB of LogGOPSim under the 8 GiB bound and run.py aborts), so the backends were verified on the repository's own llama_lgs_vs_htsim case study instead: 8/8, htsim and LogGOPSim both completing. What is left is the 128-GPU, MoE and HPC cases and the validation experiment that compares a simulation against measured hardware. Was reproducing the
-   quick test with supplied traces, then add `simulation/atlahs/` with a container build, a
-   Kubernetes Job manifest and recorded provenance (source revision, trace provenance, backend, topology,
-   parameters, results). No GPU is needed: it is a simulator. Verify backend support (LogGOPSim, HTSim) at the
-   pinned revision rather than assuming it.
+1. **Phase 6, ATLAHS: pinned, built, backends verified; the rest is the Job packaging and the cases that do not
+   fit.** The revision and its 17 submodules are pinned (`fb51a99`), the adapted container build passes
+   (upstream's own Dockerfile installs chakra from a moving branch whose current version needs Python >= 3.11,
+   against that image's 3.10.12), and `build -r` completes. The documented quick test **cannot complete here**:
+   its first AI case needs more than 8.3 GB for LogGOPSim under the 8 GiB bound, and `run.py` asserts and aborts
+   before reaching the cases that would fit. So the backends were verified on the repository's own
+   `llama_lgs_vs_htsim` case study instead: **8/8**, htsim (7m07s one OS per leaf, 30m24s four OSes) and
+   LogGOPSim (8s, 5,769,970 events) both completing inside the bound, cluster untouched. Still to do:
+   `simulation/atlahs/` with a Kubernetes Job manifest and recorded provenance (source revision, trace
+   provenance, backend, topology, parameters, results), and the 128-GPU, MoE and HPC cases plus the validation
+   experiment that compares a simulation against measured hardware. No GPU is needed: it is a simulator.
 2. **Phase 8, DRANET's requirements: pinned and measured, not installed.** Pinned at v1.5.0
    (`d0a3f5a6`, Apache-2.0). DRA is served at `resource.k8s.io/v1` on a release where it is stable, and NRI is
    **live** on all three nodes (containerd v2.3.1, `[plugins.'io.containerd.nri.v1.nri']` with `disable=false`,
