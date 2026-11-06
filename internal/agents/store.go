@@ -317,6 +317,9 @@ func (s *Store) Admit(id string, now time.Time) (Task, error) {
 		return t, err
 	}
 	fix := t.Status == "changes_requested"
+	if t.ReviewOnly {
+		return t, fmt.Errorf("%w: imported candidate is review-only", ErrConflict)
+	}
 	if (t.Status != "approved" && !fix) || t.ApprovalDigest != t.Digest() {
 		return t, fmt.Errorf("%w: task not approved", ErrConflict)
 	}

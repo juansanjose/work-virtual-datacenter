@@ -52,6 +52,7 @@ func agentsCmd(args []string) int {
 	socket := fs.String("socket", "/run/vdc-agent-executor/herdr.sock", "executor socket")
 	team := fs.String("team", "", "team filter for view")
 	head := fs.String("head", "", "exact PR head SHA for review")
+	prNumber := fs.Int("number", 0, "existing PR number for operator review adoption")
 	contextFile := fs.String("context", "", "scoped review MCP context file")
 	if err := fs.Parse(args[1:]); err != nil {
 		return exitError
@@ -64,7 +65,7 @@ func agentsCmd(args []string) int {
 		err = agents.ServeWorkerMCP(ctx, *contextFile, os.Stdin, os.Stdout)
 	case "review-mcp":
 		err = agents.ServeReviewMCP(ctx, *contextFile, os.Stdin, os.Stdout)
-	case "executor", "execute", "review", "reconcile-runtime", "retry-review", "retry-check", "research":
+	case "executor", "execute", "review", "reconcile-runtime", "retry-review", "retry-check", "research", "adopt-review":
 		var cfg agents.ExecutorConfig
 		var b []byte
 		b, err = os.ReadFile(*config)
@@ -74,7 +75,16 @@ func agentsCmd(args []string) int {
 		if err = json.Unmarshal(b, &cfg); err != nil {
 			break
 		}
-		if args[0] == "research" {
+		if args[0] == "adopt-review" {
+			var intent agents.Task
+			b, err = os.ReadFile(*file)
+			if err == nil {
+				err = json.Unmarshal(b, &intent)
+			}
+			if err == nil {
+				err = agents.ImportReview(ctx, cfg, intent, *prNumber, *head)
+			}
+		} else if args[0] == "research" {
 			err = agents.ExecuteResearch(ctx, cfg, *childID)
 		} else if args[0] == "retry-check" {
 			err = agents.AuthorizeCheckRetry(cfg, *taskID, *head)

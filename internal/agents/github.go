@@ -262,6 +262,10 @@ func (g *GitHub) Snapshot(ctx context.Context, number int, task Task, old PullRe
 	scope, reason := AutoMergeScope(files, task.AllowedPaths)
 	result.Reason = reason
 	result.Eligible = scope && result.LowRisk && checks == "passed" && result.Review == "approved" && result.ReviewedSHA == p.Head.SHA && state == "open" && p.Base.Ref == "main"
+	if task.ReviewOnly {
+		result.Eligible = false
+		result.Reason = "imported candidate requires operator integration"
+	}
 	latest, err := g.PR(ctx, number)
 	if err != nil {
 		return PullRequest{}, err

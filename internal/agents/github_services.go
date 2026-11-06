@@ -229,7 +229,11 @@ func githubTick(ctx context.Context, s *Store, cfg ExecutorConfig) error {
 			if _, err = s.Message(message); err != nil {
 				return err
 			}
-			if err = s.Transition(t.ID, "changes_requested", "Codex review findings recorded on GitHub", "codex-supervisor"); err != nil {
+			state := "changes_requested"
+			if t.ReviewOnly {
+				state = "blocked"
+			}
+			if err = s.Transition(t.ID, state, "Codex review findings recorded on GitHub", "codex-supervisor"); err != nil {
 				return err
 			}
 			continue
