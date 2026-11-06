@@ -56,6 +56,33 @@ running, so the unmount path was untested. Now: deleting the pod leaves no Lustr
 pod mounts the filesystem again and reads the identical sha256 of what the first pod wrote, and it too is
 unmounted when it exits. The pod goes; the PVC and the PV stay, which is what a `Retain` PV means.
 
+## Why this ran on its own cluster, and why that cluster no longer exists
+
+Two independent reasons, and the first one is the plan's own instruction (PLAN.md line 282): *evaluate the HPE
+Lustre CSI driver for static PV/PVC access to this pre-created filesystem, checking its pinned Kubernetes
+compatibility matrix*.
+
+1. **The matrix.** Upstream states `v1.29-v1.34`; the adopted cluster runs v1.36.5 with v1.36.2 workers. An
+   install there would be unsupported and would demonstrate nothing about a combination upstream tests.
+2. **The node prerequisite.** The driver's node plugin supplies `mount.lustre`; the host kernel has to have the
+   Lustre client. Checked rather than assumed: **all three nodes of the adopted cluster have zero Lustre modules
+   loaded and zero `lustre.ko` files on disk**. Satisfying that means compiling a kernel module on a node of a
+   cluster that is in use, which this project's rules forbid without being asked.
+
+So the evaluation ran on lab capacity where both conditions hold: the Phase 7 client guest, which already had a
+Lustre client, with k3s pinned to `v1.34.13+k3s1` inside the matrix. That is also the plan's stated shape for
+experiments: network and storage experiments use their supported runtimes on separately budgeted lab capacity.
+
+**That cluster is now gone, and the reason it was there for 31 hours is a fair complaint about how it was left
+rather than about why it was created.** It had an up path and no down path, it was enabled at boot, and one of
+its pods was holding a Lustre mount. `bin/lustre-csi-lab-down.sh` now exists and does all of it: the Kubernetes
+objects in reverse order, then k3s stopped **and disabled**, then the kubeconfig removed (the up script
+regenerates it). Measured effect: guest 132 went from 897 MiB to 412 MiB used. What it deliberately does not
+touch is Lustre itself: guests 130 and 131 keep their mounts, and 132 keeps its client module and package, with
+no mount because the driver unmounted when its pod was deleted, which is the end state the evidence already
+recorded. `--keep-k3s` removes the objects and leaves the cluster, for the case where the cluster is wanted and
+the lab is not.
+
 ## Not shown
 
 No dynamic provisioning, no snapshots, and no multi-node scheduling: one node with one DaemonSet pod, so

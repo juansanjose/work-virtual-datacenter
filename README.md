@@ -109,7 +109,7 @@ the profiles this host can actually run, plus the evidence that they run.
 | `bin/rdma-inventory.sh`, `bin/rdma-soft-roce.sh` + `network/rdma/README.md` | Phase 8: the RDMA modules verified per kernel (nothing loaded blindly), the physical path measured (zero endpoints), and verbs traffic between two guests over `rdma_rxe` | **11/11 pass**, emulation only |
 | `docs/evidence/vdc-rdma.txt` | both runs captured, plus what emulation cannot supply (rxe exposes no port counters) | captured |
 | `docs/lustre.md`, `docs/evidence/lustre-cluster.txt` | the platform decision and its consequence, and the two-client proof: both directions, same sha256 on both sides | captured |
-| `bin/lustre-csi-lab-up.sh`, `platform/k8s/lustre-csi/` | Phase 7 item 3: the HPE Lustre CSI driver evaluated for static PV/PVC access, every image pinned by digest, on a Kubernetes version inside its matrix | **evaluated, works; not on the adopted cluster, with the reasons recorded** |
+| `bin/lustre-csi-lab-up.sh` / `-down.sh`, `platform/k8s/lustre-csi/` | Phase 7 item 3: the HPE Lustre CSI driver evaluated for static PV/PVC access, every image pinned by digest, on a Kubernetes version inside its matrix | **evaluated, works; not on the adopted cluster, with the reasons recorded; the evaluation cluster is torn down and disabled** |
 | `docs/lustre-csi.md`, `docs/evidence/lustre-csi.txt` | the run, the mount the driver created, and the pod's bytes read back identically from the other client | captured |
 
 Everything else in the plan is planned, not present. The adopted cluster (VMs 100-102) *is* now
