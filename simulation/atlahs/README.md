@@ -71,6 +71,20 @@ reproducing it costs:
    workload rather than a hang. LogGOPSim was confirmed running with its parameters on the command line
    (`-L 3700 -o 200 -g 5 -G 0.04 -O 0 -S 0`) on the binary GOAL file it had just produced.
 
+## The first attempt was interrupted, which is itself worth recording
+
+The quick test was started from a session-backed process and that process was killed when the session ended, so
+the run stopped with its output going nowhere: the pipeline log's last write is 29 hours before this was noticed,
+the container had exited, and `bin/atlahs-quick-test.sh` never reached its verdict. What survived of the run
+proves things that are real (LogGOPSim invoked twice, a 4.5 GB binarised workload produced from the 6.7 GB GOAL
+file, the earlier steps reporting `[SUCCESS]`), but a run whose verdict was never printed is not a reproduced
+quick test.
+
+Two changes fix the cause rather than the symptom: the run now goes through `atlahs-quick-test-wrapper.sh` under
+a process that survives the session, and the wrapper writes the exit status and every PASS/FAIL line to
+`/srv/vdc/atlahs-quick-test.verdict` the moment the run ends, so losing the live output cannot lose the result.
+The lesson generalises: a long run whose only record is a live pipe has no record.
+
 ## What this does NOT claim
 
 - No cluster integration and no Kubernetes Job: the plan's item 5 asks for `simulation/atlahs/` with a
