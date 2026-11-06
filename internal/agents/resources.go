@@ -40,7 +40,7 @@ func implementationUse(q interface {
 		if err = json.Unmarshal(row, &a); err != nil {
 			return 0, nil, err
 		}
-		if a.RootTask != skip && a.Runtime == "hermes" && a.RootTask != "" && !reserved[a.RootTask] && (a.Status == "registered" || a.Status == "running" || a.Status == "working") {
+		if a.RootTask != skip && a.Runtime == "hermes" && a.RootTask != "" && !reserved[a.RootTask] && (a.Status == "registered" || a.Status == "running" || a.Status == "working" || a.Status == "unresolved") {
 			used++
 			counted[a.ID] = true
 			if t, ok := byID[a.RootTask]; !ok || t.AgentID == a.ID {
@@ -57,7 +57,7 @@ func implementationUse(q interface {
 		if err = json.Unmarshal(row, &child); err != nil {
 			return 0, nil, err
 		}
-		if child.TaskID != skip && !reserved[child.TaskID] && !counted[child.ID] && (child.Status == "registered" || child.Status == "running") {
+		if child.TaskID != skip && !reserved[child.TaskID] && !counted[child.ID] && childHoldsLease(child.Status) {
 			used++
 		}
 	}

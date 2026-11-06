@@ -15,6 +15,7 @@ import (
 )
 
 type RuntimeEvent struct {
+	Observed                 time.Time
 	SessionID                string
 	Text                     string
 	Terminal                 bool
@@ -54,6 +55,10 @@ func DecodeRuntimeEvent(runtime string, line []byte) (RuntimeEvent, error) {
 	_ = json.Unmarshal(m["type"], &typ)
 	var e RuntimeEvent
 	if runtime == "hermes" {
+		var stamp int64
+		if json.Unmarshal(m["timestamp"], &stamp) == nil && stamp > 0 {
+			e.Observed = time.UnixMilli(stamp).UTC()
+		}
 		_ = json.Unmarshal(m["session_id"], &e.SessionID)
 		switch typ {
 		case "text":
@@ -254,6 +259,7 @@ func followRuntimePriced(s *Store, agent Agent, stream io.Reader, logPath string
 	failed := false
 	activityText := ""
 	collectingText := false
+	sessionDay := ""
 	for scanner.Scan() {
 		line := scanner.Bytes()
 		if _, err = f.Write(append(append([]byte{}, line...), '\n')); err != nil {
@@ -262,6 +268,9 @@ func followRuntimePriced(s *Store, agent Agent, stream io.Reader, logPath string
 		e, err := DecodeRuntimeEvent(agent.Runtime, line)
 		if err != nil {
 			return err
+		}
+		if sessionDay == "" && !e.Observed.IsZero() {
+			sessionDay = e.Observed.UTC().Format("2006-01-02")
 		}
 		if e.SessionID != "" {
 			if err = s.bindRuntimeSession(agent, e.SessionID); err != nil {
@@ -332,6 +341,15 @@ func followRuntimePriced(s *Store, agent Agent, stream io.Reader, logPath string
 			u := Usage{ID: usageKey(agent.ID, agent.SessionID), AgentID: agent.ID, SessionID: agent.SessionID, Team: agent.Team, Model: agent.Model, Billing: billing, Input: e.Input, Output: e.Output, CacheRead: e.CacheRead, CostUSD: e.CostUSD, CostKind: kind, Day: time.Now().UTC().Format("2006-01-02"), Observed: time.Now().UTC()}
 			if len(u.ID) > 128 {
 				u.ID = agent.ID + ":" + NewID()
+			}
+			if sessionDay != "" {
+				u.Day = sessionDay
+			}
+			var prior Usage
+			if e := s.Get("usage", u.ID, &prior); e == nil {
+				u.Day = prior.Day
+			} else if e != ErrNotFound {
+				return e
 			}
 			if err = s.RecordUsage(NewID(), u); err != nil {
 				return err

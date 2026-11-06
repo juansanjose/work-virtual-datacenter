@@ -74,6 +74,19 @@ func ReconcileRuntime(ctx context.Context, cfg ExecutorConfig, id string) error 
 	if current.Digest() != t.Digest() || current.Attempt != t.Attempt || current.Status != t.Status {
 		return ErrConflict
 	}
+	children, err := list(tx, "delegations")
+	if err != nil {
+		return err
+	}
+	for _, raw := range children {
+		var child ResearchJob
+		if err = json.Unmarshal(raw, &child); err != nil {
+			return err
+		}
+		if child.TaskID == t.ID && childHoldsLease(child.Status) {
+			return fmt.Errorf("%w: child termination remains unresolved", ErrConflict)
+		}
+	}
 	current.Status = "review"
 	current.Error = ""
 	current.Updated = time.Now().UTC()

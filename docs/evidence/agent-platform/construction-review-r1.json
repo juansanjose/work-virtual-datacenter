@@ -1,0 +1,45 @@
+{
+  "observed_at": "2026-11-06T21:29:46.774660+00:00",
+  "review": {
+    "findings": [
+      {
+        "body": "[P1] Retain child leases until termination is confirmed. Every execution error marks both the agent and delegation failed, including Docker transport failures where the container may still run. Cleanup only attempts a kill on context expiry and ignores its result. Since createResearch and implementationUse exclude failed children, another child can launch while the first remains active. Preserve an unresolved state and its leases until the exact container is positively reconciled.",
+        "line": 64,
+        "path": "internal/agents/research_execute.go"
+      },
+      {
+        "body": "[P2] Use the same accounting day as the live ledger. observeHermesUsage attributes usage to the session start day, but this final report uses the current UTC day under the same usage ID. A session crossing midnight therefore hits RecordUsage's immutable-day conflict, turning a successful execution into a failure and losing its final accounting update. Replaying the transcript on a later day has the same problem.",
+        "line": 332,
+        "path": "internal/agents/runtime.go"
+      },
+      {
+        "body": "[P2] Preserve executable permissions in the review snapshot. Every regular archive entry is written as 0644, including Git files tracked as executable. The check container copies this altered snapshot, so tests invoking an executable helper directly fail with permission denied even when the reviewed commit is valid. Preserve the archive's executable bits while excluding privileged mode bits.",
+        "line": 104,
+        "path": "internal/agents/supervisor.go"
+      },
+      {
+        "body": "[P2] Aggregate target health before storing a job observation. All instances of a Prometheus job overwrite the same lab-<job> record. If one node is down and a healthy node appears later in the response, the persisted node observation becomes healthy and the failure disappears from the API and scheduled checks. Aggregate failures and freshness across instances, or retain separate observations and derive the job summary.",
+        "line": 148,
+        "path": "internal/agents/services.go"
+      }
+    ],
+    "head_sha": "6cb86dd7e7435ac482939536f0ae16283abc7f2d",
+    "id": "review-e6cb6967af5a6f3b33ce",
+    "low_risk": false,
+    "summary": "Four concrete defects require changes. This PR includes protected infrastructure, dependencies, CI, permissions, and control policy changes.",
+    "tests": [
+      "go_test passed in the isolated credential-free container for the exact head."
+    ],
+    "verdict": "changes_requested"
+  },
+  "agent": {
+    "id": "review-ca7417fd524a0fb37c68",
+    "model": "gpt-6.1-sol",
+    "runtime": "codex",
+    "root_task": "platform-construction-review-20261106",
+    "session_id": "01a1b2af-0101-78b0-888e-61fadc42488a",
+    "terminal_id": "t1z",
+    "status": "completed"
+  },
+  "source_pr": "https://github.com/juansanjose/work-virtual-datacenter/pull/6"
+}

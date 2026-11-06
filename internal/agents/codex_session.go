@@ -14,6 +14,55 @@ type ReviewThread struct {
 	SessionID string `json:"session_id"`
 }
 
+func nativeReviewTurn(home, session string) (string, error) {
+	if !ValidID(session) {
+		return "", fmt.Errorf("native session identity missing")
+	}
+	files, err := filepath.Glob(filepath.Join(home, "sessions", "*", "*", "*", "*-"+session+".jsonl"))
+	if err != nil {
+		return "", err
+	}
+	if len(files) != 1 {
+		return "", fmt.Errorf("exact native rollout missing")
+	}
+	f, err := os.Open(files[0])
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return "", err
+	}
+	if info.Size() > 64<<20 {
+		return "", fmt.Errorf("native rollout exceeds limit")
+	}
+	scan := bufio.NewScanner(f)
+	scan.Buffer(make([]byte, 4096), 4<<20)
+	turn := ""
+	for scan.Scan() {
+		var event struct {
+			Type    string `json:"type"`
+			Payload struct {
+				TurnID string `json:"turn_id"`
+			} `json:"payload"`
+		}
+		if err = json.Unmarshal(scan.Bytes(), &event); err != nil {
+			return "", err
+		}
+		if event.Type == "turn_context" && ValidID(event.Payload.TurnID) {
+			turn = event.Payload.TurnID
+		}
+	}
+	if err = scan.Err(); err != nil {
+		return "", err
+	}
+	if turn == "" {
+		return "", fmt.Errorf("actual native turn identity missing")
+	}
+	return turn, nil
+}
+
 func (s *Store) reviewThread(task string) (ReviewThread, error) {
 	var thread ReviewThread
 	if err := s.Get("review_threads", task, &thread); err == nil {
@@ -27,12 +76,25 @@ func (s *Store) reviewThread(task string) (ReviewThread, error) {
 		return thread, err
 	}
 	var latest Agent
+	var candidate Task
+	if err = s.Get("tasks", task, &candidate); err != nil && err != ErrNotFound {
+		return thread, err
+	}
 	for _, row := range rows {
 		var a Agent
 		if err = json.Unmarshal(row, &a); err != nil {
 			return thread, err
 		}
-		if a.RootTask == task && a.Runtime == "codex" && a.Team == "supervisor" && a.SessionID != "" && (latest.SessionID == "" || a.Heartbeat.After(latest.Heartbeat)) {
+		samePR := a.RootTask == task
+		if !samePR && candidate.PRURL != "" && a.Runtime == "codex" && a.RootTask != "" {
+			var prior Task
+			if e := s.Get("tasks", a.RootTask, &prior); e == nil {
+				samePR = prior.Repository == candidate.Repository && prior.PRURL == candidate.PRURL
+			} else if e != ErrNotFound {
+				return thread, e
+			}
+		}
+		if samePR && a.Runtime == "codex" && a.Team == "supervisor" && a.SessionID != "" && (latest.SessionID == "" || a.Heartbeat.After(latest.Heartbeat)) {
 			latest = a
 		}
 	}

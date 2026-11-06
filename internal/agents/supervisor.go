@@ -36,7 +36,7 @@ func loadGitHub(cfg ExecutorConfig, reviewer bool) (*GitHub, error) {
 	if token == "" {
 		return nil, fmt.Errorf("empty GitHub credential")
 	}
-	return &GitHub{Repository: cfg.GitHubRepository, Token: token}, nil
+	return &GitHub{Repository: cfg.GitHubRepository, Token: token, ReviewerLogin: cfg.ReviewerLogin}, nil
 }
 
 func extractSnapshot(ctx context.Context, repo, sha, dest string) error {
@@ -92,6 +92,9 @@ func extractSnapshot(ctx context.Context, repo, sha, dest string) error {
 			if err = os.MkdirAll(path, 0755); err != nil {
 				return err
 			}
+			if err = os.Chmod(path, 0755); err != nil {
+				return err
+			}
 		case tar.TypeSymlink:
 			if filepath.IsAbs(entry.Linkname) {
 				return fmt.Errorf("absolute snapshot symlink refused")
@@ -101,8 +104,13 @@ func extractSnapshot(ctx context.Context, repo, sha, dest string) error {
 			if err = os.MkdirAll(filepath.Dir(path), 0755); err != nil {
 				return err
 			}
-			file, err := os.OpenFile(path, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0644)
+			mode := os.FileMode(0644) | os.FileMode(entry.Mode)&0111
+			file, err := os.OpenFile(path, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, mode)
 			if err != nil {
+				return err
+			}
+			if err = file.Chmod(mode); err != nil {
+				file.Close()
 				return err
 			}
 			_, copyErr := io.CopyN(file, archive, entry.Size)
@@ -378,7 +386,11 @@ func ReviewTask(ctx context.Context, cfg ExecutorConfig, taskID, head string) (r
 	if err = s.Get("agents", key, &acceptedAgent); err != nil || acceptedAgent.SessionID == "" {
 		return fmt.Errorf("native review session identity missing")
 	}
-	result.ID = reviewKey(t.ID+":"+acceptedAgent.SessionID, head)
+	turnID, err := nativeReviewTurn(profile, acceptedAgent.SessionID)
+	if err != nil {
+		return err
+	}
+	result.ID = reviewKey(t.ID+":"+acceptedAgent.SessionID+":"+turnID, head)
 	var check ReviewCheck
 	if err = s.Get("checks", key+":go_test", &check); err != nil || check.HeadSHA != head || (check.Status != "passed" && check.Status != "failed") {
 		return fmt.Errorf("review tooling unavailable: independent test evidence missing")

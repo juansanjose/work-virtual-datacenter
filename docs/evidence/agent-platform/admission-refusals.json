@@ -1,0 +1,58 @@
+{
+  "observed_at": "2026-11-06T21:14:35.508068+00:00",
+  "observed_seconds": 178.432222,
+  "cases": [
+    {
+      "task_id": "acceptance-budget-20261106",
+      "status_before_cleanup": "approved",
+      "attempts": 0,
+      "runtime_agent_registered": false,
+      "container_created": false,
+      "workflow_id": null,
+      "estimate_usd": 3,
+      "dependencies": []
+    },
+    {
+      "task_id": "acceptance-dependency-20261106",
+      "status_before_cleanup": "approved",
+      "attempts": 0,
+      "runtime_agent_registered": false,
+      "container_created": false,
+      "workflow_id": null,
+      "estimate_usd": 0.01,
+      "dependencies": [
+        "acceptance-missing-dependency-20261106"
+      ]
+    }
+  ],
+  "budget": {
+    "categories": {
+      "implementation": {
+        "limit_usd": 3,
+        "spent_usd": 0.034584102000000005,
+        "reserved_usd": 0.35,
+        "remaining_usd": 2.6154158979999997
+      },
+      "research": {
+        "limit_usd": 0.5,
+        "spent_usd": 0.0063725100000000005,
+        "reserved_usd": 0,
+        "remaining_usd": 0.49362749
+      },
+      "review": {
+        "limit_usd": 1.5,
+        "spent_usd": 0,
+        "reserved_usd": 0,
+        "remaining_usd": 1.5
+      }
+    },
+    "day": "2026-11-06",
+    "limit_usd": 5,
+    "spent_usd": 0.040956612,
+    "reserved_usd": 0.35,
+    "remaining_usd": 4.609043388,
+    "unknown_sessions": 0,
+    "account_tokens": 105126203
+  },
+  "cleanup": "Only these two acceptance fixtures cancelled and their own tracking issues closed."
+}

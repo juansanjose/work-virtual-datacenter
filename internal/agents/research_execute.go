@@ -17,6 +17,9 @@ func ExecuteResearch(ctx context.Context, cfg ExecutorConfig, id string) (result
 	if !ValidID(id) || !strings.Contains(cfg.Image, "@sha256:") {
 		return fmt.Errorf("registered child and pinned image required")
 	}
+	if cfg.Pricing[researchModel].Input <= 0 || cfg.Pricing[researchModel].Output <= 0 {
+		return fmt.Errorf("validated research prices required before inference")
+	}
 	ProgramStatus(os.Stdout, "working", "vdc-research")
 	defer func() {
 		state := "done"
@@ -54,18 +57,16 @@ func ExecuteResearch(ctx context.Context, cfg ExecutorConfig, id string) (result
 	}
 	defer func() {
 		if resultErr != nil {
-			if s.Get("agents", id, &agent) == nil {
-				agent.Status = "failed"
-				agent.Activity = resultErr.Error()
-				agent.Heartbeat = time.Now().UTC()
-				_ = s.Put(NewID(), "agents", id, "research-executor", agent)
+			cleanup, stop := context.WithTimeout(context.Background(), 15*time.Second)
+			defer stop()
+			terminated, _ := researchTermination(cleanup, cfg, job, true)
+			if terminated {
+				profile := filepath.Join(cfg.StateDir, "research", id, "profile")
+				if _, e := observeHermesUsage(s, profile, task, agent, cfg.Pricing[researchModel], job.Created.Add(-time.Second)); e != nil {
+					terminated = false
+				}
 			}
-			if s.Get("delegations", id, &job) == nil {
-				job.Status = "failed"
-				job.Error = resultErr.Error()
-				job.Updated = time.Now().UTC()
-				_ = s.Put(NewID(), "delegations", id, "research-executor", job)
-			}
+			_ = s.researchFailure(id, resultErr.Error(), terminated)
 		}
 	}()
 	base := filepath.Join(cfg.StateDir, "research", id)

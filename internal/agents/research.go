@@ -17,6 +17,10 @@ import (
 const researchModel = "qwen/qwen3.8-flash"
 const researchAllowanceUSD = .10
 
+func childHoldsLease(status string) bool {
+	return status == "registered" || status == "running" || status == "unresolved"
+}
+
 type ResearchJob struct {
 	ReservedUSD float64   `json:"reserved_usd,omitempty"`
 	ID          string    `json:"id"`
@@ -146,7 +150,7 @@ func (s *Store) createResearch(t Task, id, question string, paths []string, prom
 		if err = json.Unmarshal(b, &job); err != nil {
 			return old, err
 		}
-		if job.TaskID == t.ID && (job.Status == "registered" || job.Status == "running") {
+		if job.TaskID == t.ID && childHoldsLease(job.Status) {
 			return old, fmt.Errorf("one research child may run at a time")
 		}
 		if job.ParentID == t.AgentID {
@@ -310,7 +314,7 @@ func DelegateResearch(ctx context.Context, s *Store, cfg ExecutorConfig, t Task,
 				lastTouch = time.Now()
 			}
 		}
-		if job.Status == "failed" {
+		if job.Status == "failed" || job.Status == "unresolved" {
 			return nil, fmt.Errorf("research child failed: %s", job.Error)
 		}
 		select {

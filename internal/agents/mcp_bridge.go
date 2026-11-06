@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -26,6 +27,9 @@ type bridgeCapability struct {
 }
 
 func serveScopedMCP(ctx context.Context, config string, spec scopedBridge, in io.Reader, out io.Writer) error {
+	ctx, cancel := context.WithCancel(ctx)
+	var pending sync.WaitGroup
+	defer func() { cancel(); pending.Wait() }()
 	b, err := os.ReadFile(config)
 	if err != nil {
 		return err
@@ -45,6 +49,19 @@ func serveScopedMCP(ctx context.Context, config string, spec scopedBridge, in io
 	scanner := bufio.NewScanner(in)
 	scanner.Buffer(make([]byte, 4096), 1<<20)
 	encoder := json.NewEncoder(out)
+	var outputMu sync.Mutex
+	var outputErr error
+	write := func(id json.RawMessage, result any) {
+		outputMu.Lock()
+		defer outputMu.Unlock()
+		if outputErr == nil {
+			outputErr = encoder.Encode(map[string]any{"jsonrpc": "2.0", "id": id, "result": result})
+			if outputErr != nil {
+				cancel()
+			}
+		}
+	}
+	slots := make(chan struct{}, 4)
 	for scanner.Scan() {
 		var req struct {
 			ID     json.RawMessage `json:"id"`
@@ -79,31 +96,52 @@ func serveScopedMCP(ctx context.Context, config string, spec scopedBridge, in io
 					body[field] = value
 				}
 			}
-			data, _ := json.Marshal(body)
-			request, e := http.NewRequestWithContext(ctx, "POST", "http://executor"+spec.Route, strings.NewReader(string(data)))
-			if e != nil {
-				return e
+			select {
+			case slots <- struct{}{}:
+			case <-ctx.Done():
+				return ctx.Err()
 			}
-			request.Header.Set("Authorization", "Bearer "+cap.Token)
-			request.Header.Set("Content-Type", "application/json")
-			response, e := client.Do(request)
-			failed := e != nil
-			var content []byte
-			if e == nil {
-				content, e = io.ReadAll(io.LimitReader(response.Body, 1<<20))
-				response.Body.Close()
-				failed = response.StatusCode != 200 || e != nil
-			}
-			if e != nil {
-				content = []byte(e.Error())
-			}
-			result = map[string]any{"isError": failed, "content": []any{map[string]string{"type": "text", "text": string(content)}}}
+			pending.Add(1)
+			go func() {
+				defer pending.Done()
+				defer func() { <-slots }()
+				data, _ := json.Marshal(body)
+				request, e := http.NewRequestWithContext(ctx, "POST", "http://executor"+spec.Route, strings.NewReader(string(data)))
+				if e != nil {
+					write(req.ID, map[string]any{"isError": true, "content": []any{map[string]string{"type": "text", "text": e.Error()}}})
+					return
+				}
+				request.Header.Set("Authorization", "Bearer "+cap.Token)
+				request.Header.Set("Content-Type", "application/json")
+				response, e := client.Do(request)
+				failed := e != nil
+				var content []byte
+				if e == nil {
+					content, e = io.ReadAll(io.LimitReader(response.Body, (4<<20)+1))
+					response.Body.Close()
+					failed = response.StatusCode != 200 || e != nil
+					if len(content) > 4<<20 {
+						e = fmt.Errorf("scoped tool response exceeds limit")
+						failed = true
+					}
+				}
+				if e != nil {
+					content = []byte(e.Error())
+				}
+				reply := map[string]any{"isError": failed, "content": []any{map[string]string{"type": "text", "text": string(content)}}}
+				write(req.ID, reply)
+			}()
+			continue
 		default:
 			result = map[string]any{}
 		}
-		if err = encoder.Encode(map[string]any{"jsonrpc": "2.0", "id": req.ID, "result": result}); err != nil {
-			return err
-		}
+		write(req.ID, result)
 	}
-	return scanner.Err()
+	inputErr := scanner.Err()
+	pending.Wait()
+	cancel()
+	if inputErr != nil {
+		return inputErr
+	}
+	return outputErr
 }

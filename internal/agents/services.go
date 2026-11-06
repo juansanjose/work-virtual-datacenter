@@ -7,7 +7,9 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"sort"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/nats-io/nats.go"
@@ -122,30 +124,66 @@ func sampleLab(ctx context.Context, s *Store, base string) {
 		observe(s, "lab-monitoring", "prometheus", "unknown", "no infrastructure observations returned", time.Now())
 		return
 	}
+	type jobHealth struct {
+		targets         []string
+		failed, unknown int
+		at              time.Time
+	}
+	groups := map[string]*jobHealth{}
 	for _, r := range data.Data.Result {
-		if len(r.Value) != 2 {
-			continue
-		}
 		job := r.Metric["job"]
 		switch job {
 		case "node", "pve", "gpu", "tokens":
 		default:
 			continue
 		}
+		group := groups[job]
+		if group == nil {
+			group = &jobHealth{}
+			groups[job] = group
+		}
+		group.targets = append(group.targets, r.Metric["instance"])
 		var stamp float64
 		var value string
-		if json.Unmarshal(r.Value[0], &stamp) != nil || json.Unmarshal(r.Value[1], &value) != nil {
-			continue
+		valid := len(r.Value) == 2
+		if valid {
+			valid = json.Unmarshal(r.Value[0], &stamp) == nil && stamp > 0 && json.Unmarshal(r.Value[1], &value) == nil
 		}
-		v, err := strconv.ParseFloat(value, 64)
-		if err != nil {
-			continue
+		at := time.Unix(0, 0).UTC()
+		if valid {
+			at = time.Unix(int64(stamp), 0).UTC()
 		}
+		if group.at.IsZero() || at.Before(group.at) {
+			group.at = at
+		}
+		v, e := strconv.ParseFloat(value, 64)
+		if !valid || e != nil || at.After(time.Now().Add(time.Minute)) {
+			group.unknown++
+		} else if v != 1 {
+			group.failed++
+		}
+	}
+	jobs := make([]string, 0, len(groups))
+	if len(groups) == 0 {
+		observe(s, "lab-monitoring", "prometheus", "unknown", "no supported infrastructure observations returned", time.Now())
+		return
+	}
+	for job := range groups {
+		jobs = append(jobs, job)
+	}
+	sort.Strings(jobs)
+	for _, job := range jobs {
+		group := groups[job]
+		sort.Strings(group.targets)
 		status := "healthy"
-		if v != 1 {
+		if group.unknown > 0 {
+			status = "unknown"
+		}
+		if group.failed > 0 {
 			status = "failed"
 		}
-		observe(s, "lab-"+job, "prometheus", status, r.Metric["instance"], time.Unix(int64(stamp), 0))
+		detail := fmt.Sprintf("%d targets; failed=%d unknown=%d; %s", len(group.targets), group.failed, group.unknown, strings.Join(group.targets, ", "))
+		observe(s, "lab-"+job, "prometheus", status, detail, group.at)
 	}
 	observe(s, "lab-monitoring", "prometheus", "healthy", "infrastructure observations reconciled", time.Now())
 }

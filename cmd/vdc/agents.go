@@ -65,7 +65,7 @@ func agentsCmd(args []string) int {
 		err = agents.ServeWorkerMCP(ctx, *contextFile, os.Stdin, os.Stdout)
 	case "review-mcp":
 		err = agents.ServeReviewMCP(ctx, *contextFile, os.Stdin, os.Stdout)
-	case "executor", "execute", "review", "reconcile-runtime", "retry-review", "retry-check", "research", "adopt-review":
+	case "executor", "execute", "review", "reconcile-runtime", "retry-review", "retry-check", "research", "adopt-review", "reconcile-research":
 		var cfg agents.ExecutorConfig
 		var b []byte
 		b, err = os.ReadFile(*config)
@@ -84,6 +84,8 @@ func agentsCmd(args []string) int {
 			if err == nil {
 				err = agents.ImportReview(ctx, cfg, intent, *prNumber, *head)
 			}
+		} else if args[0] == "reconcile-research" {
+			err = agents.ReconcileResearch(ctx, cfg, *childID)
 		} else if args[0] == "research" {
 			err = agents.ExecuteResearch(ctx, cfg, *childID)
 		} else if args[0] == "retry-check" {

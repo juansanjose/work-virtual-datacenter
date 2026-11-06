@@ -2,11 +2,51 @@ package agents
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
+
+func TestHermesFinalAndReplayKeepSessionStartDay(t *testing.T) {
+	start := time.Date(2026, 11, 6, 23, 59, 59, 0, time.UTC)
+	finish := start.Add(2 * time.Second)
+	for _, hasLedger := range []bool{false, true} {
+		t.Run(fmt.Sprint(hasLedger), func(t *testing.T) {
+			s := testStore(t)
+			a := Agent{ID: "midnight-worker", Team: "go", Runtime: "hermes", Model: "deepseek"}
+			if err := s.Put("register", "agents", a.ID, "test", a); err != nil {
+				t.Fatal(err)
+			}
+			if hasLedger {
+				cost := .001
+				prior := Usage{ID: usageKey(a.ID, "midnight-session"), AgentID: a.ID, SessionID: "midnight-session", Team: a.Team, Model: a.Model, Billing: "metered", Input: 1, CostUSD: &cost, CostKind: "estimated", Day: start.Format("2006-01-02")}
+				if err := s.RecordUsage("ledger", prior); err != nil {
+					t.Fatal(err)
+				}
+			}
+			stream := fmt.Sprintf("{\"type\":\"system\",\"subtype\":\"init\",\"timestamp\":%d}\n{\"type\":\"result\",\"timestamp\":%d,\"session_id\":\"midnight-session\",\"exit_code\":0,\"tokens\":{\"input\":2,\"output\":1,\"cache_read\":1}}\n", start.UnixMilli(), finish.UnixMilli())
+			for range 2 {
+				if err := FollowRuntimePriced(s, a, strings.NewReader(stream), filepath.Join(t.TempDir(), "runtime.jsonl"), TokenPrice{Input: .001, Output: .002, CacheRead: .0001}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			rows, err := s.List("usage")
+			if err != nil || len(rows) != 1 {
+				t.Fatalf("midnight session duplicated: %d %v", len(rows), err)
+			}
+			var u Usage
+			if err = json.Unmarshal(rows[0], &u); err != nil {
+				t.Fatal(err)
+			}
+			if u.Day != start.Format("2006-01-02") || u.Input != 2 || u.Output != 1 {
+				t.Fatalf("wrong final day or counts: %+v", u)
+			}
+		})
+	}
+}
 
 func TestRuntimeAdaptersRequireTerminalResults(t *testing.T) {
 	s := testStore(t)

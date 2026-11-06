@@ -103,3 +103,52 @@ func TestRequiredChecksCannotBeReplacedByUnrelatedSuccess(t *testing.T) {
 		t.Fatalf("unrelated success satisfied test gate: %s %v", state, err)
 	}
 }
+
+func TestMergeRechecksBaseAndCurrentNativeApproval(t *testing.T) {
+	base := strings.Repeat("a", 40)
+	for _, scenario := range []string{"approved", "dismissed", "base-moved", "base-moves-before-put", "foreign-reviewer"} {
+		t.Run(scenario, func(t *testing.T) {
+			puts, reads := 0, 0
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch {
+				case r.Method == "PUT":
+					puts++
+					fmt.Fprint(w, `{"merged":true}`)
+				case r.URL.Path == "/repos/owner/repo/pulls/1":
+					reads++
+					actual := base
+					if scenario == "base-moved" || scenario == "base-moves-before-put" && reads > 1 {
+						actual = strings.Repeat("b", 40)
+					}
+					json.NewEncoder(w).Encode(map[string]any{"state": "open", "head": map[string]string{"sha": "head"}, "base": map[string]string{"ref": "main", "sha": actual}})
+				case strings.HasSuffix(r.URL.Path, "/reviews"):
+					state, author := "APPROVED", "native-reviewer"
+					if scenario == "dismissed" {
+						state = "DISMISSED"
+					}
+					if scenario == "foreign-reviewer" {
+						author = "someone-else"
+					}
+					json.NewEncoder(w).Encode([]any{map[string]any{"id": 1, "commit_id": "head", "state": state, "body": "<!-- vdc-review:review-one -->", "user": map[string]string{"login": author}}})
+				case strings.HasSuffix(r.URL.Path, "/status"):
+					fmt.Fprint(w, `{"state":"success","total_count":1}`)
+				case strings.HasSuffix(r.URL.Path, "/check-runs"):
+					fmt.Fprint(w, `{"total_count":1,"check_runs":[{"name":"Go tests","status":"completed","conclusion":"success"}]}`)
+				default:
+					t.Errorf("unexpected merge request %s", r.URL)
+					http.Error(w, "unexpected", 404)
+				}
+			}))
+			defer server.Close()
+			g := GitHub{BaseURL: server.URL, Repository: "owner/repo", Token: "test", ReviewerLogin: "native-reviewer"}
+			err := g.Merge(context.Background(), 1, PullRequest{Eligible: true, HeadSHA: "head", ReviewedSHA: "head", BaseSHA: base})
+			if scenario == "approved" {
+				if err != nil || puts != 1 {
+					t.Fatalf("valid merge refused: %d %v", puts, err)
+				}
+			} else if err == nil || puts != 0 {
+				t.Fatalf("stale merge accepted: %d %v", puts, err)
+			}
+		})
+	}
+}

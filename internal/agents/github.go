@@ -16,6 +16,7 @@ import (
 )
 
 type GitHub struct {
+	ReviewerLogin              string
 	BaseURL, Repository, Token string
 	HTTP                       *http.Client
 	RequiredChecks             []string
@@ -259,9 +260,13 @@ func (g *GitHub) Snapshot(ctx context.Context, number int, task Task, old PullRe
 		result.Review = old.Review
 		result.LowRisk = old.LowRisk
 	}
+	result.BaseSHA = p.Base.SHA
 	scope, reason := AutoMergeScope(files, task.AllowedPaths)
 	result.Reason = reason
-	result.Eligible = scope && result.LowRisk && checks == "passed" && result.Review == "approved" && result.ReviewedSHA == p.Head.SHA && state == "open" && p.Base.Ref == "main"
+	result.Eligible = scope && result.LowRisk && checks == "passed" && result.Review == "approved" && result.ReviewedSHA == p.Head.SHA && state == "open" && p.Base.Ref == "main" && p.Base.SHA == task.BaseCommit
+	if p.Base.SHA != task.BaseCommit {
+		result.Reason = "base changed since the approved task; fresh scope approval is required"
+	}
 	if task.ReviewOnly {
 		result.Eligible = false
 		result.Reason = "imported candidate requires operator integration"
@@ -312,9 +317,10 @@ func (g *GitHub) SubmitReview(ctx context.Context, number int, result ReviewResu
 	}
 	marker := "<!-- vdc-review:" + result.ID + " -->"
 	var prior []struct {
-		Body string `json:"body"`
-		URL  string `json:"html_url"`
-		User struct {
+		State string `json:"state"`
+		Body  string `json:"body"`
+		URL   string `json:"html_url"`
+		User  struct {
 			Login string `json:"login"`
 		} `json:"user"`
 	}
@@ -325,7 +331,7 @@ func (g *GitHub) SubmitReview(ctx context.Context, number int, result ReviewResu
 		return "", fmt.Errorf("review history requires pagination before publication")
 	}
 	for _, review := range prior {
-		if review.User.Login == identity && strings.Contains(review.Body, marker) {
+		if review.State != "DISMISSED" && review.User.Login == identity && strings.Contains(review.Body, marker) {
 			return review.URL, nil
 		}
 	}
@@ -351,14 +357,14 @@ func (g *GitHub) SubmitReview(ctx context.Context, number int, result ReviewResu
 }
 
 func (g *GitHub) Merge(ctx context.Context, number int, p PullRequest) error {
-	if !p.Eligible || p.HeadSHA == "" || p.ReviewedSHA != p.HeadSHA {
+	if !p.Eligible || p.HeadSHA == "" || p.ReviewedSHA != p.HeadSHA || !commitID.MatchString(p.BaseSHA) || g.ReviewerLogin == "" {
 		return fmt.Errorf("PR not eligible for merge")
 	}
 	latest, err := g.PR(ctx, number)
 	if err != nil {
 		return err
 	}
-	if latest.Head.SHA != p.HeadSHA || latest.Draft || latest.Base.Ref != "main" {
+	if latest.Head.SHA != p.HeadSHA || latest.Draft || latest.Base.Ref != "main" || latest.Base.SHA != p.BaseSHA {
 		return fmt.Errorf("%w: PR changed before merge", ErrConflict)
 	}
 	checks, err := g.Checks(ctx, p.HeadSHA)
@@ -368,7 +374,48 @@ func (g *GitHub) Merge(ctx context.Context, number int, p PullRequest) error {
 	if checks != "passed" {
 		return fmt.Errorf("checks not passed")
 	}
+	if err = g.requireCurrentApproval(ctx, number, p.HeadSHA); err != nil {
+		return err
+	}
+	latest, err = g.PR(ctx, number)
+	if err != nil {
+		return err
+	}
+	if latest.Head.SHA != p.HeadSHA || latest.Base.SHA != p.BaseSHA || latest.Draft || latest.State != "open" {
+		return fmt.Errorf("%w: candidate changed before merge", ErrConflict)
+	}
 	return g.call(ctx, "PUT", fmt.Sprintf("%s/pulls/%d/merge", g.repoPath(), number), map[string]any{"sha": p.HeadSHA, "merge_method": "squash"}, nil)
+}
+
+func (g *GitHub) requireCurrentApproval(ctx context.Context, number int, head string) error {
+	var latestID int64
+	state, body := "", ""
+	for page := 1; page <= 30; page++ {
+		var reviews []struct {
+			ID     int64  `json:"id"`
+			State  string `json:"state"`
+			Body   string `json:"body"`
+			Commit string `json:"commit_id"`
+			User   struct {
+				Login string `json:"login"`
+			} `json:"user"`
+		}
+		if err := g.call(ctx, "GET", fmt.Sprintf("%s/pulls/%d/reviews?per_page=100&page=%d", g.repoPath(), number, page), nil, &reviews); err != nil {
+			return err
+		}
+		for _, review := range reviews {
+			if review.User.Login == g.ReviewerLogin && review.Commit == head && review.State != "COMMENTED" && review.State != "PENDING" && review.ID > latestID {
+				latestID, state, body = review.ID, review.State, review.Body
+			}
+		}
+		if len(reviews) < 100 {
+			if state != "APPROVED" || !strings.Contains(body, "<!-- vdc-review:") {
+				return fmt.Errorf("current exact-head native reviewer approval is missing or withdrawn")
+			}
+			return nil
+		}
+	}
+	return fmt.Errorf("review inventory incomplete")
 }
 
 func (g *GitHub) EnsurePR(ctx context.Context, t Task, branch string) (GitHubPR, error) {

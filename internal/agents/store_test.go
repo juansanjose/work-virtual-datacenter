@@ -144,6 +144,34 @@ func TestImplementationCategoryCannotBorrowResearchOrReviewBudget(t *testing.T) 
 	}
 }
 
+func TestAdmissionWaitPreservesApprovalAndConcurrentCancellation(t *testing.T) {
+	s := testStore(t)
+	job := task("waiting", "go")
+	approve(t, s, job)
+	if err := s.AdmissionWait(job.ID, "dependency missing"); err != nil {
+		t.Fatal(err)
+	}
+	var current Task
+	if err := s.Get("tasks", job.ID, &current); err != nil {
+		t.Fatal(err)
+	}
+	if current.Error != "dependency missing" || current.Digest() != job.Digest() || current.ApprovalDigest != job.Digest() || current.Status != "approved" {
+		t.Fatalf("waiting changed intent: %+v", current)
+	}
+	if err := s.Transition(job.ID, "cancelled", "operator cancellation", "operator"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AdmissionWait(job.ID, "stale scheduler result"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Get("tasks", job.ID, &current); err != nil {
+		t.Fatal(err)
+	}
+	if current.Status != "cancelled" || current.Error != "operator cancellation" {
+		t.Fatal("late scheduler response overwrote cancellation")
+	}
+}
+
 func TestUsageReplayAndRebuild(t *testing.T) {
 	s := testStore(t)
 	a := Agent{ID: "parent", Team: "go", Model: "worker"}

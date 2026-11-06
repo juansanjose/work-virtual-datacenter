@@ -150,6 +150,7 @@ type PullRequest struct {
 	TaskID      string    `json:"task_id"`
 	URL         string    `json:"url"`
 	HeadSHA     string    `json:"head_sha"`
+	BaseSHA     string    `json:"base_sha,omitempty"`
 	ReviewedSHA string    `json:"reviewed_sha,omitempty"`
 	State       string    `json:"state"`
 	Checks      string    `json:"checks"`

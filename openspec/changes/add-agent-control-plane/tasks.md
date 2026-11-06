@@ -26,5 +26,5 @@
 - [ ] 5.2 Real Hermes Go task plus registered child creates PR; native Codex finds/reviews/fixes through GitHub.
 - [ ] 5.3 Disconnect/restart/duplicate events do not duplicate jobs, PRs, merges or usage.
 - [ ] 5.4 API, Herdr and Grafana agree within freshness bounds; failed checks and stale agents visible.
-- [ ] 5.5 Protected changes, stale approvals, exhausted budgets and missing dependencies refuse execution.
+- [x] 5.5 Protected changes, stale approvals, exhausted budgets and missing dependencies refuse execution.
 - [ ] 5.6 Enable all teams and approved schedules; synchronize/archive only after acceptance.

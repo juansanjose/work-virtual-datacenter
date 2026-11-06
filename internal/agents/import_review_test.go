@@ -52,3 +52,40 @@ func TestImportedReviewNeverDispatchesOrReservesImplementation(t *testing.T) {
 		t.Fatal("ordinary task bypassed worker execution")
 	}
 }
+
+func TestExpandedReviewScopeKeepsTheActualPRThread(t *testing.T) {
+	s := testStore(t)
+	old := task("candidate-first", "go")
+	old.ReviewOnly = true
+	if err := s.CreateTask(old, "operator"); err != nil {
+		t.Fatal(err)
+	}
+	url := "https://github.com/owner/repo/pull/1"
+	head := strings.Repeat("c", 40)
+	if err := s.adoptReview(old, url, head); err != nil {
+		t.Fatal(err)
+	}
+	a := Agent{ID: "review-first", RootTask: old.ID, Team: "supervisor", Runtime: "codex", Model: "gpt-6.1-sol", SessionID: "actual-native-thread", Heartbeat: time.Now()}
+	if err := s.Put("old-agent", "agents", a.ID, "native-codex", a); err != nil {
+		t.Fatal(err)
+	}
+	current := old
+	current.ID = "candidate-expanded"
+	current.AllowedPaths = []string{"internal/agents/"}
+	if err := s.CreateTask(current, "operator"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.adoptReview(current, url, head); err == nil {
+		t.Fatal("second active candidate admitted for one PR")
+	}
+	if err := s.Transition(old.ID, "blocked", "findings", "codex-supervisor"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.adoptReview(current, url, head); err != nil {
+		t.Fatal(err)
+	}
+	thread, err := s.reviewThread(current.ID)
+	if err != nil || thread.TaskID != current.ID || thread.SessionID != a.SessionID {
+		t.Fatalf("scope expansion replaced actual PR thread: %+v %v", thread, err)
+	}
+}

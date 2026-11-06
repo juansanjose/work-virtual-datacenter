@@ -2,6 +2,13 @@
 
 ## ADDED Requirements
 
+### Requirement: Stable accounting day
+Final reports and transcript replay SHALL retain the engine session's original accounting day, matching its cumulative ledger across UTC midnight.
+
+#### Scenario: Session crosses midnight
+- **WHEN** an engine session begins before UTC midnight and finishes after it
+- **THEN** final reporting and later replay update the same cumulative usage record without changing its accounting day or duplicating charges
+
 ### Requirement: Budget admission
 The coordinator SHALL reserve estimated usage before dispatch and stop admissions when budget is unavailable.
 

@@ -2,6 +2,7 @@ package agents
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path"
@@ -89,6 +90,19 @@ func (s *Store) adoptReview(intent Task, url, head string) error {
 	}
 	if t.Status != "proposed" && t.Status != "review" && t.Status != "blocked" {
 		return fmt.Errorf("%w: candidate cannot be adopted from %s", ErrConflict, t.Status)
+	}
+	all, err := list(tx, "tasks")
+	if err != nil {
+		return err
+	}
+	for _, raw := range all {
+		var other Task
+		if err = json.Unmarshal(raw, &other); err != nil {
+			return err
+		}
+		if other.ID != t.ID && other.Repository == t.Repository && other.PRURL == url && other.Status != "blocked" && other.Status != "cancelled" && other.Status != "completed" {
+			return fmt.Errorf("%w: PR already has an active candidate", ErrConflict)
+		}
 	}
 	var prior struct {
 		Head string `json:"head"`

@@ -128,7 +128,7 @@ func (a *Activities) Finish(ctx context.Context, id string, result RuntimeState)
 			if err = json.Unmarshal(raw, &child); err != nil {
 				return err
 			}
-			if child.TaskID == t.ID && (child.Status == "registered" || child.Status == "running") {
+			if child.TaskID == t.ID && childHoldsLease(child.Status) {
 				result.Success = false
 				result.Unknown = true
 				result.Detail = "research child outcome unresolved; reconcile before review"
@@ -252,8 +252,12 @@ func (s *Scheduler) Tick(ctx context.Context) error {
 			continue
 		}
 		if t.Status == "approved" || t.Status == "changes_requested" {
+			id := t.ID
 			t, err = s.Store.Admit(t.ID, time.Now())
 			if err != nil {
+				if e := s.Store.AdmissionWait(id, err.Error()); e != nil {
+					return e
+				}
 				continue
 			}
 		}

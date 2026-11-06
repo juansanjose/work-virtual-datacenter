@@ -290,7 +290,7 @@ func budget(q interface {
 		if err = json.Unmarshal(raw, &child); err != nil {
 			return b, err
 		}
-		if child.Created.UTC().Format("2006-01-02") == day && (child.Status == "registered" || child.Status == "running") {
+		if child.Created.UTC().Format("2006-01-02") == day && childHoldsLease(child.Status) {
 			bucket := b.Categories["research"]
 			bucket.ReservedUSD += child.ReservedUSD
 			b.Categories["research"] = bucket
@@ -304,6 +304,29 @@ func budget(q interface {
 	return b, err
 }
 func (s *Store) Budget(day string) (Budget, error) { return budget(s.db, day) }
+
+// Waiting for capacity, dependencies or allowance is visible without changing
+// the approval or preventing a later tick from admitting the task.
+func (s *Store) AdmissionWait(id, detail string) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var t Task
+	if err = get(tx, "tasks", id, &t); err != nil {
+		return err
+	}
+	if (t.Status != "approved" && t.Status != "changes_requested") || t.Error == detail {
+		return nil
+	}
+	t.Error = detail
+	t.Updated = time.Now().UTC()
+	if err = put(tx, NewID(), "tasks", id, "scheduler", t); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
 
 // Admission reserves within the same immediate transaction as the state transition.
 func (s *Store) Admit(id string, now time.Time) (Task, error) {
@@ -389,6 +412,7 @@ func (s *Store) Admit(id string, now time.Time) (Task, error) {
 		return t, err
 	}
 	t.Status = "dispatching"
+	t.Error = ""
 	t.Attempt++
 	t.AgentID = fmt.Sprintf("%s-%d", t.ID, t.Attempt)
 	t.WorkflowID = fmt.Sprintf("agent-task:%s:%d", t.ID, t.Attempt)

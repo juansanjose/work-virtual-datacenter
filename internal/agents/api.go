@@ -245,7 +245,7 @@ func (a *API) records(kind string) ([]map[string]any, error) {
 			stamp, _ := row["heartbeat"].(string)
 			t, e := time.Parse(time.RFC3339Nano, stamp)
 			status, _ := row["status"].(string)
-			row["stale"] = (e != nil || a.now().Sub(t) > 90*time.Second) && (status == "running" || status == "working" || status == "idle")
+			row["stale"] = (e != nil || a.now().Sub(t) > 90*time.Second) && (status == "running" || status == "working" || status == "idle" || status == "unresolved")
 		}
 		if kind == "prs" {
 			if id, ok := row["task_id"].(string); ok {
@@ -576,7 +576,7 @@ func (a *API) metrics(w http.ResponseWriter) {
 				status = "stale"
 			}
 			switch status {
-			case "registered", "proposed", "approved", "dispatching", "running", "working", "idle", "blocked", "completed", "cancelled", "failed", "stale", "open", "closed", "merged", "draft", "review", "changes_requested", "ready":
+			case "registered", "proposed", "approved", "dispatching", "running", "working", "idle", "blocked", "completed", "cancelled", "failed", "stale", "open", "closed", "merged", "draft", "review", "changes_requested", "ready", "unresolved":
 			default:
 				status = "unknown"
 			}

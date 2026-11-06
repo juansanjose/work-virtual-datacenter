@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strconv"
 	"testing"
 )
 
@@ -18,7 +19,8 @@ func TestResumedReviewAccountsOneCumulativeNativeSession(t *testing.T) {
 	file := filepath.Join(dir, "rollout-2026-11-06T19-18-23-"+sid+".jsonl")
 	write := func(input int) {
 		b, _ := json.Marshal(map[string]any{"timestamp": "2026-11-06T19:18:23Z", "type": "event_msg", "payload": map[string]any{"type": "token_count", "info": map[string]any{"total_token_usage": map[string]int{"input_tokens": input, "output_tokens": 5, "cached_input_tokens": 10}}}})
-		if err := os.WriteFile(file, append(b, '\n'), 0600); err != nil {
+		context, _ := json.Marshal(map[string]any{"type": "turn_context", "payload": map[string]string{"turn_id": "turn-" + strconv.Itoa(input)}})
+		if err := os.WriteFile(file, append(append(append(context, '\n'), b...), '\n'), 0600); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -41,6 +43,10 @@ func TestResumedReviewAccountsOneCumulativeNativeSession(t *testing.T) {
 		t.Fatal(err)
 	}
 	write(250)
+	turn, err := nativeReviewTurn(home, sid)
+	if err != nil || turn != "turn-250" {
+		t.Fatalf("latest resumed turn lost: %q %v", turn, err)
+	}
 	for range 2 {
 		if err := recordCodexSessionUsage(s, home, a); err != nil {
 			t.Fatal(err)

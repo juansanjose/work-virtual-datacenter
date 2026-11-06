@@ -29,6 +29,10 @@ func ExecuteTask(ctx context.Context, cfg ExecutorConfig, id string) error {
 	if !ValidID(id) || !strings.Contains(cfg.Image, "@sha256:") {
 		return fmt.Errorf("task ID and digest-pinned image required")
 	}
+	price := cfg.Pricing["deepseek/deepseek-v4.1-flash-1017"]
+	if price.Input <= 0 || price.Output <= 0 || price.CacheRead < 0 {
+		return fmt.Errorf("validated implementation token prices required before inference")
+	}
 	s, err := Open(filepath.Join(cfg.StateDir, "state", "agents.db"))
 	if err != nil {
 		return err
