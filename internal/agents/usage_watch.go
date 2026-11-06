@@ -32,6 +32,9 @@ func observeHermesUsage(s *Store, profile string, t Task, agent Agent, price Tok
 		if input < 0 || output < 0 || read < 0 || write < 0 {
 			return 0, fmt.Errorf("invalid engine ledger counts")
 		}
+		if err = s.bindRuntimeSession(agent, id); err != nil {
+			return 0, err
+		}
 		cost := float64(input+write)*price.Input + float64(read)*price.CacheRead + float64(output)*price.Output
 		u := Usage{ID: usageKey(agent.ID, id), AgentID: agent.ID, SessionID: id, Team: agent.Team, Model: agent.Model, Billing: "metered", Input: input + read + write, Output: output, CacheRead: read, CostUSD: &cost, CostKind: "estimated", Day: time.UnixMilli(int64(started * 1000)).UTC().Format("2006-01-02"), Observed: time.Now().UTC()}
 		if err = s.RecordUsage(NewID(), u); err != nil {

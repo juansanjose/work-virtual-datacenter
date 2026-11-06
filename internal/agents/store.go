@@ -63,6 +63,33 @@ func claimSession(tx *sql.Tx, u Usage) error {
 }
 func (s *Store) Close() error { return s.db.Close() }
 
+// Bind an engine-observed identity before its first inference result arrives.
+func (s *Store) bindRuntimeSession(expected Agent, session string) error {
+	if session == "" {
+		return fmt.Errorf("empty runtime session")
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var current Agent
+	if err = get(tx, "agents", expected.ID, &current); err != nil {
+		return err
+	}
+	if current.RootTask != expected.RootTask || current.Runtime != expected.Runtime || current.Model != expected.Model || (current.SessionID != "" && current.SessionID != session) {
+		return fmt.Errorf("%w: runtime session identity changed", ErrConflict)
+	}
+	if current.SessionID == session {
+		return nil
+	}
+	current.SessionID = session
+	if err = put(tx, NewID(), "agents", current.ID, "runtime-ledger", current); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
 func (s *Store) Message(m Message) (Message, error) {
 	tx, err := s.db.Begin()
 	if err != nil {

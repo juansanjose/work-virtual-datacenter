@@ -120,7 +120,7 @@ func (a *API) read(w http.ResponseWriter, r *http.Request) {
 	if path == "status" {
 		result := map[string]any{"observed_at": a.now(), "sources": map[string]string{"execution": "temporal", "registry": "sqlite", "prs": "github", "lab": "prometheus"}}
 		var agentRows []map[string]any
-		for _, kind := range []string{"agents", "tasks", "prs", "observations"} {
+		for _, kind := range []string{"agents", "tasks", "prs", "observations", "delegations", "deployments", "schedules", "schedule_runs"} {
 			v, err := a.records(kind)
 			if err != nil {
 				respond(w, 500, map[string]string{"error": err.Error()})
@@ -197,7 +197,7 @@ func (a *API) read(w http.ResponseWriter, r *http.Request) {
 	parts := strings.Split(path, "/")
 	kind := parts[0]
 	switch kind {
-	case "agents", "tasks", "messages", "prs", "observations", "reviews", "checks", "delegations":
+	case "agents", "tasks", "messages", "prs", "observations", "reviews", "checks", "delegations", "deployments", "schedules", "schedule_runs":
 	default:
 		respond(w, 404, map[string]string{"error": "unknown endpoint"})
 		return
@@ -267,6 +267,22 @@ func (a *API) records(kind string) ([]map[string]any, error) {
 			}
 			row["digest"] = t.Digest()
 		}
+		if kind == "deployments" {
+			var d Deployment
+			if err = json.Unmarshal(b, &d); err != nil {
+				return nil, err
+			}
+			row["digest"] = d.Digest()
+			row["authorized"] = d.AuthorizesDeployment(d.Commit, d.Artifact, d.Action, d.Targets, a.now())
+			row["execution_enabled"] = false
+		}
+		if kind == "schedules" {
+			var policy Schedule
+			if err = json.Unmarshal(b, &policy); err != nil {
+				return nil, err
+			}
+			row["digest"] = policy.Digest()
+		}
 		out = append(out, row)
 	}
 	return out, nil
@@ -281,6 +297,66 @@ func (a *API) write(w http.ResponseWriter, r *http.Request, p Principal) error {
 	}
 	if !ValidID(eventID) {
 		return fmt.Errorf("invalid idempotency key")
+	}
+	if path == "schedules" {
+		if p.Role != "coordinator" && p.Role != "operator" {
+			return errForbidden
+		}
+		var policy Schedule
+		if err := decode(r, &policy); err != nil {
+			return err
+		}
+		if err := a.Store.ProposeSchedule(policy, p.Name); err != nil {
+			return err
+		}
+		respond(w, 201, map[string]string{"id": policy.ID, "digest": policy.Digest()})
+		return nil
+	}
+	if len(parts) == 3 && parts[0] == "schedules" && parts[2] == "approve" {
+		if err := operator(p); err != nil {
+			return err
+		}
+		var req struct {
+			Digest string `json:"digest"`
+		}
+		if err := decode(r, &req); err != nil {
+			return err
+		}
+		if err := a.Store.ApproveSchedule(parts[1], req.Digest, p.Name); err != nil {
+			return err
+		}
+		respond(w, 200, map[string]bool{"approved": true})
+		return nil
+	}
+	if path == "deployments" {
+		if p.Role != "coordinator" && p.Role != "operator" {
+			return errForbidden
+		}
+		var d Deployment
+		if err := decode(r, &d); err != nil {
+			return err
+		}
+		if err := a.Store.ProposeDeployment(d, p.Name, a.now()); err != nil {
+			return err
+		}
+		respond(w, 201, map[string]string{"id": d.ID, "digest": d.Digest()})
+		return nil
+	}
+	if len(parts) == 3 && parts[0] == "deployments" && parts[2] == "approve" {
+		if err := operator(p); err != nil {
+			return err
+		}
+		var req struct {
+			Digest string `json:"digest"`
+		}
+		if err := decode(r, &req); err != nil {
+			return err
+		}
+		if err := a.Store.ApproveDeployment(parts[1], req.Digest, p.Name, a.now()); err != nil {
+			return err
+		}
+		respond(w, 200, map[string]bool{"authorized": true, "execution_enabled": false})
+		return nil
 	}
 	if path == "tasks" {
 		if p.Role != "coordinator" && p.Role != "operator" {

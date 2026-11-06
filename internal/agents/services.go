@@ -36,6 +36,9 @@ func RunServices(ctx context.Context, s *Store, scheduler *Scheduler, natsURL, p
 	defer ticker.Stop()
 	var after int64
 	for {
+		if err := s.RunSchedules(time.Now()); err != nil {
+			observe(s, "standing-checks", "go-control-plane", "blocked", err.Error(), time.Now())
+		}
 		if err := scheduler.Tick(ctx); err != nil {
 			observe(s, "scheduler", "go-control-plane", "blocked", err.Error(), time.Now())
 		} else {

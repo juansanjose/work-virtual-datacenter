@@ -5,7 +5,7 @@
 
 ## 2. Durable control plane
 - [x] 2.1 Implement SQLite registry, tasks, events, messages, usage and replay-safe projections.
-- [ ] 2.2 Implement authenticated Control API, CLI and MCP client with operator separation.
+- [x] 2.2 Implement authenticated Control API, CLI and MCP client with operator separation.
 - [ ] 2.3 Implement budget/resource gates, dependencies, cancellation and Temporal execution.
 - [ ] 2.4 Implement restart reconciliation, NATS notifications and schedules.
 
@@ -19,7 +19,7 @@
 ## 4. Visibility
 - [ ] 4.1 Integrate every agent/child with Herdr terminal or transcript views.
 - [x] 4.2 Provision fleet, spending, PR and health dashboards in existing pmon Grafana.
-- [ ] 4.3 Reconcile existing usage exporter without duplicate totals; add alerts.
+- [x] 4.3 Reconcile existing usage exporter without duplicate totals; add alerts.
 
 ## 5. Acceptance (live evidence required)
 - [x] 5.1 Fresh local Codex role recovers context through MCP.

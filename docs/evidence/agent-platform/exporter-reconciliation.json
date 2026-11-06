@@ -1,0 +1,11 @@
+{
+  "observed_at": "2026-11-06T20:45:06.140860+00:00",
+  "managed_registry": "/srv/vdc/agents/state/agents.db",
+  "legacy_exporter_database": "/root/.hermes/state.db",
+  "managed_metered_sessions": 4,
+  "legacy_sessions": 146,
+  "overlapping_sessions": 0,
+  "managed_metrics_prefix": "vdc_agents_",
+  "legacy_metrics_prefix": "hermes_",
+  "aggregation": "Separate sources. Managed dashboards use only Control API/vdc_agents metrics; do not sum them with legacy Hermes counters."
+}

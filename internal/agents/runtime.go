@@ -260,7 +260,16 @@ func FollowRuntimePriced(s *Store, agent Agent, stream io.Reader, logPath string
 			return err
 		}
 		if e.SessionID != "" {
+			if err = s.bindRuntimeSession(agent, e.SessionID); err != nil {
+				return err
+			}
 			agent.SessionID = e.SessionID
+		} else if agent.SessionID == "" {
+			var current Agent
+			if err = s.Get("agents", agent.ID, &current); err != nil {
+				return err
+			}
+			agent.SessionID = current.SessionID
 		}
 		agent.Heartbeat = time.Now().UTC()
 		agent.Status = "running"
