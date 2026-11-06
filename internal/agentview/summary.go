@@ -3,18 +3,22 @@
 // never mutates or restarts agents.
 package agentview
 
-// ActiveStatuses are the registry statuses that mean an agent currently holds
-// or can immediately take work. "registered" and terminal states are not
-// active. Staleness is a separate, orthogonal projection of the same row.
-var ActiveStatuses = map[string]bool{
-	"dispatching": true,
-	"running":     true,
-	"working":     true,
-	"idle":        true,
+// IsActive reports whether status is one of the active registry statuses: the
+// statuses that mean an agent currently holds or can immediately take work.
+// "registered" and terminal states are not active. Staleness is a separate,
+// orthogonal projection of the same row.
+//
+// The active set is intentionally not exposed as a mutable package variable;
+// this stateless predicate is the only seam, so callers cannot redefine fleet
+// classification at runtime.
+func IsActive(status string) bool {
+	switch status {
+	case "dispatching", "running", "working", "idle":
+		return true
+	default:
+		return false
+	}
 }
-
-// IsActive reports whether status is one of the active registry statuses.
-func IsActive(status string) bool { return ActiveStatuses[status] }
 
 // Summary is the canonical fleet aggregation. Every registry record counts
 // exactly once, including registered children; parent totals are never
