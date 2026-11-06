@@ -58,10 +58,7 @@ func (a *Activities) Launch(ctx context.Context, id string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	agent.TerminalID = terminal.ID
-	agent.Status = "running"
-	agent.Heartbeat = time.Now().UTC()
-	if err = a.Store.Put(NewID(), "agents", agent.ID, "scheduler", agent); err != nil {
+	if err = a.Store.attachRuntime(agent.ID, terminal.ID); err != nil {
 		return "", err
 	}
 	if err = a.Store.Transition(t.ID, "running", "", "scheduler"); err != nil {
@@ -96,14 +93,17 @@ func (a *Activities) Observe(ctx context.Context, id string) (RuntimeState, erro
 		if !terminalHasDriver(terminal, "execute", "--task", t.ID) {
 			return RuntimeState{Unknown: true, Detail: "expected worker driver is not observed; terminal may have restored a shell"}, nil
 		}
-		agent.Heartbeat = time.Now().UTC()
-		if err = a.Store.Put(NewID(), "agents", agent.ID, "scheduler", agent); err != nil {
+		if err = a.Store.touchRuntime(agent.ID, agent.TerminalID); err != nil {
 			return RuntimeState{}, err
 		}
 		return RuntimeState{}, nil
 	}
 	if terminal.State != "finished" {
 		return RuntimeState{Unknown: true, Detail: "unrecognized terminal state"}, nil
+	}
+	// The runtime may have completed while Core was being inspected.
+	if err = a.Store.Get("agents", t.AgentID, &agent); err != nil {
+		return RuntimeState{}, err
 	}
 	// Only a recorded engine terminal result plus normal process exit proves success.
 	success := terminal.ExitCode != nil && *terminal.ExitCode == 0 && agent.Status == "completed" && agent.SessionID != ""
@@ -198,17 +198,24 @@ func (s *Scheduler) Tick(ctx context.Context) error {
 		return fmt.Errorf("runtime gate: %w", err)
 	}
 	var gate struct {
-		Enabled     bool      `json:"enabled"`
-		ValidatedAt time.Time `json:"validated_at"`
-		Model       string    `json:"model"`
-		Image       string    `json:"image"`
+		Enabled              bool      `json:"enabled"`
+		ValidatedAt          time.Time `json:"validated_at"`
+		Model                string    `json:"model"`
+		Image                string    `json:"image"`
+		MetadataError        string    `json:"metadata_error"`
+		InferenceValidatedAt time.Time `json:"inference_validated_at"`
 	}
 	if err = json.Unmarshal(data, &gate); err != nil {
 		return err
 	}
-	if !gate.Enabled || gate.Model != "deepseek/deepseek-v4.1-flash-1017" || !strings.Contains(gate.Image, "@sha256:") || time.Since(gate.ValidatedAt) > 24*time.Hour {
+	if !gate.Enabled || gate.MetadataError != "" || gate.Model != "deepseek/deepseek-v4.1-flash-1017" || !strings.Contains(gate.Image, "@sha256:") || time.Since(gate.ValidatedAt) > 24*time.Hour || gate.ValidatedAt.After(time.Now().Add(time.Minute)) {
+		observe(s.Store, "runtime-validation", "direct-nous-metadata", "unknown", "Pinned runtime metadata validation is missing, failed or expired", time.Now())
 		return fmt.Errorf("runtime/model/image validation missing or expired")
 	}
+	if gate.InferenceValidatedAt.IsZero() {
+		gate.InferenceValidatedAt = gate.ValidatedAt
+	}
+	observe(s.Store, "runtime-validation", "direct-nous-metadata", "healthy", fmt.Sprintf("Pinned runtime readiness valid; metadata/preflight validation=%s, inference preflight=%s", gate.ValidatedAt.Format(time.RFC3339), gate.InferenceValidatedAt.Format(time.RFC3339)), time.Now())
 	if err = checkHeadroom(); err != nil {
 		return err
 	}

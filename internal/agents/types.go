@@ -27,20 +27,22 @@ func ValidTeam(team string) bool {
 }
 
 type Agent struct {
-	ID         string    `json:"id"`
-	ParentID   string    `json:"parent_id,omitempty"`
-	RootTask   string    `json:"root_task,omitempty"`
-	Team       string    `json:"team"`
-	Runtime    string    `json:"runtime"`
-	Model      string    `json:"model"`
-	Status     string    `json:"status"`
-	Activity   string    `json:"activity,omitempty"`
-	SessionID  string    `json:"session_id,omitempty"`
-	TerminalID string    `json:"terminal_id,omitempty"`
-	Machine    string    `json:"machine"`
-	Owner      string    `json:"owner,omitempty"`
-	Heartbeat  time.Time `json:"heartbeat"`
-	Stale      bool      `json:"stale"`
+	RuntimeLaunched bool      `json:"runtime_launched,omitempty"`
+	RuntimeAttempt  int       `json:"runtime_attempt,omitempty"`
+	ID              string    `json:"id"`
+	ParentID        string    `json:"parent_id,omitempty"`
+	RootTask        string    `json:"root_task,omitempty"`
+	Team            string    `json:"team"`
+	Runtime         string    `json:"runtime"`
+	Model           string    `json:"model"`
+	Status          string    `json:"status"`
+	Activity        string    `json:"activity,omitempty"`
+	SessionID       string    `json:"session_id,omitempty"`
+	TerminalID      string    `json:"terminal_id,omitempty"`
+	Machine         string    `json:"machine"`
+	Owner           string    `json:"owner,omitempty"`
+	Heartbeat       time.Time `json:"heartbeat"`
+	Stale           bool      `json:"stale"`
 }
 
 type Task struct {
@@ -152,6 +154,7 @@ type PullRequest struct {
 	HeadSHA     string    `json:"head_sha"`
 	BaseSHA     string    `json:"base_sha,omitempty"`
 	ReviewedSHA string    `json:"reviewed_sha,omitempty"`
+	ReviewID    string    `json:"review_id,omitempty"`
 	State       string    `json:"state"`
 	Checks      string    `json:"checks"`
 	Review      string    `json:"review"`

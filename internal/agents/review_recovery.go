@@ -156,6 +156,19 @@ func AuthorizeCheckRetry(cfg ExecutorConfig, id, head string) error {
 		return err
 	}
 	defer s.Close()
+	key := reviewKey(id, head)
+	var expected ReviewCheck
+	if err = s.Get("checks", key+":go_test", &expected); err != nil {
+		return err
+	}
+	if !expected.Terminated {
+		proof, stop := context.WithTimeout(context.Background(), 15*time.Second)
+		stopped, e := checkContainerStopped(proof, cfg, expected)
+		stop()
+		if e != nil || !stopped {
+			return fmt.Errorf("prior check termination is not proven")
+		}
+	}
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
@@ -168,11 +181,14 @@ func AuthorizeCheckRetry(cfg ExecutorConfig, id, head string) error {
 	if t.Status != "review" || t.ApprovalDigest != t.Digest() {
 		return ErrConflict
 	}
-	key := reviewKey(id, head)
 	var check ReviewCheck
 	if err = get(tx, "checks", key+":go_test", &check); err != nil {
 		return err
 	}
+	if check.Attempt != expected.Attempt || check.Container != expected.Container || check.Status != expected.Status {
+		return ErrConflict
+	}
+	check.Terminated = true
 	if check.HeadSHA != head || (check.Status != "unavailable" && !(check.Status == "failed" && reviewInfrastructureFailure(check.Output))) {
 		return fmt.Errorf("only a proven infrastructure check failure can be retried")
 	}

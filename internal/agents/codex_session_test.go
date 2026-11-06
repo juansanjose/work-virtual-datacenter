@@ -2,11 +2,37 @@ package agents
 
 import (
 	"encoding/json"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strconv"
 	"testing"
 )
+
+func TestReviewThreadAPIUsesTaskIdentity(t *testing.T) {
+	a := statusAPI(t)
+	job := task("thread-api", "go")
+	if err := a.Store.CreateTask(job, "operator"); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Store.bindReviewThread(job.ID, "actual-native-thread"); err != nil {
+		t.Fatal(err)
+	}
+	r := httptest.NewRequest("GET", "/v1/review_threads/"+job.ID, nil)
+	r.Header.Set("Authorization", "Bearer console-secret")
+	w := httptest.NewRecorder()
+	a.ServeHTTP(w, r)
+	if w.Code != 200 {
+		t.Fatalf("thread unavailable by task identity: %d %s", w.Code, w.Body)
+	}
+	var result map[string]any
+	if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil {
+		t.Fatal(err)
+	}
+	if result["id"] != job.ID || result["session_id"] != "actual-native-thread" || result["team"] != "go" {
+		t.Fatalf("wrong thread projection: %+v", result)
+	}
+}
 
 func TestResumedReviewAccountsOneCumulativeNativeSession(t *testing.T) {
 	s := testStore(t)

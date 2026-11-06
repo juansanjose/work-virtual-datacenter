@@ -257,6 +257,7 @@ func (g *GitHub) Snapshot(ctx context.Context, number int, task Task, old PullRe
 	result := PullRequest{ID: fmt.Sprintf("pr-%x", key[:12]), TaskID: task.ID, URL: p.URL, HeadSHA: p.Head.SHA, State: state, Checks: checks, Review: "pending", Rounds: old.Rounds, Observed: time.Now().UTC()}
 	if old.HeadSHA == p.Head.SHA {
 		result.ReviewedSHA = old.ReviewedSHA
+		result.ReviewID = old.ReviewID
 		result.Review = old.Review
 		result.LowRisk = old.LowRisk
 	}

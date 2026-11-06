@@ -1,0 +1,19 @@
+[Unit]
+Description=Read-only Nous model metadata and pinned runtime readiness validation
+After=network-online.target vdc-agents.service docker.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=root
+Group=vdc-agents
+WorkingDirectory=/
+Environment=HERMES_HOME=/root/.hermes
+ExecStart=/root/.hermes/tools/python-3.14.9+20261021-linux-x64/bin/python3 /usr/local/libexec/vdc-validate-agent-runtime
+Restart=on-failure
+RestartSec=5min
+TimeoutStartSec=90
+UMask=0077
+Slice=vdc-agents.slice
+MemoryMax=256M
+CPUQuota=25%

@@ -1,0 +1,71 @@
+{
+  "observed_at": "2026-11-06T21:39:12.118030+00:00",
+  "dashboards": {
+    "fleet": {
+      "uid": "vdc-agents-fleet",
+      "panels": 6
+    },
+    "usage": {
+      "uid": "vdc-agents-usage",
+      "panels": 10
+    },
+    "delivery": {
+      "uid": "vdc-agents-delivery",
+      "panels": 6
+    },
+    "health": {
+      "uid": "vdc-agents-health",
+      "panels": 6
+    }
+  },
+  "panels": {
+    "fleet: All registered agents and children": {
+      "frames": 1,
+      "rows": 22
+    },
+    "fleet: Backlog and current tasks": {
+      "frames": 1,
+      "rows": 7
+    },
+    "usage: Session usage (Codex account usage is separate)": {
+      "frames": 1,
+      "rows": 12
+    },
+    "usage: Implementation remaining (cap $3)": {
+      "frames": 1,
+      "rows": 1,
+      "values": [
+        2.6154158979999997
+      ]
+    },
+    "usage: Research remaining (cap $0.50)": {
+      "frames": 1,
+      "rows": 1,
+      "values": [
+        0.49362749
+      ]
+    },
+    "usage: Metered review remaining (cap $1.50)": {
+      "frames": 1,
+      "rows": 1,
+      "values": [
+        1.5
+      ]
+    },
+    "delivery: PR checks and independent Codex reviews": {
+      "frames": 1,
+      "rows": 3
+    },
+    "delivery: Failed PR checks": {
+      "frames": 1,
+      "rows": 1,
+      "values": [
+        1
+      ]
+    },
+    "health: Timestamped service and lab observations": {
+      "frames": 1,
+      "rows": 11
+    }
+  }
+}

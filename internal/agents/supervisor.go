@@ -163,6 +163,8 @@ func extractSnapshot(ctx context.Context, repo, sha, dest string) error {
 // ReviewTask runs native Codex with only scoped review MCP tools. Untrusted tests
 // execute in separate containers which never mount inference or GitHub credentials.
 func ReviewTask(ctx context.Context, cfg ExecutorConfig, taskID, head string) (resultErr error) {
+	ctx, stopReview := context.WithTimeout(ctx, 30*time.Minute)
+	defer stopReview()
 	if !ValidID(taskID) || !commitID.MatchString(head) {
 		return fmt.Errorf("task and immutable review head required")
 	}
@@ -184,7 +186,13 @@ func ReviewTask(ctx context.Context, cfg ExecutorConfig, taskID, head string) (r
 			var a Agent
 			key := reviewKey(taskID, head)
 			if s.Get("agents", key, &a) == nil {
-				a.Status = "failed"
+				a.Status = "unresolved"
+				proofCtx, stop := context.WithTimeout(context.Background(), 10*time.Second)
+				stopped, _ := reviewerStopped(proofCtx, cfg, a)
+				stop()
+				if stopped {
+					a.Status = "failed"
+				}
 				a.Activity = resultErr.Error()
 				if len(a.Activity) > 500 {
 					a.Activity = a.Activity[:500]
@@ -201,6 +209,10 @@ func ReviewTask(ctx context.Context, cfg ExecutorConfig, taskID, head string) (r
 	if t.Status != "review" || t.ApprovalDigest != t.Digest() {
 		return fmt.Errorf("task is not ready for approved review")
 	}
+	watchCtx, stopWatch := context.WithCancel(ctx)
+	watchDone := make(chan struct{})
+	go func() { defer close(watchDone); watchReviewScope(watchCtx, s, t, stopReview) }()
+	defer func() { stopWatch(); <-watchDone }()
 	thread, threadErr := s.reviewThread(t.ID)
 	if threadErr != nil && threadErr != ErrNotFound {
 		return threadErr
@@ -210,6 +222,12 @@ func ReviewTask(ctx context.Context, cfg ExecutorConfig, taskID, head string) (r
 		return fmt.Errorf("unconfigured source repository")
 	}
 	key := reviewKey(t.ID, head)
+	runtimeAttempt := 1
+	var registered Agent
+	if e := s.Get("agents", key, &registered); e == nil && registered.RuntimeAttempt > 0 {
+		runtimeAttempt = registered.RuntimeAttempt
+	}
+	runtimeName := reviewerContainerName(key, runtimeAttempt)
 	base := filepath.Join(cfg.StateDir, "reviews", key)
 	snapshot := filepath.Join(base, "snapshot")
 	resultDir := filepath.Join(base, "result")
@@ -281,6 +299,18 @@ func ReviewTask(ctx context.Context, cfg ExecutorConfig, taskID, head string) (r
 	if err = os.WriteFile(filepath.Join(engine, "AGENTS.md"), []byte(policy), 0444); err != nil {
 		return err
 	}
+	ProgramStatus(os.Stdout, "working", "vdc-check")
+	check, checkErr := runReviewCheck(ctx, s, cfg, review, "go_test")
+	if checkErr != nil {
+		return checkErr
+	}
+	if check.Status != "passed" && check.Status != "failed" {
+		return fmt.Errorf("independent check infrastructure is unavailable; native inference not started")
+	}
+	if err = s.taskEffectCurrent(t); err != nil {
+		return err
+	}
+	ProgramStatus(os.Stdout, "working", "vdc-codex-review")
 	profile := filepath.Join(cfg.StateDir, "supervisor", "codex")
 	if err = os.MkdirAll(profile, 0700); err != nil {
 		return err
@@ -305,7 +335,7 @@ func ReviewTask(ctx context.Context, cfg ExecutorConfig, taskID, head string) (r
 	if err = os.Chown(resultDir, 10000, 10000); err != nil {
 		return err
 	}
-	agent := Agent{ID: key, ParentID: "supervisor", RootTask: t.ID, Team: "supervisor", Runtime: "codex", Model: "gpt-6.1-sol", Status: "running", Machine: "r640", TerminalID: os.Getenv("HC_TERMINAL_ID"), Heartbeat: time.Now().UTC()}
+	agent := Agent{RuntimeAttempt: runtimeAttempt, RuntimeLaunched: false, ID: key, ParentID: "supervisor", RootTask: t.ID, Team: "supervisor", Runtime: "codex", Model: "gpt-6.1-sol", Status: "running", Machine: "r640", TerminalID: os.Getenv("HC_TERMINAL_ID"), Heartbeat: time.Now().UTC()}
 	if err = s.Put(NewID(), "agents", key, "review-executor", agent); err != nil {
 		return err
 	}
@@ -322,7 +352,10 @@ func ReviewTask(ctx context.Context, cfg ExecutorConfig, taskID, head string) (r
 			return fmt.Errorf("review runtime dependency missing: %w", err)
 		}
 	}
-	args := []string{"run", "--network", "vdc-agents", "--init", "--name", "vdc-" + key, "--user", "10000:10000", "--group-add", strconv.Itoa(executorGroup()), "--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--memory", "1g", "--cpus", "1", "--pids-limit", "128", "--cgroup-parent", "vdc-agents.slice", "--tmpfs", "/tmp:rw,nosuid,nodev,size=256m", "--workdir", "/review", "--mount", "type=bind,src=" + engine + ",dst=/review,readonly", "--mount", "type=bind,src=" + packet + ",dst=/packet,readonly", "--mount", "type=bind,src=" + resultDir + ",dst=/result", "--mount", "type=bind,src=" + profile + ",dst=/codex-home", "--mount", "type=bind,src=" + cfg.CodexPackage + ",dst=/usr/local/bin/codex,readonly", "--mount", "type=bind,src=" + mcpBinary + ",dst=/usr/local/bin/vdc-agent-control,readonly", "--mount", "type=bind,src=" + host + ",dst=/usr/local/bin/codex-code-mode-host,readonly", "--mount", "type=bind,src=" + filepath.Dir(cfg.Socket) + ",dst=/executor,readonly", "--env", "CODEX_HOME=/codex-home", "--env", "HOME=/codex-home", "--entrypoint", "/usr/bin/timeout", cfg.Image, "--signal=TERM", "--kill-after=10s", "1800", "/usr/local/bin/codex", "--no-daemon", "-c", "features.shell_tool=false", "-c", "features.unified_exec=false", "-c", "features.multi_agent=false", "-c", "features.apps=false", "-c", "features.plugins=false", "-c", "features.shell_snapshot=false", "-c", `mcp_servers.review.command="/usr/local/bin/vdc-agent-control"`, "-c", `mcp_servers.review.args=["agents","review-mcp","--context","/packet/client.json"]`, "-c", "mcp_servers.review.tool_timeout_sec=1000", "-c", `mcp_servers.review.default_tools_approval_mode="approve"`, "-c", `mcp_servers.review.enabled_tools=["review_context","read_file","run_check"]`, "-c", "mcp_servers.review.required=true", "exec", "--ignore-user-config", "--json", "--sandbox", "read-only", "--skip-git-repo-check", "-m", "gpt-6.1-sol", "-c", `model_reasoning_effort="medium"`, "--output-schema", "/packet/schema.json", "--output-last-message", "/result/result.json", policy}
+	args := []string{"run", "--network", "vdc-agents", "--init", "--name", runtimeName, "--user", "10000:10000", "--group-add", strconv.Itoa(executorGroup()), "--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--memory", "1g", "--cpus", "1", "--pids-limit", "128", "--cgroup-parent", "vdc-agents.slice", "--tmpfs", "/tmp:rw,nosuid,nodev,size=256m", "--workdir", "/review", "--mount", "type=bind,src=" + engine + ",dst=/review,readonly", "--mount", "type=bind,src=" + packet + ",dst=/packet,readonly", "--mount", "type=bind,src=" + resultDir + ",dst=/result", "--mount", "type=bind,src=" + profile + ",dst=/codex-home", "--mount", "type=bind,src=" + cfg.CodexPackage + ",dst=/usr/local/bin/codex,readonly", "--mount", "type=bind,src=" + mcpBinary + ",dst=/usr/local/bin/vdc-agent-control,readonly", "--mount", "type=bind,src=" + host + ",dst=/usr/local/bin/codex-code-mode-host,readonly", "--mount", "type=bind,src=" + filepath.Dir(cfg.Socket) + ",dst=/executor,readonly", "--env", "CODEX_HOME=/codex-home", "--env", "HOME=/codex-home", "--entrypoint", "/usr/bin/timeout", cfg.Image, "--signal=TERM", "--kill-after=10s", "1800", "/usr/local/bin/codex", "--no-daemon", "-c", "features.shell_tool=false", "-c", "features.unified_exec=false", "-c", "features.multi_agent=false", "-c", "features.apps=false", "-c", "features.plugins=false", "-c", "features.shell_snapshot=false", "-c", `mcp_servers.review.command="/usr/local/bin/vdc-agent-control"`, "-c", `mcp_servers.review.args=["agents","review-mcp","--context","/packet/client.json"]`, "-c", "mcp_servers.review.tool_timeout_sec=1000", "-c", `mcp_servers.review.default_tools_approval_mode="approve"`, "-c", `mcp_servers.review.enabled_tools=["review_context","read_file","run_check"]`, "-c", "mcp_servers.review.required=true", "exec", "--ignore-user-config", "--json", "--sandbox", "read-only", "--skip-git-repo-check", "-m", "gpt-6.1-sol", "-c", `model_reasoning_effort="medium"`, "--output-schema", "/packet/schema.json", "--output-last-message", "/result/result.json", policy}
+	if err = os.Remove(filepath.Join(resultDir, "result.json")); err != nil && !os.IsNotExist(err) {
+		return err
+	}
 	limited, cancel := context.WithTimeout(ctx, 30*time.Minute)
 	defer cancel()
 	if threadErr == nil {
@@ -344,6 +377,11 @@ func ReviewTask(ctx context.Context, cfg ExecutorConfig, taskID, head string) (r
 		return err
 	}
 	cmd.Stderr = os.Stderr
+	agent.Status = "running"
+	agent.RuntimeLaunched = true
+	if err = s.Put(NewID(), "agents", key, "review-executor", agent); err != nil {
+		return err
+	}
 	if err = cmd.Start(); err != nil {
 		return err
 	}
@@ -352,7 +390,7 @@ func ReviewTask(ctx context.Context, cfg ExecutorConfig, taskID, head string) (r
 	if limited.Err() != nil {
 		cleanup, stop := context.WithTimeout(context.Background(), 15*time.Second)
 		defer stop()
-		_ = exec.CommandContext(cleanup, "docker", "kill", "vdc-"+key).Run()
+		_ = exec.CommandContext(cleanup, "docker", "kill", runtimeName).Run()
 	}
 	var observedAgent Agent
 	usageErr := s.Get("agents", key, &observedAgent)
@@ -391,7 +429,6 @@ func ReviewTask(ctx context.Context, cfg ExecutorConfig, taskID, head string) (r
 		return err
 	}
 	result.ID = reviewKey(t.ID+":"+acceptedAgent.SessionID+":"+turnID, head)
-	var check ReviewCheck
 	if err = s.Get("checks", key+":go_test", &check); err != nil || check.HeadSHA != head || (check.Status != "passed" && check.Status != "failed") {
 		return fmt.Errorf("review tooling unavailable: independent test evidence missing")
 	}

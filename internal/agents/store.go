@@ -328,6 +328,26 @@ func (s *Store) AdmissionWait(id, detail string) error {
 	return tx.Commit()
 }
 
+func (s *Store) taskEffectCurrent(expected Task) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var current Task
+	if err = get(tx, "tasks", expected.ID, &current); err != nil {
+		return err
+	}
+	var paused bool
+	if err = get(tx, "settings", "paused", &paused); err != nil && err != ErrNotFound {
+		return err
+	}
+	if paused || current.Status != expected.Status || current.Attempt != expected.Attempt || current.Digest() != expected.Digest() || current.ApprovalDigest != current.Digest() {
+		return fmt.Errorf("%w: task changed or effects are paused", ErrConflict)
+	}
+	return nil
+}
+
 // Admission reserves within the same immediate transaction as the state transition.
 func (s *Store) Admit(id string, now time.Time) (Task, error) {
 	tx, err := s.db.Begin()
@@ -646,6 +666,56 @@ func (s *Store) touchRuntime(id, terminal string) error {
 	}
 	a.Heartbeat = time.Now().UTC()
 	if err = put(tx, NewID(), "agents", id, "runtime-observer", a); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// attachRuntime merges launch metadata with the engine's concurrently recorded state.
+func (s *Store) attachRuntime(id, terminal string) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var a Agent
+	if err = get(tx, "agents", id, &a); err != nil {
+		return err
+	}
+	if terminal == "" || (a.TerminalID != "" && a.TerminalID != terminal) {
+		return ErrConflict
+	}
+	a.TerminalID = terminal
+	if a.Status == "registered" {
+		a.Status = "running"
+	}
+	a.Heartbeat = time.Now().UTC()
+	if err = put(tx, NewID(), "agents", id, "scheduler", a); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// recordRuntimeState updates engine-owned fields without losing concurrently attached Core metadata.
+func (s *Store) recordRuntimeState(update Agent) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var a Agent
+	if err = get(tx, "agents", update.ID, &a); err != nil {
+		return err
+	}
+	if a.RootTask != update.RootTask || a.Runtime != update.Runtime || a.Model != update.Model || (a.SessionID != "" && a.SessionID != update.SessionID) {
+		return ErrConflict
+	}
+	a.SessionID, a.Activity, a.Heartbeat = update.SessionID, update.Activity, update.Heartbeat
+	// A replayed partial stream cannot turn a finished session back into running.
+	if a.Status != "completed" && a.Status != "failed" || update.Status == "completed" || update.Status == "failed" {
+		a.Status = update.Status
+	}
+	if err = put(tx, NewID(), "agents", a.ID, "runtime", a); err != nil {
 		return err
 	}
 	return tx.Commit()

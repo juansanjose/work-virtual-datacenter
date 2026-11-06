@@ -140,7 +140,7 @@ func (s *Store) RunSchedules(now time.Time) error {
 			return err
 		}
 		run := ScheduledRun{ID: id, ScheduleID: policy.ID, Team: policy.Team, Kind: policy.Kind, Status: "healthy", Observed: now.UTC(), Facts: []string{}}
-		sources := []string{"scheduler", "temporal", "nats", "github", "lab-monitoring"}
+		sources := []string{"scheduler", "temporal", "nats", "github", "lab-monitoring", "runtime-validation"}
 		if policy.Kind == "domain" {
 			sources = map[string][]string{"virtualization": {"lab-pve"}, "compute": {"lab-node", "lab-gpu"}, "monitoring": {"lab-monitoring", "lab-tokens"}, "go": {"scheduler", "github"}, "supervisor": {"github"}}[policy.Team]
 			if len(sources) == 0 {

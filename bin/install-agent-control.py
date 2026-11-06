@@ -91,12 +91,14 @@ def main():
     Path('/usr/local/bin/.vdc-agent-control.new').chmod(0o755)
     os.replace('/usr/local/bin/.vdc-agent-control.new', '/usr/local/bin/vdc-agent-control')
     shutil.copy2(source / 'platform/agents/vdc-agents.service', '/etc/systemd/system/vdc-agents.service')
-    for filename in ('vdc-agent-executor.service', 'vdc-agents.slice', 'vdc-agent-network.service'):
+    for filename in ('vdc-agent-executor.service', 'vdc-agents.slice', 'vdc-agent-network.service', 'vdc-agent-runtime-validation.service', 'vdc-agent-runtime-validation.timer'):
         shutil.copy2(source / 'platform/agents' / filename, Path('/etc/systemd/system') / filename)
     Path('/usr/local/libexec').mkdir(exist_ok=True)
     for filename in ('vdc-agent-hc', 'vdc-agent-runner', 'vdc-agent-reviewer', 'vdc-agent-network', 'vdc-agent-researcher'):
         shutil.copy2(source / 'platform/agents' / filename, Path('/usr/local/libexec') / filename)
         Path('/usr/local/libexec', filename).chmod(0o755)
+    shutil.copy2(source / 'bin/validate-agent-runtime.py', '/usr/local/libexec/vdc-validate-agent-runtime')
+    Path('/usr/local/libexec/vdc-validate-agent-runtime').chmod(0o755)
     executor = config / 'executor.json'
     if not executor.exists():
         executor.write_text(json.dumps(dict(socket='/run/vdc-agent-executor/herdr.sock',
@@ -138,6 +140,7 @@ def main():
         raise SystemExit('installed service did not become healthy; inspect journalctl -u vdc-agents')
     run('systemctl', 'enable', '--now', 'vdc-agent-executor.service')
     run('systemctl', 'restart', 'vdc-agent-executor.service')
+    run('systemctl', 'enable', '--now', 'vdc-agent-runtime-validation.timer')
     print('Installed agent control service; existing dispatch settings and credentials preserved.')
 
 

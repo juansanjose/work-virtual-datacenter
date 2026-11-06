@@ -247,6 +247,15 @@ func (a *API) records(kind string) ([]map[string]any, error) {
 			status, _ := row["status"].(string)
 			row["stale"] = (e != nil || a.now().Sub(t) > 90*time.Second) && (status == "running" || status == "working" || status == "idle" || status == "unresolved")
 		}
+		if kind == "review_threads" {
+			row["id"] = row["task_id"]
+			if id, ok := row["task_id"].(string); ok {
+				var task Task
+				if a.Store.Get("tasks", id, &task) == nil {
+					row["team"] = task.Team
+				}
+			}
+		}
 		if kind == "prs" {
 			if id, ok := row["task_id"].(string); ok {
 				var task Task
@@ -610,7 +619,7 @@ func (a *API) metrics(w http.ResponseWriter) {
 		for _, row := range observations {
 			id, _ := row["id"].(string)
 			switch id {
-			case "lab-node", "lab-pve", "lab-gpu", "lab-tokens", "lab-monitoring", "nats", "temporal", "scheduler", "github":
+			case "lab-node", "lab-pve", "lab-gpu", "lab-tokens", "lab-monitoring", "nats", "temporal", "scheduler", "github", "runtime-validation":
 			default:
 				continue
 			}

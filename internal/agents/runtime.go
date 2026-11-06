@@ -318,7 +318,7 @@ func followRuntimePriced(s *Store, agent Agent, stream io.Reader, logPath string
 				agent.Status = "failed"
 			}
 		}
-		if err = s.Put(NewID(), "agents", agent.ID, "runtime", agent); err != nil {
+		if err = s.recordRuntimeState(agent); err != nil {
 			return err
 		}
 		if e.Terminal && agent.SessionID != "" && recordTurnUsage {

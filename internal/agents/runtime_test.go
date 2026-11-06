@@ -116,3 +116,40 @@ func TestRestoredShellDoesNotProveTheWorkerStillRuns(t *testing.T) {
 		t.Fatal("wrong task accepted as runtime proof")
 	}
 }
+
+func TestConcurrentRuntimeMetadataPreservesCompletion(t *testing.T) {
+	s := testStore(t)
+	stale := Agent{ID: "fast-worker", RootTask: "task", Runtime: "hermes", Model: "deepseek", Status: "registered"}
+	if err := s.Put("register-fast", "agents", stale.ID, "scheduler", stale); err != nil {
+		t.Fatal(err)
+	}
+	done := stale
+	done.SessionID = "real-session"
+	done.Status = "completed"
+	done.Activity = "done"
+	if err := s.recordRuntimeState(done); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.attachRuntime(stale.ID, "t-fast"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.touchRuntime(stale.ID, "t-fast"); err != nil {
+		t.Fatal(err)
+	}
+	// The follower still holds a snapshot from before launch attached the terminal.
+	if err := s.recordRuntimeState(done); err != nil {
+		t.Fatal(err)
+	}
+	partial := done
+	partial.Status = "running"
+	if err := s.recordRuntimeState(partial); err != nil {
+		t.Fatal(err)
+	}
+	var got Agent
+	if err := s.Get("agents", stale.ID, &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.TerminalID != "t-fast" || got.SessionID != "real-session" || got.Status != "completed" {
+		t.Fatalf("concurrent updates lost state: %+v", got)
+	}
+}

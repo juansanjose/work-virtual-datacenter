@@ -1,0 +1,11 @@
+[Unit]
+Description=Refresh agent runtime and direct Nous metadata readiness
+
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=6h
+Persistent=true
+Unit=vdc-agent-runtime-validation.service
+
+[Install]
+WantedBy=timers.target

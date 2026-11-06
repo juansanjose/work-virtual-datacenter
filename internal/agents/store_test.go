@@ -172,6 +172,33 @@ func TestAdmissionWaitPreservesApprovalAndConcurrentCancellation(t *testing.T) {
 	}
 }
 
+func TestExternalEffectsRecheckPauseAndTaskCancellation(t *testing.T) {
+	s := testStore(t)
+	job := task("effect-guard", "go")
+	approve(t, s, job)
+	if err := s.Get("tasks", job.ID, &job); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.taskEffectCurrent(job); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Put("pause-effects", "settings", "paused", "operator", true); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.taskEffectCurrent(job); err == nil {
+		t.Fatal("paused effects allowed")
+	}
+	if err := s.Put("resume-effects", "settings", "paused", "operator", false); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Transition(job.ID, "cancelled", "operator cancellation", "operator"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.taskEffectCurrent(job); err == nil {
+		t.Fatal("cancelled task's stale effect snapshot allowed")
+	}
+}
+
 func TestUsageReplayAndRebuild(t *testing.T) {
 	s := testStore(t)
 	a := Agent{ID: "parent", Team: "go", Model: "worker"}

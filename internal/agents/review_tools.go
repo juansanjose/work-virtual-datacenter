@@ -25,14 +25,15 @@ type ReviewContext struct {
 	ApprovedSpec map[string]string `json:"approved_spec,omitempty"`
 }
 type ReviewCheck struct {
-	ID        string    `json:"id"`
-	HeadSHA   string    `json:"head_sha"`
-	Name      string    `json:"name"`
-	Status    string    `json:"status"`
-	Output    string    `json:"output"`
-	Observed  time.Time `json:"observed"`
-	Attempt   int       `json:"attempt"`
-	Container string    `json:"container,omitempty"`
+	Terminated bool      `json:"terminated,omitempty"`
+	ID         string    `json:"id"`
+	HeadSHA    string    `json:"head_sha"`
+	Name       string    `json:"name"`
+	Status     string    `json:"status"`
+	Output     string    `json:"output"`
+	Observed   time.Time `json:"observed"`
+	Attempt    int       `json:"attempt"`
+	Container  string    `json:"container,omitempty"`
 }
 
 func serveReviewTool(ctx context.Context, s *Store, cfg ExecutorConfig, w http.ResponseWriter, r *http.Request) {
@@ -64,6 +65,11 @@ func serveReviewTool(ctx context.Context, s *Store, cfg ExecutorConfig, w http.R
 	token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
 	if token == "" || subtle.ConstantTimeCompare([]byte(token), []byte(review.Token)) != 1 {
 		respond(w, 403, map[string]string{"error": "invalid review capability"})
+		return
+	}
+	var admitted Task
+	if s.Get("tasks", review.TaskID, &admitted) != nil || admitted.Status != "review" || admitted.ApprovalDigest != admitted.Digest() {
+		respond(w, 403, map[string]string{"error": "review scope is no longer admitted"})
 		return
 	}
 	var result any
@@ -116,24 +122,22 @@ func serveReviewTool(ctx context.Context, s *Store, cfg ExecutorConfig, w http.R
 }
 
 func runReviewCheck(ctx context.Context, s *Store, cfg ExecutorConfig, review ReviewContext, name string) (ReviewCheck, error) {
-	commands := map[string]string{"go_test": "go test -p 1 ./...", "go_vet": "go vet -p 1 ./...", "python_install": "python3 -m unittest discover -s tests -p test_agent_install.py"}
+	commands := map[string]string{"go_test": "go test -p 1 ./...", "go_vet": "go vet -p 1 ./...", "python_install": "python3 -m unittest discover -s tests -p 'test_agent_*.py'"}
 	command, ok := commands[name]
 	if !ok {
 		return ReviewCheck{}, fmt.Errorf("unknown fixed validation command")
 	}
-	id := review.ID + ":" + name
-	var previous ReviewCheck
-	if err := s.Get("checks", id, &previous); err == nil && previous.Status != "retry_authorized" {
-		if previous.Status == "passed" || previous.Status == "failed" {
-			return previous, nil
-		}
-		return previous, fmt.Errorf("check outcome unresolved; inspect existing check container before retry")
+	select {
+	case reviewCheckSlot <- struct{}{}:
+	case <-ctx.Done():
+		return ReviewCheck{}, ctx.Err()
 	}
-	check := ReviewCheck{Attempt: previous.Attempt + 1, ID: id, HeadSHA: review.HeadSHA, Name: name, Status: "running", Observed: time.Now().UTC()}
-	check.Container = fmt.Sprintf("vdc-check-%s-%s-a%d", review.ID, name, check.Attempt)
-	if err := s.Put(fmt.Sprintf("check:start:%s:%d", id, check.Attempt), "checks", id, "review-executor", check); err != nil {
+	defer func() { <-reviewCheckSlot }()
+	check, cached, err := s.admitReviewCheck(review, name)
+	if err != nil || cached {
 		return check, err
 	}
+	id := check.ID
 	cache := filepath.Join(cfg.StateDir, "reviews", review.ID, "check-cache")
 	if err := os.MkdirAll(cache, 0700); err != nil {
 		return check, err
@@ -164,6 +168,15 @@ func runReviewCheck(ctx context.Context, s *Store, cfg ExecutorConfig, review Re
 		}
 	} else {
 		check.Status = "passed"
+	}
+	proofCtx, stopProof := context.WithTimeout(context.Background(), 10*time.Second)
+	stopped, proofErr := checkContainerStopped(proofCtx, cfg, check)
+	stopProof()
+	check.Terminated = stopped
+	if proofErr != nil || !stopped {
+		check.Status = "unknown"
+	} else if check.Status == "unknown" {
+		check.Status = "unavailable"
 	}
 	if len(output) > 64<<10 {
 		output = output[len(output)-(64<<10):]
