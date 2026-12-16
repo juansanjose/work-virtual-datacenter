@@ -5,17 +5,18 @@
 #
 #   bin/verify-fabric-b.sh
 #
-# The fabric is two spines and two leaves, every leaf cabled to every spine, eBGP on each link:
-#
-#            spine1 (AS65100, 10.20.0.11)      spine2 (AS65101, 10.20.0.12)
-#              | 10.21.1.0/30    | 10.21.2.0/30   | 10.21.3.0/30   | 10.21.4.0/30
-#           leaf1 (AS65201)                  leaf2 (AS65202)
-#           10.20.0.21                       10.20.0.22
+# Each of the four leaves peers with both spines.
 #
 # The link-failure check brings down leaf1's uplink to spine2 and requires the cross-leaf datapath to
 # survive on the other spine. A fabric that only proves "sessions were up once" is not the thing the
 # plan asks for.
 set -uo pipefail
+
+case "${1:-}" in
+  "") read_only=false ;;
+  --read-only) read_only=true ;;
+  *) printf 'Usage: %s [--read-only]\n' "$0" >&2; exit 2 ;;
+esac
 
 PREFIX=clab-fabricb
 PASS=0
@@ -31,22 +32,22 @@ sh_() { docker exec "${PREFIX}-$1" sh -c "$2" 2>/dev/null; }
 declare -A SESSIONS=(
   [leaf1]="10.21.1.1 10.21.3.1"
   [leaf2]="10.21.2.1 10.21.4.1"
-  [spine1]="10.21.1.2 10.21.2.2"
-  [spine2]="10.21.3.2 10.21.4.2"
+  [leaf3]="10.21.5.1 10.21.7.1"
+  [leaf4]="10.21.6.1 10.21.8.1"
+  [spine1]="10.21.1.2 10.21.2.2 10.21.5.2 10.21.6.2"
+  [spine2]="10.21.3.2 10.21.4.2 10.21.7.2 10.21.8.2"
 )
 declare -A REMOTE_LOOPS=(
-  [leaf1]="10.20.0.11/32 10.20.0.12/32 10.20.0.22/32"
-  [leaf2]="10.20.0.11/32 10.20.0.12/32 10.20.0.21/32"
-  [spine1]="10.20.0.21/32 10.20.0.22/32"
-  [spine2]="10.20.0.21/32 10.20.0.22/32"
+  [leaf1]="10.20.0.11/32 10.20.0.12/32 10.20.0.22/32 10.20.0.23/32 10.20.0.24/32"
+  [leaf2]="10.20.0.11/32 10.20.0.12/32 10.20.0.21/32 10.20.0.23/32 10.20.0.24/32"
+  [leaf3]="10.20.0.11/32 10.20.0.12/32 10.20.0.21/32 10.20.0.22/32 10.20.0.24/32"
+  [leaf4]="10.20.0.11/32 10.20.0.12/32 10.20.0.21/32 10.20.0.22/32 10.20.0.23/32"
+  [spine1]="10.20.0.21/32 10.20.0.22/32 10.20.0.23/32 10.20.0.24/32"
+  [spine2]="10.20.0.21/32 10.20.0.22/32 10.20.0.23/32 10.20.0.24/32"
 )
-NODES="spine1 spine2 leaf1 leaf2"
+NODES="spine1 spine2 leaf1 leaf2 leaf3 leaf4"
 
-# Never leave the fabric degraded, even when a check fails partway.
-cleanup() { sh_ leaf1 'ip link set Ethernet4 up' >/dev/null 2>&1 || true; }
-trap cleanup EXIT
-
-echo "== 1. the four nodes are running =="
+echo "== 1. the six nodes are running =="
 for n in $NODES; do
   state=$(docker inspect -f '{{.State.Status}}' "${PREFIX}-$n" 2>/dev/null)
   [ "$state" = "running" ] && pass "$n is running" || fail "$n is not running (state: ${state:-missing})"
@@ -80,11 +81,11 @@ for n in $NODES; do
   done
 done
 
-echo "== 4. the received RIB matches the inventory (every other loopback, and only those) =="
+echo "== 4. required loopbacks are present in BGP =="
 for n in $NODES; do
   rib=$(vy "$n" "show ip bgp")
   for prefix in ${REMOTE_LOOPS[$n]}; do
-    if printf '%s' "$rib" | grep -q "$prefix"; then
+    if printf '%s' "$rib" | grep -Fq "$prefix"; then
       pass "$n learned $prefix"
     else
       fail "$n did not learn $prefix"
@@ -107,12 +108,26 @@ echo "== 6. cross-leaf traffic on the data plane =="
 # the underlay's /30s are not advertised (leaf2 answers "Network not in table" for 10.21.1.0/30), so an
 # unsourced ping leaves from the link address and has no return path. Loopback-to-loopback is the
 # standard fabric reachability test, and it is what the plan means by cross-leaf traffic.
-if sh_ leaf1 'ping -I 10.20.0.21 -c 3 -W 2 10.20.0.22' | grep -qE " 0% packet loss"; then
-  pass "leaf1 reaches leaf2's loopback (10.20.0.21 -> 10.20.0.22)"
-else
-  fail "leaf1 cannot reach leaf2's loopback"
-  sh_ leaf1 'ping -I 10.20.0.21 -c 3 -W 2 10.20.0.22' | tail -3 | sed 's/^/        /'
+for source in {1..4}; do
+  for destination in {1..4}; do
+    [[ $source != "$destination" ]] || continue
+    if sh_ "leaf$source" "ping -I 10.20.0.2$source -c 2 -W 2 10.20.0.2$destination" | grep -q ' 0% packet loss'; then
+      pass "leaf$source reaches leaf$destination"
+    else
+      fail "leaf$source cannot reach leaf$destination"
+    fi
+  done
+done
+
+if "$read_only" || [[ $FAIL -gt 0 ]]; then
+  printf '\nfabric B: %s passed, %s failed\n' "$PASS" "$FAIL"
+  [[ $FAIL -eq 0 ]]
+  exit $?
 fi
+
+# Restore the uplink even if the failure drill exits early.
+cleanup() { sh_ leaf1 'ip link set Ethernet4 up' >/dev/null 2>&1 || true; }
+trap cleanup EXIT
 
 echo "== 7. a link failure, and what recovery looks like =="
 # leaf1's uplink to spine2 is its Ethernet4 (the third link in the topology, wired to eth2 in

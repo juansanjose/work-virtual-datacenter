@@ -27,7 +27,7 @@ export PATH=/root/.venvs/netlab/bin:$PATH
 export KUBECONFIG="${KUBECONFIG:-/root/kube/existing-cluster.conf}"
 
 say() { printf '  %s\n' "$*"; }
-NODES=(clab-fabricb-spine1 clab-fabricb-spine2 clab-fabricb-leaf1 clab-fabricb-leaf2)
+NODES=(clab-fabricb-{spine1,spine2,leaf1,leaf2,leaf3,leaf4})
 
 cd "$DIR" || exit 1
 
@@ -49,13 +49,19 @@ PY
 
 linked=true
 for node in "${NODES[@]}"; do
-  if ! docker exec "$node" sh -c 'test -e /sys/class/net/eth1 && test -e /sys/class/net/eth2' >/dev/null 2>&1; then
+  ports=(eth1 eth2)
+  [[ $node != clab-fabricb-spine* ]] || ports+=(eth3 eth4)
+  if ! docker exec "$node" sh -c '
+    for port do
+      test -e "/sys/class/net/$port" || exit 1
+    done
+  ' sh "${ports[@]}" >/dev/null 2>&1; then
     linked=false
     break
   fi
 done
 if "$linked"; then
-  say "all four nodes have their fabric links; skipping the deploy"
+  say "all six nodes have their fabric links; skipping the deploy"
 else
   say "deploying with containerlab to rebuild missing links"
   containerlab deploy --reconfigure -t clab.yml

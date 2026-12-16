@@ -1,11 +1,11 @@
-# Fabric B: two spines, two leaves, eBGP underlay. The plan's multi-fabric acceptance (line 196):
+# Fabric B: two spines, four leaves, eBGP underlay. The plan's multi-fabric acceptance (line 196):
 # expected peers establish, advertised routes match the inventory, cross-leaf traffic succeeds, and a
 # link failure produces observable recovery.
 #
 # Ranges deliberately do not collide with anything already running on this host:
 #   Fabric A          loopbacks 10.0.0.0/24, underlay 10.1.0.0/30
 #   the cluster       pods 10.233.64.0/18, cluster services 10.233.0.0/18
-#   Fabric B          loopbacks 10.20.0.0/24, underlay 10.21.0.0/24 carved into four /30s
+#   Fabric B          loopbacks 10.20.0.0/24, underlay eight /30s from 10.21.1.0/30 to 10.21.8.0/30
 # and the ASNs are separate too (Fabric A is 65001/65002; this is 65100/65101 and 65201/65202).
 #
 # The two rules learned on Fabric A and applied here rather than rediscovered:
@@ -16,11 +16,7 @@
 #     initial config runs before SONiC has created the port netdevices and dies with
 #     `Cannot find device "Ethernet0"`.
 #
-# Deploy with:
-#   cd network/netlab/fabric-b && netlab up || true
-#   bin/netlab-wait-ready.sh fabric-b
-#   cd network/netlab/fabric-b && netlab initial
-# or `make fabric-b-up`, which does exactly that.
+# Deploy from the repository root with `make fabric-b-up`.
 
 provider: clab
 
@@ -59,9 +55,19 @@ nodes:
     bgp.router_id: 10.20.0.22
     loopback.ipv4: 10.20.0.22/32
     config: [ operator-ssh ]
+  leaf3:
+    bgp.as: 65203
+    bgp.router_id: 10.20.0.23
+    loopback.ipv4: 10.20.0.23/32
+    config: [ operator-ssh ]
+  leaf4:
+    bgp.as: 65204
+    bgp.router_id: 10.20.0.24
+    loopback.ipv4: 10.20.0.24/32
+    config: [ operator-ssh ]
 
 links:
-  # Four links: every leaf to every spine. The addressing below is what the inventory documents and
+  # Eight links: every leaf to every spine. The addressing below is what the inventory documents and
   # what the verification checks against.
   - spine1:
       clab.name: eth1
@@ -87,3 +93,27 @@ links:
     leaf2:
       clab.name: eth2
       ipv4: 10.21.4.2/30
+  - spine1:
+      clab.name: eth3
+      ipv4: 10.21.5.1/30
+    leaf3:
+      clab.name: eth1
+      ipv4: 10.21.5.2/30
+  - spine1:
+      clab.name: eth4
+      ipv4: 10.21.6.1/30
+    leaf4:
+      clab.name: eth1
+      ipv4: 10.21.6.2/30
+  - spine2:
+      clab.name: eth3
+      ipv4: 10.21.7.1/30
+    leaf3:
+      clab.name: eth2
+      ipv4: 10.21.7.2/30
+  - spine2:
+      clab.name: eth4
+      ipv4: 10.21.8.1/30
+    leaf4:
+      clab.name: eth2
+      ipv4: 10.21.8.2/30

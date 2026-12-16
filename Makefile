@@ -183,7 +183,7 @@ nautobot-up: ## the same for the second inventory profile (Nautobot)
 peering-manager-up: ## the third profile: routing policy and peer data (Peering Manager)
 	./bin/deploy-peering-manager.sh
 
-fabric-b-up: ## Fabric B: two spines, two leaves, eBGP, its own management network
+fabric-b-up: ## Fabric B: two spines, four leaves, eBGP, its own management network
 	./bin/fabric-b-up.sh
 
 inventory-reverse: ## NetBox -> inventory/fabric-a.yaml: check agreement, or --write it

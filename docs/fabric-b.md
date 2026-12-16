@@ -1,4 +1,4 @@
-# Fabric B: two spines, two leaves, eBGP
+# Fabric B with two spines and four leaves
 
 The plan's second fabric, and its multi-fabric acceptance (line 196): expected BGP peers establish,
 advertised routes match the inventory, cross-leaf traffic succeeds, a link failure produces observable
@@ -6,29 +6,35 @@ recovery, and restoring the configuration restores reachability.
 
 ```bash
 bin/fabric-b-up.sh        # render, deploy, wait for boot, configure
-bin/verify-fabric-b.sh    # the acceptance above, 35 checks
-docker rm -f clab-fabricb-{spine1,spine2,leaf1,leaf2}   # tear down
+bin/verify-fabric-b.sh --read-only # check sessions, routes, and all leaf pairs
+bin/verify-fabric-b.sh             # also run the uplink failure exercise
 ```
 
 ## Topology and address plan
 
-```
-        spine1 (AS65100, 10.20.0.11)        spine2 (AS65101, 10.20.0.12)
-          |  10.21.1.0/30   |  10.21.2.0/30    |  10.21.3.0/30   |  10.21.4.0/30
-        leaf1 (AS65201, 10.20.0.21)         leaf2 (AS65202, 10.20.0.22)
-```
+Spine 1 uses AS65100 and loopback `10.20.0.11`. Spine 2 uses AS65101 and loopback `10.20.0.12`.
+
+| Leaf | ASN | Loopback | Link to spine 1 | Link to spine 2 |
+|---|---|---|---|---|
+| leaf1 | 65201 | `10.20.0.21/32` | `10.21.1.0/30` | `10.21.3.0/30` |
+| leaf2 | 65202 | `10.20.0.22/32` | `10.21.2.0/30` | `10.21.4.0/30` |
+| leaf3 | 65203 | `10.20.0.23/32` | `10.21.5.0/30` | `10.21.7.0/30` |
+| leaf4 | 65204 | `10.20.0.24/32` | `10.21.6.0/30` | `10.21.8.0/30` |
 
 Every leaf is cabled to every spine, eBGP on every link, and each node advertises its loopback. Ranges
 were chosen so nothing collides with what is already running here: Fabric A is `10.0.0.0/24` and
 `10.1.0.0/30`, the adopted cluster's pods are `10.233.64.0/18`, and Fabric B takes `10.20.0.0/24` for
-loopbacks and `10.21.0.0/24` carved into four `/30`s for the links. The ASNs are separate too.
+loopbacks and eight `/30` link networks. The spine uses `.1` and the leaf uses `.2` on each link.
 
 For Fabric B, `network/netlab/fabric-b/topology.yml` **is** the inventory: netlab consumes it and
 generates the addressing, the BGP configuration and each node's config. That differs from Fabric A,
 where `inventory/fabric-a.yaml` drives a separate renderer; the difference is deliberate, because this
 fabric exists to prove the topology and convergence behaviour, not the rendering path.
 
-## Verified (`docs/evidence/fabric-b-acceptance.txt`, 35 checks, 0 failures)
+## Original two-leaf acceptance run
+
+The four-node results below are historical. The current read-only check covers all six nodes and every directed leaf pair.
+See [the original acceptance log](evidence/fabric-b-acceptance.txt) for the recorded failure drill.
 
 - four nodes running, a live `bgpd` on each
 - all eight expected eBGP sessions Established (each leaf to both spines, each spine to both leaves)
