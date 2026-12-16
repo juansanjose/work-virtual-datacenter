@@ -1,0 +1,14 @@
+[Unit]
+Description=Lustre lab object storage target
+Requires=lustre-mdt.mount
+After=lustre-mdt.mount
+
+[Mount]
+What=/dev/disk/by-label/lab-OST0000
+Where=/lustre/ost
+Type=lustre
+Options=_netdev
+TimeoutSec=60
+
+[Install]
+WantedBy=remote-fs.target

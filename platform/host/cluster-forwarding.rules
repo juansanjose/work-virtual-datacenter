@@ -1,0 +1,26 @@
+*filter
+:VDC-CLUSTER-FWD - [0:0]
+-A VDC-CLUSTER-FWD -s 192.168.1.60/32 -d 192.168.1.61/32 -i vmbr0 -o vmbr0 -j ACCEPT
+-A VDC-CLUSTER-FWD -s 192.168.1.60/32 -d 192.168.1.62/32 -i vmbr0 -o vmbr0 -j ACCEPT
+-A VDC-CLUSTER-FWD -s 192.168.1.61/32 -d 192.168.1.60/32 -i vmbr0 -o vmbr0 -j ACCEPT
+-A VDC-CLUSTER-FWD -s 192.168.1.61/32 -d 192.168.1.62/32 -i vmbr0 -o vmbr0 -j ACCEPT
+-A VDC-CLUSTER-FWD -s 192.168.1.62/32 -d 192.168.1.60/32 -i vmbr0 -o vmbr0 -j ACCEPT
+-A VDC-CLUSTER-FWD -s 192.168.1.62/32 -d 192.168.1.61/32 -i vmbr0 -o vmbr0 -j ACCEPT
+-A VDC-CLUSTER-FWD -s 192.168.1.60/32 -p udp -m udp --dport 53 -j ACCEPT
+-A VDC-CLUSTER-FWD -s 192.168.1.60/32 -p tcp -m multiport --dports 53,80,443 -j ACCEPT
+-A VDC-CLUSTER-FWD -d 192.168.1.60/32 -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT
+-A VDC-CLUSTER-FWD -s 192.168.1.61/32 -p udp -m udp --dport 53 -j ACCEPT
+-A VDC-CLUSTER-FWD -s 192.168.1.61/32 -p tcp -m multiport --dports 53,80,443 -j ACCEPT
+-A VDC-CLUSTER-FWD -d 192.168.1.61/32 -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT
+-A VDC-CLUSTER-FWD -s 192.168.1.62/32 -p udp -m udp --dport 53 -j ACCEPT
+-A VDC-CLUSTER-FWD -s 192.168.1.62/32 -p tcp -m multiport --dports 53,80,443 -j ACCEPT
+-A VDC-CLUSTER-FWD -d 192.168.1.62/32 -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT
+-A VDC-CLUSTER-FWD -s 192.168.1.131/32 -d 192.168.1.130/32 -p tcp -m tcp --dport 988 -m conntrack --ctstate NEW,ESTABLISHED -j ACCEPT
+-A VDC-CLUSTER-FWD -s 192.168.1.130/32 -d 192.168.1.131/32 -p tcp -m tcp --dport 988 -m conntrack --ctstate NEW,ESTABLISHED -j ACCEPT
+-A VDC-CLUSTER-FWD -s 192.168.1.132/32 -d 192.168.1.130/32 -p tcp -m tcp --dport 988 -m conntrack --ctstate NEW,ESTABLISHED -j ACCEPT
+-A VDC-CLUSTER-FWD -s 192.168.1.130/32 -d 192.168.1.132/32 -p tcp -m tcp --dport 988 -m conntrack --ctstate NEW,ESTABLISHED -j ACCEPT
+-A VDC-CLUSTER-FWD -s 192.168.1.130/32 -d 192.168.1.131/32 -p tcp -m tcp --sport 988 -m conntrack --ctstate ESTABLISHED -j ACCEPT
+-A VDC-CLUSTER-FWD -s 192.168.1.131/32 -d 192.168.1.130/32 -p tcp -m tcp --sport 988 -m conntrack --ctstate ESTABLISHED -j ACCEPT
+-A VDC-CLUSTER-FWD -s 192.168.1.130/32 -d 192.168.1.132/32 -p tcp -m tcp --sport 988 -m conntrack --ctstate ESTABLISHED -j ACCEPT
+-A VDC-CLUSTER-FWD -s 192.168.1.132/32 -d 192.168.1.130/32 -p tcp -m tcp --sport 988 -m conntrack --ctstate ESTABLISHED -j ACCEPT
+COMMIT

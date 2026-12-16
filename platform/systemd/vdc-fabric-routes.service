@@ -3,7 +3,7 @@ Description=Route the containerlab fabric into the adopted Kubernetes cluster
 # The fabric containers and the cluster VMs must exist before the routes mean anything, and the
 # script reads each node's addresses from the running devices. Restart handles the race: at boot the
 # fabric may not be up yet, so the first attempts fail and a later one succeeds.
-After=network-online.target docker.service
+After=network-online.target docker.service vdc-fabric@netlab.service
 Wants=network-online.target docker.service
 StartLimitIntervalSec=0
 

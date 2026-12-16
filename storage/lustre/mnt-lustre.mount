@@ -1,0 +1,9 @@
+[Unit]
+Description=Lustre lab client filesystem
+
+[Mount]
+What=192.168.1.130@tcp:/lab
+Where=/mnt/lustre
+Type=lustre
+Options=_netdev
+TimeoutSec=60

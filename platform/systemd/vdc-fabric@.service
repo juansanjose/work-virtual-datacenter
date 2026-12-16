@@ -1,0 +1,16 @@
+[Unit]
+Description=Restore the VDC %i fabric topology
+Requires=docker.service
+Wants=network-online.target
+After=docker.service network-online.target
+PartOf=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+WorkingDirectory=/root/work/virtual-datacenter
+ExecStart=/usr/bin/flock /run/lock/vdc-fabrics.lock /root/work/virtual-datacenter/bin/restore-fabric.sh %i
+TimeoutStartSec=20min
+
+[Install]
+WantedBy=multi-user.target

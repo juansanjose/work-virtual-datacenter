@@ -27,6 +27,12 @@ Do not replace it or delete discovery caches to fix a missing cluster selection.
 
 ## Find where something runs
 
+The host's `vdc-cluster-forwarding.service` loads
+[`cluster-forwarding.rules`](../../platform/host/cluster-forwarding.rules) at boot and after Docker
+restarts. The rules cover the three Kubernetes guests and Lustre TCP traffic between VM130 and
+its clients. Check the service status and the `VDC-CLUSTER-FWD` chain if those guests stop reaching
+each other after a host restart.
+
 ```bash
 qm list
 free -h
@@ -44,6 +50,19 @@ The VDC services run on the host under systemd, so they do not appear in `kubect
 A Pod runs one or more containers. A namespace groups Kubernetes resources for a project.
 `kubectl get pods -A` includes every namespace; plain `kubectl get pods` uses the current namespace,
 usually default. An empty default namespace does not mean the other projects are absent.
+
+## Restore the fabrics at boot
+
+Run from the repository on the R640 to install the unit template and enable the three lab topologies.
+
+```bash
+install -m 0644 platform/systemd/vdc-fabric@.service platform/systemd/vdc-fabric-routes.service /etc/systemd/system/
+systemctl daemon-reload
+systemctl enable --now vdc-fabric@{frr,netlab,fabric-b}.service vdc-fabric-routes.service
+```
+
+The units restore missing containerlab links from the checked-in topologies. Fabric A must be present
+before the route service can install the routes between its loopbacks and Kubernetes.
 
 ## Run the baseline
 

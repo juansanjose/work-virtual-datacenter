@@ -1,0 +1,16 @@
+[Unit]
+Description=Forward bridged traffic for the Virtual Datacenter Kubernetes nodes
+Requires=docker.service
+After=docker.service pve-firewall.service
+PartOf=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+WorkingDirectory=/root/work/virtual-datacenter
+ExecStart=/usr/sbin/iptables-restore --wait --noflush platform/host/cluster-forwarding.rules
+ExecStart=/bin/bash -ec '/usr/sbin/iptables -w -C DOCKER-USER -i vmbr0 -o vmbr0 -j VDC-CLUSTER-FWD 2>/dev/null || /usr/sbin/iptables -w -A DOCKER-USER -i vmbr0 -o vmbr0 -j VDC-CLUSTER-FWD'
+ExecStop=-/usr/sbin/iptables -w -D DOCKER-USER -i vmbr0 -o vmbr0 -j VDC-CLUSTER-FWD
+
+[Install]
+WantedBy=multi-user.target docker.service

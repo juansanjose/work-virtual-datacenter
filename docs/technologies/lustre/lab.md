@@ -7,6 +7,13 @@ Run [the connection setup](../connections.md) first. Lustre separates metadata f
 both services on server VM130, with separate MDT/OST disks, and clients VM131/VM132. Its transport is TCP.
 Kubernetes NFS volumes and this Lustre filesystem are separate storage projects.
 
+## Restore the existing mounts after boot
+
+On the R640, run `bin/lustre-mounts-apply.sh` after the guests are up. The script installs the systemd
+units from `storage/lustre/`. VM130 starts the existing MDT and then the OST using their disk labels.
+VM131 mounts the filesystem when a process first accesses `/mnt/lustre`. The script leaves VM132
+available for the CSI and second-client exercises. It uses the disks and packages already installed.
+
 ## Inspect targets and mounts
 
 ```bash
@@ -14,7 +21,7 @@ qm status 130
 qm status 131
 qm status 132
 ssh -i /root/.ssh/kubeovn_lab rocky@192.168.1.130 'findmnt -t lustre'
-ssh -i /root/.ssh/kubeovn_lab rocky@192.168.1.131 'findmnt -t lustre; lfs df /mnt/lustre'
+ssh -i /root/.ssh/kubeovn_lab rocky@192.168.1.131 'stat -f /mnt/lustre && findmnt -t lustre && lfs df /mnt/lustre'
 ssh -i /root/.ssh/kubeovn_lab rocky@192.168.1.132 'findmnt -t lustre'
 ```
 

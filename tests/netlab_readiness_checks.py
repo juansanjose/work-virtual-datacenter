@@ -1,4 +1,4 @@
-"""The wait probe must use real bgpd state, not supervisor's stale entry."""
+"""Check fresh and configured SONiC readiness without trusting supervisor state."""
 from pathlib import Path
 import os
 import subprocess
@@ -33,6 +33,35 @@ esac
                     self.assertEqual(result.returncode, 0 if running else 1, result.stdout + result.stderr)
                     if running:
                         self.assertIn('all 1 nodes ready', result.stdout)
+
+    def test_before_config_waits_for_zebra_and_redis_without_bgpd(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            mock = Path(tmp)
+            docker = mock / "docker"
+            docker.write_text("""#!/bin/sh
+case "$*" in
+*vtysh*) echo 'FRRouting 10.4.1';;
+*pgrep*zebra) exit 0;;
+*pgrep*bgpd) exit 1;;
+*redis-cli*) echo "$TEST_REDIS_REPLY";;
+*sh*) echo 1;;
+esac
+""")
+            docker.chmod(0o755)
+            sleep = mock / "sleep"
+            sleep.write_text("#!/bin/sh\nexit 0\n")
+            sleep.chmod(0o755)
+
+            for reply, expected in (("PONG", 0), ("LOADING", 1)):
+                with self.subTest(redis_reply=reply):
+                    result = subprocess.run(
+                        ["bash", str(ROOT / "bin/netlab-wait-ready.sh"), "--before-config", "clab-test-s1"],
+                        env={**os.environ, "PATH": f"{mock}:{os.environ['PATH']}", "TEST_REDIS_REPLY": reply},
+                        capture_output=True,
+                        text=True,
+                        timeout=5,
+                    )
+                    self.assertEqual(result.returncode, expected, result.stdout + result.stderr)
 
 
 if __name__ == '__main__':

@@ -19,7 +19,7 @@
 #
 # The rewrite is deliberate and bounded: it changes only the management bridge name and its two
 # subnets. Links, loopbacks, ASNs and BGP sessions are exactly what topology.yml says.
-set -uo pipefail
+set -euo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DIR="$REPO/network/netlab/fabric-b"
@@ -47,17 +47,25 @@ p.write_text(t)
 print(f"  management network {before} -> fabricb_mgmt, 192.168.122.0/24, fd00:df:1ac::/64")
 PY
 
-if docker ps --format '{{.Names}}' | grep -q '^clab-fabricb-'; then
-  say "Fabric B is already running; skipping the deploy"
+linked=true
+for node in "${NODES[@]}"; do
+  if ! docker exec "$node" sh -c 'test -e /sys/class/net/eth1 && test -e /sys/class/net/eth2' >/dev/null 2>&1; then
+    linked=false
+    break
+  fi
+done
+if "$linked"; then
+  say "all four nodes have their fabric links; skipping the deploy"
 else
-  say "deploying with containerlab"
-  containerlab deploy -t clab.yml 2>&1 | tail -6 | sed 's/^/    /'
+  say "deploying with containerlab to rebuild missing links"
+  containerlab deploy --reconfigure -t clab.yml
 fi
 
 say "waiting for the nodes to be fully booted"
-"$REPO/bin/netlab-wait-ready.sh" "${NODES[@]}" 2>&1 | tail -3 | sed 's/^/  /'
+"$REPO/bin/netlab-wait-ready.sh" --before-config "${NODES[@]}" 2>&1 | tail -3 | sed 's/^/  /'
 
 say "pushing the configuration"
-netlab initial 2>&1 | grep -vE "Warning: ansible" | tail -8 | sed 's/^/  /'
+netlab initial
+"$REPO/bin/netlab-wait-ready.sh" "${NODES[@]}"
 
 say "acceptance: bin/verify-fabric-b.sh"

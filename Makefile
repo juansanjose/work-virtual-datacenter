@@ -42,8 +42,12 @@ sonic-down: ## remove the SONiC node
 	$(CLAB) destroy -t $(SONIC_TOPO)
 
 netlab-up: ## deploy the netlab-owned SONiC fabric, two-stage (containers, then config)
-	cd network/netlab && $(NETLAB) up || true
-	./bin/netlab-wait-ready.sh
+	cd network/netlab && $(NETLAB) up --no-config
+	$(MAKE) netlab-configure
+
+.PHONY: netlab-configure
+netlab-configure:
+	./bin/netlab-wait-ready.sh --before-config
 	cd network/netlab && $(NETLAB) initial
 	cd network/netlab && $(NETLAB) config operator-ssh   # operator SSH access; see the comment below
 	./bin/verify-netlab-sonic-bgp.sh netlab

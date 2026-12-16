@@ -1,0 +1,9 @@
+[Unit]
+Description=Lustre lab management and metadata target
+
+[Mount]
+What=/dev/disk/by-label/lab-MDT0000
+Where=/lustre/mdt
+Type=lustre
+Options=_netdev
+TimeoutSec=60

@@ -56,16 +56,25 @@ done
 if ! $VERIFY_ONLY; then
   echo "host routes: each fabric loopback to the node that owns it"
   for n in "${NODES[@]}"; do
-    ip route replace "${LOOPBACK[$n]}" via "${MGMT[$n]}" && echo "  ${LOOPBACK[$n]} via ${MGMT[$n]}"
+    if ip route replace "${LOOPBACK[$n]}" via "${MGMT[$n]}"; then
+      echo "  ${LOOPBACK[$n]} via ${MGMT[$n]}"
+    else
+      bad "${LOOPBACK[$n]}: could not install the host route"
+    fi
   done
 
   echo "node routes: the fabric summary via the host"
-  for ip in $(kubectl get nodes -o jsonpath='{range .items[*]}{.status.addresses[?(@.type=="InternalIP")].address}{"\n"}{end}'); do
-    ssh -i /root/.ssh/kubeovn_lab -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
+  if ! node_ips=$(kubectl --request-timeout=15s get nodes -o jsonpath='{range .items[*]}{.status.addresses[?(@.type=="InternalIP")].address}{"\n"}{end}') ||
+      [[ -z "$node_ips" ]]; then
+    echo "  FAIL  no Kubernetes node addresses available" >&2
+    exit 1
+  fi
+  while IFS= read -r ip; do
+    ssh -n -i /root/.ssh/kubeovn_lab -o BatchMode=yes -o ConnectTimeout=8 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
         "ubuntu@${ip}" "sudo ip route replace ${LOOPBACK_COVER} via ${host_ip}" >/dev/null 2>&1 \
       && echo "  ${ip}: ${LOOPBACK_COVER} via ${host_ip}" \
       || bad "${ip}: could not install the route (wrong key, or sshd down?)"
-  done
+  done <<< "$node_ips"
 fi
 
 echo "verify: a pod on the cluster reaching the fabric"

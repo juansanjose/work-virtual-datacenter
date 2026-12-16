@@ -10,8 +10,15 @@
 # that script says it is idempotent, so the supported sequence is: deploy, wait,
 # run `netlab initial` again.
 #
-# Usage: bin/netlab-wait-ready.sh [container-name ...]  (default clab-netlab-s1 s2)
+# Usage: bin/netlab-wait-ready.sh [--before-config] [container-name ...]  (default clab-netlab-s1 s2)
 set -uo pipefail
+
+daemon=bgpd
+if [[ "${1:-}" == --before-config ]]; then
+  # The initial configuration enables bgpd. A fresh switch has zebra first.
+  daemon=zebra
+  shift
+fi
 
 if [ "$#" -gt 0 ]; then
   NODES=("$@")
@@ -25,7 +32,8 @@ for i in $(seq 1 40); do
   for n in "${NODES[@]}"; do
     v=$(docker exec "$n" vtysh -c 'show version' 2>/dev/null | head -1)
     ports=$(docker exec "$n" sh -c 'ls /sys/class/net | grep -c "^Ethernet0$"' 2>/dev/null)
-    if grep -q FRR <<<"$v" && docker exec "$n" pgrep -x bgpd >/dev/null 2>&1 && [ "${ports:-0}" -ge 1 ]; then ok=$((ok + 1)); fi
+    if grep -q FRR <<<"$v" && docker exec "$n" pgrep -x "$daemon" >/dev/null 2>&1 && [ "${ports:-0}" -ge 1 ] &&
+       { [[ "$daemon" == bgpd ]] || [[ "$(docker exec "$n" redis-cli ping 2>/dev/null)" == PONG ]]; }; then ok=$((ok + 1)); fi
   done
   if [ "$ok" -eq "${#NODES[@]}" ]; then
     echo "  all ${#NODES[@]} nodes ready after ~$((i * 10))s (control plane + daemons + port netdevs)"
